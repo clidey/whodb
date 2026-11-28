@@ -98,7 +98,7 @@
     "@axe-core/playwright": "4.14.0",
     "@graphql-codegen/cli": "7.4.6",
     "@graphql-codegen/typed-document-node": "7.2.0",
-    "@graphql-codegen/typescript": "6.1.2",
+    "@graphql-codegen/typescript": "7.0.1",
     "@graphql-codegen/typescript-operations": "6.2.0",
     "@graphql-typed-document-node/core": "3.2.0",
     "@lhci/cli": "0.15.1",
