@@ -28,7 +28,7 @@
     "graphql": "17.1.0",
     "html-to-image": "1.11.13",
     "lodash": "4.18.1",
-    "posthog-js": "1.453.1",
+    "posthog-js": "1.453.2",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-markdown": "10.1.0",
@@ -101,7 +101,7 @@
     "@graphql-codegen/typescript": "6.1.2",
     "@graphql-codegen/typescript-operations": "6.2.0",
     "@graphql-typed-document-node/core": "3.2.0",
-    "@lhci/cli": "0.15.1",
+    "@lhci/cli": "0.16.1",
     "@playwright/test": "1.65.1",
     "@types/lodash": "4.17.27",
     "@typescript/typescript6": "6.0.2",
@@ -110,10 +110,10 @@
     "js-yaml": "5.5.0",
     "nyc": "18.0.0",
     "oxlint": "1.94.0",
-    "oxlint-tsgolint": "7.0.2007",
+    "oxlint-tsgolint": "7.0.2008",
     "typescript": "7.0.2",
     "vite": "8.3.8",
     "vite-plugin-istanbul": "9.0.1"
   },
-  "packageManager": "pnpm@12.15.0+sha512.b3951d6d6ff4a9f13dc7cf56cd28d2b8eb37dbcc9c68e52e1e1191873ea9f82a017287ab50baadc5ccc494f036c67c0e47eb13608c2fa36f47711b61ea128e61"
+  "packageManager": "pnpm@12.22.0+sha512.894940a3d9a57dfa6fd373990fb4e41e09c2f2d76d982ed1d75275d39267f988fb4e2d40900cbe9921c68d97c67aa1a1096d276633db248f7b34927ac9ddb7a4"
 }
