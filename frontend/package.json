@@ -96,7 +96,7 @@
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.0",
-    "@graphql-codegen/cli": "7.4.6",
+    "@graphql-codegen/cli": "8.0.0",
     "@graphql-codegen/typed-document-node": "7.2.0",
     "@graphql-codegen/typescript": "6.1.2",
     "@graphql-codegen/typescript-operations": "6.2.0",
