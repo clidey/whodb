@@ -51,7 +51,7 @@ require (
 	github.com/aws/smithy-go v1.28.9 // indirect
 	github.com/bep/debounce v1.2.1 // indirect
 	github.com/boundaryml/baml v0.226.3 // indirect
-	github.com/brianvoe/gofakeit/v7 v7.18.9 // indirect
+	github.com/brianvoe/gofakeit/v7 v7.18.10 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/coder/websocket v1.8.15 // indirect
 	github.com/danieljoos/wincred v1.2.3 // indirect

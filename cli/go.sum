@@ -118,8 +118,8 @@ github.com/aymanbagabas/go-udiff v0.4.1 h1:OEIrQ8maEeDBXQDoGCbbTTXYJMYRCRO1fnodZ
 github.com/aymanbagabas/go-udiff v0.4.1/go.mod h1:0L9PGwj20lrtmEMeyw4WKJ/TMyDtvAoK9bf2u/mNo3w=
 github.com/boundaryml/baml v0.226.3 h1:nU5Wl/q3uv1hFFaKazdYrxHRPb8Hiis+kiaC9SF5bh8=
 github.com/boundaryml/baml v0.226.3/go.mod h1:dzmyDMNDXIVxJX75q9KTjuTUADsYSGUEbGyi76Cwkew=
-github.com/brianvoe/gofakeit/v7 v7.18.9 h1:/lPiVCSm8aTEWN7W5koD5lPWOVL7C2i2nPVo0qWlkJ0=
-github.com/brianvoe/gofakeit/v7 v7.18.9/go.mod h1:QXuPeBw164PJCzCUZVmgpgHJ3Llj49jSLVkKPMtxtxA=
+github.com/brianvoe/gofakeit/v7 v7.18.10 h1:dA08Y2/GwYYs+2ydaJ2UcueiMaR93Kh/D4KSio9IXHk=
+github.com/brianvoe/gofakeit/v7 v7.18.10/go.mod h1:QXuPeBw164PJCzCUZVmgpgHJ3Llj49jSLVkKPMtxtxA=
 github.com/bsm/ginkgo/v2 v2.12.0 h1:Ny8MWAHyOepLGlLKYmXG4IEkioBysk6GpaRTLC8zwWs=
 github.com/bsm/ginkgo/v2 v2.12.0/go.mod h1:SwYbGRRDovPVboqFv0tPTcG1sN61LM1Z4ARdbAV9g4c=
 github.com/bsm/gomega v1.27.10 h1:yeMWxP2pV2fG3FgAODIY8EiRE3dy0aeFYt4l7wh6yKA=
