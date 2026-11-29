@@ -805,6 +805,7 @@ func overridesFor(dbType engine.DatabaseType) map[string]typeOverride {
 		"TIMESTAMP WITH TIME ZONE": {value: "2024-01-02T15:04:05Z", updated: "2025-01-02T00:00:00Z"},
 		"TIME":                     {value: "12:34:56", updated: "23:59:59"},
 		"TIME WITH TIME ZONE":      {value: "12:34:56+00", updated: "01:02:03+00"},
+		"INTERVAL":                 {value: "1 day", updated: "2 days"},
 		"MONEY":                    {value: "123.45", updated: "67.89", expect: expectContains("123.45")},
 		"UUID":                     {value: "00000000-0000-0000-0000-000000000123"},
 		"ARRAY":                    {columnType: "INTEGER[]", value: "{1,2,3}", updated: "{4,5,6}"},
@@ -863,6 +864,8 @@ func defaultValueFor(dbType engine.DatabaseType, base string, category engine.Ty
 			return "12:34:56"
 		case "YEAR":
 			return "2024"
+		case "INTERVAL":
+			return "1 day"
 		default:
 			return "2024-01-02 15:04:05"
 		}
@@ -1057,6 +1060,9 @@ func expectationForValue(tc typeCase, value string) func(string) bool {
 		}
 		return expectNumericEqual(value)
 	case engine.TypeCategoryDatetime:
+		if strings.HasPrefix(base, "INTERVAL") {
+			return expectContains(value)
+		}
 		return expectTimeLike(value)
 	case engine.TypeCategoryBoolean:
 		return expectEqualNormalized(value)
