@@ -195,6 +195,19 @@ const persistConsent = (consent: ConsentState) => {
     } catch (e) {
         console.warn('Failed to persist consent to localStorage:', e);
     }
+    // Told even when storing failed: a refusal must reach everything that reports.
+    consentListeners.forEach(listener => { listener(consent); });
+};
+
+const consentListeners = new Set<(consent: ConsentState) => void>();
+
+/**
+ * Calls `listener` every time the analytics consent is changed, so reporting that lives outside
+ * this module follows the choice at once. Returns a function that stops the calls.
+ */
+export const onConsentChange = (listener: (consent: ConsentState) => void): (() => void) => {
+    consentListeners.add(listener);
+    return () => { consentListeners.delete(listener); };
 };
 
 const persistDistinctId = (distinctId: string | null) => {
