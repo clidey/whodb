@@ -60,6 +60,7 @@ jobs:
             deb.debian.org:443
             deb.debian.org:80
             dl-cdn.alpinelinux.org:443
+            docker-images-prod.s3.dualstack.us-east-1.amazonaws.com:443
             get.trivy.dev:443
             ghcr.io:443
             github.com:443
