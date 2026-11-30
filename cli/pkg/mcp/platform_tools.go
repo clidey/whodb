@@ -2416,6 +2416,9 @@ func platformActionWillAffect(action *PendingPlatformAction, changes []string) [
 		}
 		targets = append(targets, target)
 	}
+	if action.WorkflowPlanID != "" {
+		return targets
+	}
 	for _, change := range changes {
 		if strings.TrimSpace(change) != "" {
 			targets = append(targets, change)
@@ -2635,6 +2638,18 @@ func executePendingPlatformAction(ctx context.Context, action *PendingPlatformAc
 		if err != nil {
 			return ConfirmOutput{}, err
 		}
+		if action.Mutation == "AuthorizeOAuthSecret" {
+			var link string
+			if result == nil || json.Unmarshal(result.Data, &link) != nil || link == "" {
+				return ConfirmOutput{}, errors.New("platform returned no OAuth browser handoff")
+			}
+			return ConfirmOutput{
+				Columns:   []string{"authorization_url"},
+				Rows:      [][]any{{link}},
+				Message:   "Open the one-time authorization link in a browser signed in as the same WhoDB user.",
+				RequestID: requestID,
+			}, nil
+		}
 		if platformRuntimeFromContext(ctx) == nil {
 			updateSavedPlatformProjectAfterMutation(action, result)
 		}
@@ -2650,7 +2665,7 @@ func executePendingPlatformAction(ctx context.Context, action *PendingPlatformAc
 		}, nil
 	}
 	if action.WorkflowPlanID != "" {
-		return executePlatformWorkflow(ctx, session, action.WorkflowPlanID, requestID)
+		return executePlatformWorkflow(ctx, session, action.WorkflowPlanID, action.PayloadHash, requestID)
 	}
 	if action.BundlePlan != nil {
 		return executePlatformBundlePlan(ctx, session, action.BundlePlan, requestID)

@@ -34,6 +34,7 @@ import (
 	tunnelpkg "github.com/clidey/whodb/cli/internal/ssh"
 	"github.com/clidey/whodb/core/graph/model"
 	"github.com/clidey/whodb/core/src"
+	"github.com/clidey/whodb/core/src/common"
 	"github.com/clidey/whodb/core/src/engine"
 	"github.com/clidey/whodb/core/src/envconfig"
 	"github.com/clidey/whodb/core/src/llm"
@@ -1208,6 +1209,8 @@ func loadStorageUnitMetadata[T any](storageUnitNames []string, load func(string)
 	return results, nil
 }
 
+// ExportToCSV writes every row of a storage unit to a CSV file, streaming them
+// through the plugin's export so no row limit or page size applies.
 func (m *Manager) ExportToCSV(schema, storageUnit, filename, delimiter string) error {
 	start := time.Now()
 	defer func() {
@@ -1216,11 +1219,6 @@ func (m *Manager) ExportToCSV(schema, storageUnit, filename, delimiter string) e
 
 	if m.currentConnection == nil {
 		return fmt.Errorf("not connected to any database")
-	}
-
-	result, err := m.GetRows(schema, storageUnit, nil, 0, 0)
-	if err != nil {
-		return fmt.Errorf("failed to fetch data: %w", err)
 	}
 
 	// Write to a temp file first for atomic replace
@@ -1234,20 +1232,13 @@ func (m *Manager) ExportToCSV(schema, storageUnit, filename, delimiter string) e
 	delimRune := rune(delimiter[0])
 	writer.Comma = delimRune
 
-	// Write headers
-	headers := make([]string, len(result.Columns))
-	for i, col := range result.Columns {
-		headers[i] = col.Name
-	}
-	if err := writer.Write(headers); err != nil {
-		return fmt.Errorf("failed to write headers: %w", err)
-	}
-
-	// Write rows
-	for _, row := range result.Rows {
-		if err := writer.Write(row); err != nil {
-			return fmt.Errorf("failed to write row: %w", err)
-		}
+	// The first record the export writes is the header row
+	if _, err := m.ExportDataStream(schema, storageUnit, func(record []string, text []bool) error {
+		return writer.Write(common.EscapeFormulaRow(record, text))
+	}); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpPath)
+		return fmt.Errorf("failed to fetch data: %w", err)
 	}
 
 	writer.Flush()
@@ -1277,8 +1268,10 @@ func (m *Manager) ExportToCSV(schema, storageUnit, filename, delimiter string) e
 }
 
 // ExportDataStream streams storage-unit data row by row via the plugin export
-// callback and returns the number of data rows written.
-func (m *Manager) ExportDataStream(schema, storageUnit string, writer func([]string) error) (int, error) {
+// callback and returns the number of data rows written. The writer receives the
+// values as the source formats them; CSV writers guard the cells marked as free
+// text with common.EscapeFormulaRow.
+func (m *Manager) ExportDataStream(schema, storageUnit string, writer source.ExportWriter) (int, error) {
 	start := time.Now()
 
 	if m.currentConnection == nil {
@@ -1305,13 +1298,13 @@ func (m *Manager) ExportDataStream(schema, storageUnit string, writer func([]str
 
 	headerWritten := false
 	rowCount := 0
-	err = exporter.ExportRows(context.Background(), ref, func(record []string) error {
+	err = exporter.ExportRows(context.Background(), ref, func(record []string, text []bool) error {
 		if headerWritten {
 			rowCount++
 		} else {
 			headerWritten = true
 		}
-		return writer(record)
+		return writer(record, text)
 	}, nil)
 	m.logOperation(fmt.Sprintf("ExportDataStream(%s.%s)", schema, storageUnit), start, rowCount, err)
 	if err != nil {
@@ -1321,6 +1314,8 @@ func (m *Manager) ExportDataStream(schema, storageUnit string, writer func([]str
 	return rowCount, nil
 }
 
+// ExportToExcel writes every row of a storage unit to an Excel file, streaming
+// them through the plugin's export so no row limit or page size applies.
 func (m *Manager) ExportToExcel(schema, storageUnit, filename string) error {
 	start := time.Now()
 	defer func() {
@@ -1329,11 +1324,6 @@ func (m *Manager) ExportToExcel(schema, storageUnit, filename string) error {
 
 	if m.currentConnection == nil {
 		return fmt.Errorf("not connected to any database")
-	}
-
-	result, err := m.GetRows(schema, storageUnit, nil, 0, 0)
-	if err != nil {
-		return fmt.Errorf("failed to fetch data: %w", err)
 	}
 
 	// Create Excel file
@@ -1346,18 +1336,17 @@ func (m *Manager) ExportToExcel(schema, storageUnit, filename string) error {
 		return fmt.Errorf("failed to create sheet: %w", err)
 	}
 
-	// Write headers
-	for i, col := range result.Columns {
-		cell, _ := excelize.CoordinatesToCellName(i+1, 1)
-		_ = f.SetCellValue(sheetName, cell, col.Name)
-	}
-
-	// Write rows
-	for rowIdx, row := range result.Rows {
-		for colIdx, value := range row {
-			cell, _ := excelize.CoordinatesToCellName(colIdx+1, rowIdx+2)
+	// The first record the export writes is the header row
+	sheetRow := 0
+	if _, err := m.ExportDataStream(schema, storageUnit, func(record []string, _ []bool) error {
+		sheetRow++
+		for colIdx, value := range record {
+			cell, _ := excelize.CoordinatesToCellName(colIdx+1, sheetRow)
 			_ = f.SetCellValue(sheetName, cell, value)
 		}
+		return nil
+	}); err != nil {
+		return fmt.Errorf("failed to fetch data: %w", err)
 	}
 
 	f.SetActiveSheet(index)

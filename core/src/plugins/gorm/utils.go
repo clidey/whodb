@@ -328,8 +328,8 @@ func convertDate(p *GormPlugin, value, _, _ string, isNullable bool) (any, error
 }
 
 func convertDateTime(p *GormPlugin, value, baseType, _ string, isNullable bool) (any, error) {
-	// TIME-only and YEAR types pass through as strings
-	if baseType == "TIME" || baseType == "TIME WITH TIME ZONE" || baseType == "YEAR" {
+	// TIME-only, YEAR and INTERVAL types pass through as strings
+	if baseType == "TIME" || baseType == "TIME WITH TIME ZONE" || baseType == "YEAR" || strings.HasPrefix(baseType, "INTERVAL") {
 		if isNullable {
 			return sql.NullString{String: value, Valid: true}, nil
 		}
