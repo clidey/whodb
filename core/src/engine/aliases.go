@@ -34,6 +34,17 @@ type Column = source.Column
 // ExportWriter aliases the source-owned export row writer.
 type ExportWriter = source.ExportWriter
 
+// CellKind aliases the source-owned kind of an exported cell.
+type CellKind = source.CellKind
+
+// Kinds of exported cells.
+const (
+	CellText        = source.CellText
+	CellNumber      = source.CellNumber
+	CellLooseNumber = source.CellLooseNumber
+	CellOther       = source.CellOther
+)
+
 // ExportSelection aliases the source-owned export row selection.
 type ExportSelection = source.ExportSelection
 

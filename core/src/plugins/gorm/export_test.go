@@ -63,12 +63,12 @@ func (p *exportTestPlugin) DB(config *engine.PluginConfig) (*gorm.DB, error) {
 
 type exportedRow struct {
 	values []string
-	text   []bool
+	kinds  []engine.CellKind
 }
 
 func collectExport(rows *[]exportedRow) engine.ExportWriter {
-	return func(row []string, text []bool) error {
-		*rows = append(*rows, exportedRow{values: append([]string(nil), row...), text: text})
+	return func(row []string, kinds []engine.CellKind) error {
+		*rows = append(*rows, exportedRow{values: append([]string(nil), row...), kinds: kinds})
 		return nil
 	}
 }
@@ -104,8 +104,8 @@ func TestExportDataMatchesGridRows(t *testing.T) {
 		t.Fatalf("unexpected exported values: %#v", exported[1].values)
 	}
 	// Numbers are typed values; text and undeclared types are free text.
-	if want := []bool{false, false, true, true}; !reflect.DeepEqual(exported[1].text, want) {
-		t.Fatalf("expected free-text flags %v, got %v", want, exported[1].text)
+	if want := []engine.CellKind{engine.CellNumber, engine.CellNumber, engine.CellText, engine.CellText}; !reflect.DeepEqual(exported[1].kinds, want) {
+		t.Fatalf("expected cell kinds %v, got %v", want, exported[1].kinds)
 	}
 }
 
@@ -130,7 +130,7 @@ func TestExportDataWritesSelectionInGridOrder(t *testing.T) {
 			t.Fatalf("row %d: expected %#v, got %#v", i, row, exported[i].values)
 		}
 	}
-	if wantText := []bool{false, true, false}; !reflect.DeepEqual(exported[1].text, wantText) {
-		t.Fatalf("expected free-text flags %v, got %v", wantText, exported[1].text)
+	if wantKinds := []engine.CellKind{engine.CellNumber, engine.CellText, engine.CellNumber}; !reflect.DeepEqual(exported[1].kinds, wantKinds) {
+		t.Fatalf("expected cell kinds %v, got %v", wantKinds, exported[1].kinds)
 	}
 }

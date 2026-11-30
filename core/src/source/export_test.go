@@ -20,7 +20,7 @@ import (
 	"testing"
 )
 
-func TestFreeTextColumnsFollowDeclaredCategories(t *testing.T) {
+func TestColumnKindsFollowDeclaredCategories(t *testing.T) {
 	metadata := &TypeSessionMetadata{
 		AliasMap: map[string]string{"INT4": "INTEGER"},
 		TypeDefinitions: []TypeDefinition{
@@ -34,33 +34,39 @@ func TestFreeTextColumnsFollowDeclaredCategories(t *testing.T) {
 		},
 	}
 
-	cases := map[string]bool{
-		"INTEGER":                          false,
-		"int4":                             false,
-		"TIMESTAMP(6)":                     false,
-		"BOOLEAN":                          false,
-		"Nullable(Int32)":                  false,
-		"TEXT":                             true,
-		"JSON":                             true,
-		"LowCardinality(Nullable(String))": true,
-		"Map(String, Int32)":               true,
-		"SOMETHING_ELSE":                   true,
-		"":                                 true,
+	cases := map[string]CellKind{
+		"INTEGER":                          CellNumber,
+		"int4":                             CellNumber,
+		"TIMESTAMP(6)":                     CellOther,
+		"BOOLEAN":                          CellOther,
+		"Nullable(Int32)":                  CellNumber,
+		"TEXT":                             CellText,
+		"JSON":                             CellText,
+		"LowCardinality(Nullable(String))": CellText,
+		"Map(String, Int32)":               CellText,
+		"SOMETHING_ELSE":                   CellText,
+		"":                                 CellText,
 	}
 	for typeName, want := range cases {
-		if got := FreeTextColumns(metadata, []Column{{Type: typeName}})[0]; got != want {
-			t.Errorf("FreeTextColumns(%q) = %v, want %v", typeName, got, want)
+		if got := ColumnKinds(metadata, []Column{{Type: typeName}})[0]; got != want {
+			t.Errorf("ColumnKinds(%q) = %v, want %v", typeName, got, want)
 		}
 	}
 
-	if got := FreeTextColumns(nil, []Column{{Type: "INTEGER"}}); !reflect.DeepEqual(got, []bool{true}) {
+	if got := ColumnKinds(nil, []Column{{Type: "INTEGER"}}); !reflect.DeepEqual(got, []CellKind{CellText}) {
 		t.Fatalf("expected every column to be free text without metadata, got %v", got)
 	}
 
 	loose := *metadata
 	loose.LooseColumnTypes = true
-	if got := FreeTextColumns(&loose, []Column{{Type: "INTEGER"}}); !reflect.DeepEqual(got, []bool{true}) {
-		t.Fatalf("expected a loosely typed source to trust no declared type, got %v", got)
+	got := ColumnKinds(&loose, []Column{{Type: "INTEGER"}, {Type: "BOOLEAN"}, {Type: "TEXT"}})
+	if want := []CellKind{CellLooseNumber, CellText, CellText}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("expected a loosely typed source to trust no declared type but numbers, got %v", got)
+	}
+	for i, kind := range got {
+		if !kind.FreeText() {
+			t.Fatalf("expected column %d of a loosely typed source to stay guarded", i)
+		}
 	}
 }
 

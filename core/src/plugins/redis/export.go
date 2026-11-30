@@ -35,8 +35,8 @@ func (p *RedisPlugin) ExportData(config *engine.PluginConfig, schema string, sto
 		selectedRows = selection.Rows
 	}
 	// Index and score columns are numbers; every other column is stored text.
-	indexedText := []bool{false, true}
-	scoredText := []bool{false, true, false}
+	indexedKinds := []engine.CellKind{engine.CellNumber, engine.CellText}
+	scoredKinds := []engine.CellKind{engine.CellNumber, engine.CellText, engine.CellNumber}
 
 	client, err := DB(config)
 	if err != nil {
@@ -103,7 +103,7 @@ func (p *RedisPlugin) ExportData(config *engine.PluginConfig, schema string, sto
 
 		if len(selectedRows) > 0 {
 			for _, row := range selectedRows {
-				if err := writer([]string{fmt.Sprintf("%v", row["index"]), fmt.Sprintf("%v", row[redisKeyValue])}, indexedText); err != nil {
+				if err := writer([]string{fmt.Sprintf("%v", row["index"]), fmt.Sprintf("%v", row[redisKeyValue])}, indexedKinds); err != nil {
 					return err
 				}
 			}
@@ -115,7 +115,7 @@ func (p *RedisPlugin) ExportData(config *engine.PluginConfig, schema string, sto
 			return err
 		}
 		for i, v := range values {
-			if err := writer([]string{strconv.Itoa(i), v}, indexedText); err != nil {
+			if err := writer([]string{strconv.Itoa(i), v}, indexedKinds); err != nil {
 				return err
 			}
 		}
@@ -129,7 +129,7 @@ func (p *RedisPlugin) ExportData(config *engine.PluginConfig, schema string, sto
 
 		if len(selectedRows) > 0 {
 			for _, row := range selectedRows {
-				if err := writer([]string{fmt.Sprintf("%v", row["index"]), fmt.Sprintf("%v", row[redisKeyValue])}, indexedText); err != nil {
+				if err := writer([]string{fmt.Sprintf("%v", row["index"]), fmt.Sprintf("%v", row[redisKeyValue])}, indexedKinds); err != nil {
 					return err
 				}
 			}
@@ -142,7 +142,7 @@ func (p *RedisPlugin) ExportData(config *engine.PluginConfig, schema string, sto
 		}
 		sort.Strings(values)
 		for i, v := range values {
-			if err := writer([]string{strconv.Itoa(i), v}, indexedText); err != nil {
+			if err := writer([]string{strconv.Itoa(i), v}, indexedKinds); err != nil {
 				return err
 			}
 		}
@@ -164,7 +164,7 @@ func (p *RedisPlugin) ExportData(config *engine.PluginConfig, schema string, sto
 					fmt.Sprintf("%v", row["index"]),
 					fmt.Sprintf("%v", row["member"]),
 					fmt.Sprintf("%v", row["score"]),
-				}, scoredText); err != nil {
+				}, scoredKinds); err != nil {
 					return err
 				}
 			}
@@ -180,7 +180,7 @@ func (p *RedisPlugin) ExportData(config *engine.PluginConfig, schema string, sto
 				strconv.Itoa(i),
 				fmt.Sprintf("%v", m.Member),
 				fmt.Sprintf("%.2f", m.Score),
-			}, scoredText); err != nil {
+			}, scoredKinds); err != nil {
 				return err
 			}
 		}
