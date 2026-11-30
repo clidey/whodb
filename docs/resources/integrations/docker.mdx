@@ -5,7 +5,7 @@ description: "Give the container access to databases, files, and persistent sess
 
 # Run CE with Docker
 
-Use Docker to run a self-hosted browser workspace without installing the frontend and backend toolchains. The container needs a reachable database and persistent storage if you want to retain login sessions across replacement.
+Use Docker to run a self-hosted browser workspace without installing the frontend and backend toolchains. The container needs a reachable database, and a volume for `/data` if you want to keep your connections when the container is updated or replaced.
 
 ## Start a local instance
 
@@ -27,11 +27,11 @@ For a database in the same Compose network, use its service name and internal po
 
 Do not enter `localhost` for a database running outside the WhoDB container. Test the host and port from the container's network if the connection times out.
 
-For SQLite or DuckDB, mount the directory containing the database file and enter its container path. Certificate paths in connection profiles also refer to files inside the container, so mount those files when required.
+For SQLite or DuckDB, mount the directory containing the database file at `/db`, for example `-v /path/to/databases:/db`, and enter the file name relative to it, such as `app.db`. In Docker, WhoDB only opens these files from `/db`. Certificate paths in connection profiles also refer to files inside the container, so mount those files when required.
 
 ## Preserve sessions and configure access
 
-Keep `/data` across container replacements. If you explicitly set `WHODB_ENCRYPTION_KEY`, retain that same key as well. Losing the stored session data or its encryption key means users need to connect again.
+WhoDB stores connections, encrypted, in `/data`, together with the generated encryption key. Keep `/data` across container replacements; a volume for `/db` or another directory does not keep connections. If you explicitly set `WHODB_ENCRYPTION_KEY`, retain that same key as well. Losing the stored session data or its encryption key means users need to connect again.
 
 For remote access, configure the intended network boundary and HTTPS. Set `WHODB_SECURE=true` when serving over HTTPS. Server-configured profiles can be used by anyone who reaches the instance, so use database credentials appropriate for that audience.
 

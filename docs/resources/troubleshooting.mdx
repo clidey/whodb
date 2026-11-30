@@ -11,7 +11,7 @@ Start with the smallest action that fails. Record the selected source and the or
 
 Check the source type, hostname, port, database name, credentials, and required TLS settings. The connection originates from the WhoDB backend, so test reachability from its machine or container.
 
-Inside Docker, `localhost` means the container itself. A database elsewhere needs a reachable hostname. For SQLite or DuckDB, check the path and file permissions from the WhoDB process and use the mounted container path.
+Inside Docker, `localhost` means the container itself. A database elsewhere needs a reachable hostname. For SQLite or DuckDB, check the file permissions from the WhoDB process; in Docker the file must be under `/db`, entered as a name relative to it.
 
 A timeout points to reachability. An authentication error indicates that the database rejected the supplied identity. Use the original message to decide which to investigate.
 

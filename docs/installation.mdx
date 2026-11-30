@@ -41,12 +41,15 @@ services:
     environment:
       - PORT=8080
       - WHODB_LOG_LEVEL=info
-      # Keeps encrypted login sessions valid across container recreation.
+      # Optional: keeps the encryption key out of /data.
       # Generate once with: openssl rand -hex 32
       - WHODB_ENCRYPTION_KEY=replace_with_openssl_rand_hex_32
     restart: unless-stopped
     volumes:
+      # Your connections. Without this volume they are lost on every update.
       - whodb-data:/data
+      # Optional: SQLite and DuckDB files, opened by name relative to /db.
+      - ./databases:/db
 
 volumes:
   whodb-data:
@@ -68,10 +71,12 @@ Versioned tags follow the same pattern, for example `clidey/whodb:<version>-comp
 
 WhoDB keeps login sessions on the server. The session store holds database credentials encrypted in a local SQLite file under the data directory. The browser uses an opaque, `HttpOnly` cookie to identify that session.
 
-On first start, WhoDB generates an encryption key if none is configured. With a plain `docker run`, replacing the container also replaces its local session storage, so users need to connect again. To retain sessions across replacement:
+These sessions are your connections. Without a volume for `/data`, updating or replacing the container deletes them, and users need to connect again. Mounting `/data` is enough to keep them: on first start WhoDB generates an encryption key and stores it there next to the session database.
 
-- Mount `/data` as a volume so the encrypted session database and generated key persist.
-- Set `WHODB_ENCRYPTION_KEY` to a stable 64-character hex string (`openssl rand -hex 32`) so the key does not depend on the container's filesystem.
+- Mount `/data` as a volume so the encrypted session database and generated key persist. Mounting other directories, such as `/db`, does not keep connections.
+- Optionally, set `WHODB_ENCRYPTION_KEY` to a stable 64-character hex string (`openssl rand -hex 32`) so the key is not stored next to the session database.
+
+A session expires after `WHODB_SESSION_TTL` without use (7 days by default). For connections that are always available, define them as [database connection profiles](#database-connection-profiles).
 
 <Warning>
 Keep `WHODB_ENCRYPTION_KEY` safe and stable. Changing or losing it makes sessions encrypted with the old key unreadable. Users will need to connect again.

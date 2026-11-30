@@ -51,7 +51,7 @@ Anyone who can reach a CE instance can use its configured profiles. Restrict acc
 
 ## Connect a local database file
 
-For SQLite or DuckDB, the file path belongs to the machine running WhoDB. In Docker, mount the containing directory and use the container path. The desktop app offers a native file picker.
+For SQLite or DuckDB, the file path belongs to the machine running WhoDB. In Docker, mount the containing directory at `/db` and enter the file name relative to it, such as `app.db`. The desktop app offers a native file picker.
 
 ## If connection fails
 
