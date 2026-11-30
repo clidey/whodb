@@ -195,8 +195,15 @@ const persistConsent = (consent: ConsentState) => {
     } catch (e) {
         console.warn('Failed to persist consent to localStorage:', e);
     }
-    // Told even when storing failed: a refusal must reach everything that reports.
-    consentListeners.forEach(listener => { listener(consent); });
+    // Told even when storing failed: a refusal must reach everything that reports. A listener
+    // that throws must not stop the others, or the caller's own shutdown that follows.
+    consentListeners.forEach(listener => {
+        try {
+            listener(consent);
+        } catch (e) {
+            console.warn('A consent listener failed:', e);
+        }
+    });
 };
 
 const consentListeners = new Set<(consent: ConsentState) => void>();
