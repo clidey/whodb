@@ -20,6 +20,8 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+
+	mapset "github.com/deckarep/golang-set/v2"
 )
 
 // CellKind says what an exported column holds. The zero value is free text.
@@ -59,11 +61,14 @@ func (k CellKind) Float() bool {
 	return k == CellFloat || k == CellLooseFloat
 }
 
-// floatTypes are the floating-point type names, as in common.FloatTypes.
-var floatTypes = map[string]bool{
-	"REAL": true, "DOUBLE PRECISION": true, "FLOAT": true, "DOUBLE": true,
-	"FLOAT32": true, "FLOAT64": true, "BINARY_FLOAT": true, "BINARY_DOUBLE": true,
-}
+// FloatTypes are the canonical floating-point type names. common.FloatTypes
+// is this set; it lives here because common imports source.
+var FloatTypes = mapset.NewSet(
+	"REAL", "DOUBLE PRECISION",
+	"FLOAT", "DOUBLE",
+	"FLOAT32", "FLOAT64",
+	"BINARY_FLOAT", "BINARY_DOUBLE",
+)
 
 // ExportWriter receives one exported row, header row first. kinds says what
 // each cell holds; a nil kinds slice marks every cell as free text.
@@ -140,7 +145,7 @@ func columnKind(metadata *TypeSessionMetadata, typeName string) CellKind {
 		}
 		switch metadata.TypeDefinitions[i].Category {
 		case TypeCategoryNumeric:
-			float := floatTypes[strings.ToUpper(metadata.TypeDefinitions[i].ID)]
+			float := FloatTypes.Contains(strings.ToUpper(metadata.TypeDefinitions[i].ID))
 			switch {
 			case metadata.LooseColumnTypes && float:
 				return CellLooseFloat
