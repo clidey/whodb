@@ -48,24 +48,60 @@ func PlatformApprovalID(token string) string {
 	return hex.EncodeToString(digest[:8])
 }
 
-// browserOnlyMutations change who can reach an organization or its data, or
-// destroy one. They are always approved in the browser.
-var browserOnlyMutations = map[string]bool{
-	"InviteUser": true, "ReinviteUser": true, "GrantAccess": true, "ShareByEmail": true,
-	"TransferOwnership": true, "TransferOwnershipByEmail": true,
-	"CreateServiceAccount": true, "CreateServiceAccountKey": true, "DeleteServiceAccount": true,
-	"CreateOrganizationSSOProvider": true, "UpdateOrganizationSSOProvider": true, "DeleteOrganizationSSOProvider": true,
-	"UpsertOrganizationDomain": true, "DeleteOrganizationDomain": true,
-	"AddTeamMember": true, "CreatePackageShare": true, "ShareOntology": true,
-	"DeleteOrganization": true, "PurgeProject": true,
+// dialogMutations are the only writes a client's dialog may approve: content
+// edits inside a project that change no access, run no code with outside
+// effects, hold no credentials and delete nothing. Every other write, including
+// any added later, is approved in the browser.
+var dialogMutations = map[string]bool{
+	"CreateApp": true, "UpdateApp": true, "UpsertAppFile": true, "GenerateApp": true, "CancelAppGeneration": true,
+	"RestoreApp": true, "RestoreAppVersionToDraft": true,
+	"CreateDataset": true, "UpdateDataset": true, "RestoreDataset": true, "RestoreDatasetVersionToDraft": true,
+	"MoveProjectFile": true, "RenameProjectFile": true, "RestoreProjectFile": true, "UploadProjectFile": true, "PromoteFileToDataset": true,
+	"CreateProjectFolder": true, "MoveProjectFolder": true, "RenameProjectFolder": true, "RestoreProjectFolder": true,
+	"CreateFunction": true, "UpdateFunction": true, "RestoreFunction": true, "TestFunction": true, "PreviewFunction": true, "GenerateFunctionTestInput": true,
+	"CreateOntology": true, "UpdateOntology": true, "RestoreOntology": true, "RestoreOntologyVersionToDraft": true, "ReembedOntology": true,
+	"OntologyAddRow": true, "OntologyAddRows": true, "OntologyUpdateRow": true, "SaveBehavior": true,
+	"CreateOntologyFastLookup": true, "CreateOntologyReference": true,
+	"SaveTransform": true, "RestoreTransform": true, "RestoreTransformVersionToDraft": true,
+	"CreatePlatformSourceObject": true, "UpdatePlatformSourceObject": true,
+	"CreateProject": true, "RenameProject": true,
 }
 
 // PlatformActionRequiresBrowser reports whether a pending write may only be
-// approved in the browser, whatever the user's or organization's setting.
-// Workflows and bundles run several writes, so they always use the browser.
+// approved in the browser, whatever the user's or organization's setting. A
+// write is dialog-eligible only when it is on the list above and names no
+// organization other than its own workspace's. Workflows and bundles run
+// several writes, so they always use the browser.
 func PlatformActionRequiresBrowser(action *PendingPlatformAction) bool {
-	return action == nil || browserOnlyMutations[action.Mutation] || action.Operation == "project_delete" ||
-		action.WorkflowPlanID != "" || action.BundlePlan != nil
+	if action == nil || action.WorkflowPlanID != "" || action.BundlePlan != nil || !dialogMutations[action.Mutation] {
+		return true
+	}
+	return namesAnotherOrganization(action.Variables, action.OrgID)
+}
+
+// namesAnotherOrganization reports whether a payload carries an organization
+// ID other than own, at any depth. The organization policy is checked against
+// the workspace organization, so such a write cannot be approved by dialog.
+func namesAnotherOrganization(value any, own string) bool {
+	switch typed := value.(type) {
+	case map[string]any:
+		for key, child := range typed {
+			normalized := strings.ToLower(approvalKeySeparators.Replace(key))
+			if id, ok := child.(string); ok && id != "" && id != own && (normalized == "orgid" || normalized == "organizationid" || normalized == "targetorgid" || normalized == "targetorganizationid") {
+				return true
+			}
+			if namesAnotherOrganization(child, own) {
+				return true
+			}
+		}
+	case []any:
+		for _, child := range typed {
+			if namesAnotherOrganization(child, own) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func platformApprovalsFromContext(ctx context.Context) *PlatformApprovals {
