@@ -57,6 +57,7 @@ jobs:
             deb.debian.org:443
             deb.debian.org:80
             dl-cdn.alpinelinux.org:443
+            docker-images-prod.s3.dualstack.us-east-1.amazonaws.com:443
             github.com:443
             index.docker.io:443
             objects.githubusercontent.com:443
@@ -121,6 +122,7 @@ jobs:
           egress-policy: block
           allowed-endpoints: >
             auth.docker.io:443
+            docker-images-prod.s3.dualstack.us-east-1.amazonaws.com:443
             fulcio.sigstore.dev:443
             github.com:443
             index.docker.io:443

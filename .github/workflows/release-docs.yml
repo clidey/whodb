@@ -85,6 +85,7 @@ jobs:
           egress-policy: block
           allowed-endpoints: >
             auth.docker.io:443
+            docker-images-prod.s3.dualstack.us-east-1.amazonaws.com:443
             github.com:443
             index.docker.io:443
             production.cloudflare.docker.com:443

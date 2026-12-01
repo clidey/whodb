@@ -48,10 +48,10 @@ Use it when you want to inspect a local database, help a teammate explore unfami
 Run WhoDB with Docker:
 
 ```bash
-docker run --rm -it -p 8080:8080 clidey/whodb
+docker run --rm -it -p 8080:8080 -v whodb-data:/data clidey/whodb
 ```
 
-Then open [http://localhost:8080](http://localhost:8080) and enter your database connection details.
+Then open [http://localhost:8080](http://localhost:8080) and enter your database connection details. The `whodb-data` volume keeps your connections when the container is updated or replaced.
 
 Want to look around first? Try the [live demo](https://demo.whodb.com/) or watch the [video walkthrough](https://youtu.be/hnAQcYYzcLo).
 
@@ -97,22 +97,16 @@ Support varies by database because not every system has the same concepts or cap
 
 ### Docker with persistent sessions
 
-The one-line Docker command is ideal for trying WhoDB. To keep encrypted login sessions when the container is replaced, first generate a key and save it somewhere secure:
-
-```bash
-openssl rand -hex 32
-```
-
-Then mount `/data` and reuse that key whenever you start the container:
+WhoDB stores your connections on the server, encrypted, in `/data`. Mount it as a volume or they are lost whenever the container is updated or replaced. For SQLite or DuckDB files, mount their directory at `/db` and enter the file name relative to it:
 
 ```bash
 docker run -it -p 8080:8080 \
   -v whodb-data:/data \
-  -e WHODB_ENCRYPTION_KEY=your_saved_64_character_hex_key \
+  -v /path/to/your/databases:/db \
   clidey/whodb
 ```
 
-Keep that key somewhere safe. Changing it invalidates existing sessions. If WhoDB is served through an HTTPS reverse proxy, also set `WHODB_SECURE=true` so browsers only send the session cookie over HTTPS.
+WhoDB generates the encryption key on first start and keeps it in `/data`. To keep the key out of that directory, set `WHODB_ENCRYPTION_KEY` to a value from `openssl rand -hex 32` and reuse it on every start; changing it invalidates existing connections. Connections expire after 7 days without use (`WHODB_SESSION_TTL`); for connections that are always available, use [connection profiles](https://github.com/clidey/whodb/blob/main/docs/installation.mdx#database-connection-profiles). If WhoDB is served through an HTTPS reverse proxy, also set `WHODB_SECURE=true` so browsers only send the session cookie over HTTPS.
 
 See the [documentation](https://clidey.github.io/whodb/) for Docker Compose, connection profiles, SSL, AI providers, and other configuration options.
 

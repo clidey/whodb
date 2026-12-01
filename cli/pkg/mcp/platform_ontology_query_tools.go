@@ -179,7 +179,8 @@ func platformOntologyAnalyticsToolDefinitions() []*mcp.Tool {
 		{Name: "whodb_platform_ontology_action_preview", Description: descPlatformOntologyActionPreview, Annotations: platformReadOnlyAnnotations("Preview Hosted Ontology Action")},
 		{Name: "whodb_platform_ontology_action_executions", Description: descPlatformOntologyActionExecutions, Annotations: platformReadOnlyAnnotations("List Hosted Ontology Action Executions")},
 		{Name: "whodb_platform_ontology_embedding_jobs", Description: descPlatformOntologyEmbeddingJobs, Annotations: platformReadOnlyAnnotations("List Hosted Ontology Embedding Jobs")},
-		{Name: "whodb_platform_transform_preview", Description: descPlatformTransformPreview, Annotations: platformReadOnlyAnnotations("Preview Hosted Transform Output")},
+		// Not read-only: the preview runs the graph's script, AI and function nodes.
+		{Name: "whodb_platform_transform_preview", Description: descPlatformTransformPreview, Annotations: &mcp.ToolAnnotations{Title: "Preview Hosted Transform Output", DestructiveHint: new(false), IdempotentHint: true, OpenWorldHint: new(true)}},
 		read("whodb_platform_service_accounts", "List service accounts and key metadata in the selected organization. Keys never include secrets."),
 		read("whodb_platform_lineage_providers", "List OpenLineage providers configured for the selected project."),
 		read("whodb_platform_shared_ontologies", "List ontologies the selected project shares with other projects, including their consumers."),
@@ -625,7 +626,7 @@ const descPlatformOntologyActionExecutions = `List recorded behavior action exec
 
 const descPlatformOntologyEmbeddingJobs = `List embedding backfill jobs for one ontology with progress and errors. Use after whodb_platform_action reembed and before whodb_platform_ontology_similar.`
 
-const descPlatformTransformPreview = `Run a transform graph without saving it and return the resulting rows. Use to validate a graph before whodb_platform_create transform or whodb_platform_action run. Results are capped by the MCP --max-rows setting.`
+const descPlatformTransformPreview = `Run a transform graph without saving it and return the resulting rows. This executes the graph's script, AI and function nodes, so it needs write access. Use to validate a graph before whodb_platform_create transform or whodb_platform_action run. Results are capped by the MCP --max-rows setting.`
 
 const descPlatformAddOntologyRecords = `Add many rows to a hosted ontology in one call.
 

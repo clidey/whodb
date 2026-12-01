@@ -42,7 +42,7 @@ Choose the entry matching the actual product when one is available. Compatible e
 
 ### Local database files
 
-`SQLite3` and `DuckDB` use a database file path instead of host and port fields. The file must be accessible to the WhoDB process. In Docker, mount its directory and enter the container path. The desktop app offers a native file picker.
+`SQLite3` and `DuckDB` use a database file path instead of host and port fields. The file must be accessible to the WhoDB process. In Docker, mount its directory at `/db` and enter the file name relative to it, such as `app.db`. The desktop app offers a native file picker.
 
 ### Available operations
 
