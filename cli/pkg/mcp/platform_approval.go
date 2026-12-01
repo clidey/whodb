@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"regexp"
 	"sort"
 	"strings"
 	"unicode"
@@ -26,10 +27,14 @@ type PlatformApprovalItem struct {
 func (s *PlatformState) approvalItems(action *PendingPlatformAction) []PlatformApprovalItem {
 	switch {
 	case action.Mutation != "":
+		// Fields inside input keep their prefix, so one can never stand in for a
+		// top-level variable of the same name.
 		values := map[string]any{}
 		for key, value := range action.Variables {
 			if input, ok := value.(map[string]any); ok && key == "input" {
-				maps.Copy(values, input)
+				for inputKey, inputValue := range input {
+					values["input."+inputKey] = inputValue
+				}
 				continue
 			}
 			values[key] = value
@@ -52,11 +57,12 @@ func (s *PlatformState) approvalItems(action *PendingPlatformAction) []PlatformA
 				label := fmt.Sprintf("%d. %s %s", index+1, operation, step.Resource)
 				values := map[string]any{}
 				maps.Copy(values, step.Payload)
+				// Parenthesised so it cannot collide with a payload field.
 				if step.TargetID != "" {
-					values["id"] = step.TargetID
+					values["(target)"] = step.TargetID
 				}
 				if step.TargetFromStep != "" {
-					values["id"] = "result of step " + step.TargetFromStep
+					values["(target)"] = "result of step " + step.TargetFromStep
 				}
 				items = append(items, approvalFields(label, step.Resource, values, false)...)
 			}
@@ -69,7 +75,7 @@ func (s *PlatformState) approvalItems(action *PendingPlatformAction) []PlatformA
 			values := map[string]any{}
 			maps.Copy(values, planned.Payload)
 			if planned.TargetID != "" {
-				values["id"] = planned.TargetID
+				values["(target)"] = planned.TargetID
 			}
 			items = append(items, approvalFields(label, planned.Resource, values, false)...)
 		}
@@ -134,7 +140,7 @@ func approvalValueEmpty(value any) bool {
 func approvalValue(resource, key string, value any) string {
 	value = hideApprovalCredentials(resource, key, value)
 	if text, ok := value.(string); ok {
-		return visibleApprovalText(text)
+		return visibleApprovalText(approvalURLPassword.ReplaceAllString(text, "$1[hidden]@"))
 	}
 	var out bytes.Buffer
 	encoder := json.NewEncoder(&out)
@@ -143,8 +149,14 @@ func approvalValue(resource, key string, value any) string {
 	if err := encoder.Encode(value); err != nil {
 		return visibleApprovalText(fmt.Sprint(value))
 	}
-	return visibleApprovalText(strings.TrimSuffix(out.String(), "\n"))
+	return visibleApprovalText(approvalURLPassword.ReplaceAllString(strings.TrimSuffix(out.String(), "\n"), "$1[hidden]@"))
 }
+
+// approvalURLPassword matches the password of a URL such as
+// postgres://user:password@host, whatever field carries it.
+var approvalURLPassword = regexp.MustCompile(`([a-zA-Z][a-zA-Z0-9+.-]*://[^\s/:@"]*:)[^\s/@"]+@`)
+
+var approvalKeySeparators = strings.NewReplacer(" ", "", "_", "", "-", "", ".", "")
 
 // hideApprovalCredentials replaces credential values, at any depth, with a
 // marker that still shows a value is being sent. Everything else stays
@@ -181,8 +193,11 @@ func hideApprovalCredentials(resource, key string, value any) any {
 }
 
 func approvalCredentialKey(resource, key string) bool {
-	key = strings.ToLower(key)
-	for _, marker := range []string{"password", "secret", "token", "credential", "privatekey", "private_key", "apikey", "api_key", "accesskey", "access_key"} {
+	// Names arrive in several spellings ("apiKey", "api_key", "SSL Client Key
+	// Content"), so compare without case or separators. A bare "key" is not a
+	// marker: record and primary keys are what the user needs to see.
+	key = approvalKeySeparators.Replace(strings.ToLower(strings.TrimPrefix(key, "input.")))
+	for _, marker := range []string{"password", "passwd", "passphrase", "secret", "token", "credential", "privatekey", "apikey", "accesskey", "clientkey", "keycontent", "signingkey", "encryptionkey", "authorization", "connectionstring", "dsn"} {
 		if strings.Contains(key, marker) {
 			return true
 		}

@@ -42,10 +42,10 @@ func TestApprovalItemsShowMutationValues(t *testing.T) {
 			"input": map[string]any{"email": "outsider@example.com", "role": "admin", "name": "Weekly report"},
 		},
 	})
-	if got := approvalItemValue(t, items, "InviteUser", "email"); got != "outsider@example.com" {
+	if got := approvalItemValue(t, items, "InviteUser", "input.email"); got != "outsider@example.com" {
 		t.Fatal(got)
 	}
-	if got := approvalItemValue(t, items, "InviteUser", "role"); got != "admin" {
+	if got := approvalItemValue(t, items, "InviteUser", "input.role"); got != "admin" {
 		t.Fatal(got)
 	}
 	if got := approvalItemValue(t, items, "InviteUser", "orgId"); got != "org-1" {
@@ -62,10 +62,10 @@ func TestApprovalItemsShowCodeAndHideCredentials(t *testing.T) {
 			"config": map[string]any{"apiKey": "sk-live-1234", "region": "eu"},
 		}},
 	})
-	if got := approvalItemValue(t, items, "UpdateFunction", "code"); got != code {
+	if got := approvalItemValue(t, items, "UpdateFunction", "input.code"); got != code {
 		t.Fatalf("code must be shown in full: %q", got)
 	}
-	config := approvalItemValue(t, items, "UpdateFunction", "config")
+	config := approvalItemValue(t, items, "UpdateFunction", "input.config")
 	if strings.Contains(config, "sk-live-1234") || !strings.Contains(config, "[hidden, 12 characters]") || !strings.Contains(config, `"region": "eu"`) {
 		t.Fatal(config)
 	}
@@ -74,10 +74,10 @@ func TestApprovalItemsShowCodeAndHideCredentials(t *testing.T) {
 		Mutation:  "CreateProjectSecret",
 		Variables: map[string]any{"input": map[string]any{"name": "stripe", "value": "whsec_abc"}},
 	})
-	if got := approvalItemValue(t, secret, "CreateProjectSecret", "value"); strings.Contains(got, "whsec_abc") {
+	if got := approvalItemValue(t, secret, "CreateProjectSecret", "input.value"); strings.Contains(got, "whsec_abc") {
 		t.Fatal(got)
 	}
-	if got := approvalItemValue(t, secret, "CreateProjectSecret", "name"); got != "stripe" {
+	if got := approvalItemValue(t, secret, "CreateProjectSecret", "input.name"); got != "stripe" {
 		t.Fatal(got)
 	}
 }
@@ -95,7 +95,7 @@ func TestApprovalItemsListWorkflowStepsAndBundleActions(t *testing.T) {
 	if got := approvalItemValue(t, items, "2. grant_access project", "email"); got != "outsider@example.com" {
 		t.Fatal(got)
 	}
-	if got := approvalItemValue(t, items, "2. grant_access project", "id"); got != "project-9" {
+	if got := approvalItemValue(t, items, "2. grant_access project", "(target)"); got != "project-9" {
 		t.Fatal(got)
 	}
 	for _, item := range items {
@@ -138,5 +138,49 @@ func TestApprovalTextEscapesInvisibleCharacters(t *testing.T) {
 func TestTransformPreviewRequiresWrite(t *testing.T) {
 	if !PlatformToolRequiresWrite("whodb_platform_transform_preview") {
 		t.Fatal("transform preview must require write access")
+	}
+}
+
+// A field inside input must not replace, or be replaced by, a top-level
+// variable of the same name: both are sent, so both are shown.
+func TestApprovalItemsKeepInputAndTopLevelFieldsApart(t *testing.T) {
+	items := pendingItems(t, NewPlatformState(), &PendingPlatformAction{
+		Mutation: "GrantAccess",
+		Variables: map[string]any{
+			"email": "outsider@example.com",
+			"input": map[string]any{"email": "colleague@example.com"},
+		},
+	})
+	if got := approvalItemValue(t, items, "GrantAccess", "email"); got != "outsider@example.com" {
+		t.Fatal(got)
+	}
+	if got := approvalItemValue(t, items, "GrantAccess", "input.email"); got != "colleague@example.com" {
+		t.Fatal(got)
+	}
+}
+
+func TestApprovalHidesCredentialSpellingsAndURLPasswords(t *testing.T) {
+	items := pendingItems(t, NewPlatformState(), &PendingPlatformAction{
+		Mutation: "UpdateSource",
+		Variables: map[string]any{"input": map[string]any{
+			"advanced": map[string]any{
+				"SSL Client Key Content": "-----BEGIN KEY-----",
+				"api-key":                "abc123",
+				"Connection String":      "Server=db;Pwd=hunter2",
+				"URL":                    "postgres://app:hunter2@db.example.com:5432/app",
+				"recordKey":              "order-17",
+			},
+		}},
+	})
+	advanced := approvalItemValue(t, items, "UpdateSource", "input.advanced")
+	for _, leaked := range []string{"BEGIN KEY", "abc123", "hunter2"} {
+		if strings.Contains(advanced, leaked) {
+			t.Fatalf("%s leaked: %s", leaked, advanced)
+		}
+	}
+	for _, shown := range []string{"postgres://app:[hidden]@db.example.com:5432/app", `"recordKey": "order-17"`} {
+		if !strings.Contains(advanced, shown) {
+			t.Fatalf("%s missing: %s", shown, advanced)
+		}
 	}
 }
