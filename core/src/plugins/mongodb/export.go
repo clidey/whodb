@@ -233,8 +233,10 @@ func formatBSONValue(val any) (string, engine.CellKind) {
 
 	kind := engine.CellOther
 	switch val.(type) {
-	case int32, int64, float64, bson.Decimal128:
+	case int32, int64, bson.Decimal128:
 		kind = engine.CellNumber
+	case float64:
+		kind = engine.CellFloat
 	}
 
 	data, err := bson.MarshalExtJSON(bson.D{{Key: "v", Value: val}}, false, false)

@@ -121,12 +121,12 @@ func TestRESTExportCSVGuardsOnlyFreeTextCells(t *testing.T) {
 
 func TestRESTExportExcelWritesNumberColumnsAsNumbers(t *testing.T) {
 	handler := exportTestRouter(t, func(writer engine.ExportWriter, _ *engine.ExportSelection) error {
-		if err := writer([]string{"amount", "note", "id", "day", "maybe"}, nil); err != nil {
+		if err := writer([]string{"amount", "note", "id", "day", "maybe", "ratio"}, nil); err != nil {
 			return err
 		}
 		return writer(
-			[]string{"-1200.50", "=1+1", "1234567890123456789", "2024-01-05", "n/a"},
-			[]engine.CellKind{engine.CellNumber, engine.CellText, engine.CellNumber, engine.CellOther, engine.CellLooseNumber},
+			[]string{"-1200.50", "=1+1", "1234567890123456789", "2024-01-05", "n/a", "0.3333333333333333"},
+			[]engine.CellKind{engine.CellNumber, engine.CellText, engine.CellNumber, engine.CellOther, engine.CellLooseNumber, engine.CellFloat},
 		)
 	})
 
@@ -142,12 +142,12 @@ func TestRESTExportExcelWritesNumberColumnsAsNumbers(t *testing.T) {
 		t.Fatalf("failed to read exported sheet: %v", err)
 	}
 	if len(rows) != 2 || rows[1][0] != "-1200.5" || rows[1][1] != "=1+1" || rows[1][2] != "1234567890123456789" ||
-		rows[1][3] != "2024-01-05" || rows[1][4] != "n/a" {
+		rows[1][3] != "2024-01-05" || rows[1][4] != "n/a" || !strings.HasPrefix(rows[1][5], "0.333333333333333") {
 		t.Fatalf("unexpected values, got %#v", rows)
 	}
 	// Only a number column whose value Excel can hold without losing digits
 	// becomes a number cell; everything else stays text.
-	for cell, wantText := range map[string]bool{"A2": false, "B2": true, "C2": true, "D2": true, "E2": true} {
+	for cell, wantText := range map[string]bool{"A2": false, "B2": true, "C2": true, "D2": true, "E2": true, "F2": false} {
 		cellType, err := workbook.GetCellType("Data", cell)
 		if err != nil {
 			t.Fatalf("cell %s: %v", cell, err)

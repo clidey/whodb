@@ -31,7 +31,9 @@ var plainNumber = regexp.MustCompile(`^-?(\d+)(?:\.(\d+))?(?:[eE][-+]?\d+)?$`)
 
 // ExcelCellValue returns the value to write in an Excel cell: a number for a
 // number column whose value reads as one without losing digits, else the text
-// as is. Spreadsheets never evaluate either, so neither needs a formula guard.
+// as is. A float column has no such limit, since its digits past the 15th are
+// rounding noise. Spreadsheets never evaluate either, so neither needs a
+// formula guard.
 func ExcelCellValue(value string, kind source.CellKind) any {
 	if !kind.Number() {
 		return value
@@ -41,7 +43,7 @@ func ExcelCellValue(value string, kind source.CellKind) any {
 		return value
 	}
 	significant := strings.TrimLeft(parts[1]+strings.TrimRight(parts[2], "0"), "0")
-	if len(significant) > excelMaxDigits {
+	if !kind.Float() && len(significant) > excelMaxDigits {
 		return value
 	}
 	number, err := strconv.ParseFloat(value, 64)

@@ -40,6 +40,11 @@ func TestExcelCellValue(t *testing.T) {
 		{"NaN", source.CellNumber, "NaN"},
 		{"0x10", source.CellNumber, "0x10"},
 		{"1e999", source.CellNumber, "1e999"},
+		// A float column keeps its rounding digits: they are not data.
+		{"0.3333333333333333", source.CellFloat, 0.3333333333333333},
+		{"0.10000000149011612", source.CellLooseFloat, 0.10000000149011612},
+		{"NaN", source.CellFloat, "NaN"},
+		{"=cmd()", source.CellLooseFloat, "=cmd()"},
 		// A loose number column holds text too; only numbers become numbers.
 		{"42", source.CellLooseNumber, float64(42)},
 		{"=cmd()", source.CellLooseNumber, "=cmd()"},

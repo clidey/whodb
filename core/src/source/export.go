@@ -33,6 +33,11 @@ const (
 	// CellLooseNumber is a column declared as a number on a source whose
 	// columns can store any value, so it may still hold text.
 	CellLooseNumber
+	// CellFloat is a value of a declared floating-point type, whose digits
+	// past the 15th are rounding noise rather than data.
+	CellFloat
+	// CellLooseFloat is CellLooseNumber for a floating-point column.
+	CellLooseFloat
 	// CellOther is a date, time, boolean or other value produced by the source.
 	CellOther
 )
@@ -40,13 +45,24 @@ const (
 // FreeText reports whether a cell of this kind can hold text a spreadsheet
 // would read as a formula.
 func (k CellKind) FreeText() bool {
-	return k == CellText || k == CellLooseNumber
+	return k == CellText || k == CellLooseNumber || k == CellLooseFloat
 }
 
 // Number reports whether a cell of this kind holds a number when its value
 // reads as one.
 func (k CellKind) Number() bool {
-	return k == CellNumber || k == CellLooseNumber
+	return k == CellNumber || k == CellLooseNumber || k.Float()
+}
+
+// Float reports whether a cell of this kind holds a floating-point number.
+func (k CellKind) Float() bool {
+	return k == CellFloat || k == CellLooseFloat
+}
+
+// floatTypes are the floating-point type names, as in common.FloatTypes.
+var floatTypes = map[string]bool{
+	"REAL": true, "DOUBLE PRECISION": true, "FLOAT": true, "DOUBLE": true,
+	"FLOAT32": true, "FLOAT64": true, "BINARY_FLOAT": true, "BINARY_DOUBLE": true,
 }
 
 // ExportWriter receives one exported row, header row first. kinds says what
@@ -124,8 +140,14 @@ func columnKind(metadata *TypeSessionMetadata, typeName string) CellKind {
 		}
 		switch metadata.TypeDefinitions[i].Category {
 		case TypeCategoryNumeric:
-			if metadata.LooseColumnTypes {
+			float := floatTypes[strings.ToUpper(metadata.TypeDefinitions[i].ID)]
+			switch {
+			case metadata.LooseColumnTypes && float:
+				return CellLooseFloat
+			case metadata.LooseColumnTypes:
 				return CellLooseNumber
+			case float:
+				return CellFloat
 			}
 			return CellNumber
 		case TypeCategoryDatetime, TypeCategoryBoolean:

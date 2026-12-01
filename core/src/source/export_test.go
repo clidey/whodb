@@ -22,10 +22,11 @@ import (
 
 func TestColumnKindsFollowDeclaredCategories(t *testing.T) {
 	metadata := &TypeSessionMetadata{
-		AliasMap: map[string]string{"INT4": "INTEGER"},
+		AliasMap: map[string]string{"INT4": "INTEGER", "FLOAT8": "DOUBLE PRECISION"},
 		TypeDefinitions: []TypeDefinition{
 			{ID: "INTEGER", Category: TypeCategoryNumeric},
 			{ID: "Int32", Category: TypeCategoryNumeric},
+			{ID: "DOUBLE PRECISION", Category: TypeCategoryNumeric},
 			{ID: "TIMESTAMP", Category: TypeCategoryDatetime},
 			{ID: "BOOLEAN", Category: TypeCategoryBoolean},
 			{ID: "TEXT", Category: TypeCategoryText},
@@ -40,6 +41,8 @@ func TestColumnKindsFollowDeclaredCategories(t *testing.T) {
 		"TIMESTAMP(6)":                     CellOther,
 		"BOOLEAN":                          CellOther,
 		"Nullable(Int32)":                  CellNumber,
+		"DOUBLE PRECISION":                 CellFloat,
+		"float8":                           CellFloat,
 		"TEXT":                             CellText,
 		"JSON":                             CellText,
 		"LowCardinality(Nullable(String))": CellText,
@@ -59,8 +62,8 @@ func TestColumnKindsFollowDeclaredCategories(t *testing.T) {
 
 	loose := *metadata
 	loose.LooseColumnTypes = true
-	got := ColumnKinds(&loose, []Column{{Type: "INTEGER"}, {Type: "BOOLEAN"}, {Type: "TEXT"}})
-	if want := []CellKind{CellLooseNumber, CellText, CellText}; !reflect.DeepEqual(got, want) {
+	got := ColumnKinds(&loose, []Column{{Type: "INTEGER"}, {Type: "DOUBLE PRECISION"}, {Type: "BOOLEAN"}, {Type: "TEXT"}})
+	if want := []CellKind{CellLooseNumber, CellLooseFloat, CellText, CellText}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("expected a loosely typed source to trust no declared type but numbers, got %v", got)
 	}
 	for i, kind := range got {

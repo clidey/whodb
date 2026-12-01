@@ -19,8 +19,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/clidey/whodb/core/src/engine"
 	"go.mongodb.org/mongo-driver/v2/bson"
+
+	"github.com/clidey/whodb/core/src/engine"
 )
 
 func TestFormatBSONValueUnwrapsByTypeOnly(t *testing.T) {
@@ -38,7 +39,7 @@ func TestFormatBSONValueUnwrapsByTypeOnly(t *testing.T) {
 	}{
 		{"string", "=1+1", "=1+1", engine.CellText},
 		{"negative number", int32(-5), "-5", engine.CellNumber},
-		{"double", 2.5, "2.5", engine.CellNumber},
+		{"double", 2.5, "2.5", engine.CellFloat},
 		{"object id", objectID, "65a0f0f0f0f0f0f0f0f0f0f0", engine.CellOther},
 		{"date", when, "2024-01-05T13:14:15.123Z", engine.CellOther},
 		// A stored sub-document shaped like an ObjectID stays JSON, so its

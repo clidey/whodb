@@ -311,7 +311,9 @@ func formatElasticValue(val any) (string, engine.CellKind) {
 		return "", engine.CellOther
 	case string:
 		return v, engine.CellText
-	case float64, json.Number:
+	case float64:
+		kind = engine.CellFloat
+	case json.Number:
 		kind = engine.CellNumber
 	}
 

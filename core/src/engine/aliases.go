@@ -42,6 +42,8 @@ const (
 	CellText        = source.CellText
 	CellNumber      = source.CellNumber
 	CellLooseNumber = source.CellLooseNumber
+	CellFloat       = source.CellFloat
+	CellLooseFloat  = source.CellLooseFloat
 	CellOther       = source.CellOther
 )
 
