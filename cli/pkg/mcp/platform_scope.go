@@ -294,6 +294,11 @@ type PlatformSessionScopeOutput struct {
 
 func handlePlatformSessionUse(ctx context.Context, req *mcp.CallToolRequest, input PlatformSessionScopeInput) (*mcp.CallToolResult, PlatformSessionScopeOutput, error) {
 	requestID := generateRequestID("platform_session_use")
+	// An embedded server answers each request on a fresh session, so a stored
+	// default would never be read again and would never be freed.
+	if platformRuntimeFromContext(ctx) != nil {
+		return nil, PlatformSessionScopeOutput{Status: "error", Error: "this connection keeps no session default; pass workspace {org, project} on each call", RequestID: requestID}, nil
+	}
 	request := platformRequestFromContext(ctx)
 	if request == nil || request.Target == nil {
 		return nil, PlatformSessionScopeOutput{Status: "error", Error: "pass workspace {host, org, project} to select the session default", RequestID: requestID}, nil

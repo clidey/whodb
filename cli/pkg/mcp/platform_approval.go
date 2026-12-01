@@ -100,6 +100,8 @@ func (s *PlatformState) approvalItems(action *PendingPlatformAction) []PlatformA
 	switch action.Operation {
 	case "create_source":
 		return approvalFields("CreateSource", "source", approvalEntries("", approvalStructValues(action.CreateInput)), true)
+	case "test_source":
+		return approvalFields("TestSourceConnection", "source", approvalEntries("", approvalStructValues(action.CreateInput)), true)
 	case "update_source":
 		return approvalFields("UpdateSource", "source", approvalEntries("", approvalStructValues(action.UpdateInput)), true)
 	case "delete_source":

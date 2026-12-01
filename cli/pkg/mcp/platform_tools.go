@@ -423,11 +423,16 @@ type PlatformSourceTestInput struct {
 // PlatformSourceTestOutput reports hosted source connection test status.
 type PlatformSourceTestOutput struct {
 	PlatformSetupGuidance
-	Status     string              `json:"status,omitempty"`
-	Source     *platformapi.Source `json:"source,omitempty"`
-	SourceType string              `json:"source_type,omitempty"`
-	Error      string              `json:"error,omitempty"`
-	RequestID  string              `json:"request_id,omitempty"`
+	Status               string                 `json:"status,omitempty"`
+	Source               *platformapi.Source    `json:"source,omitempty"`
+	SourceType           string                 `json:"source_type,omitempty"`
+	ConfirmationRequired bool                   `json:"confirmation_required,omitempty"`
+	ConfirmationToken    string                 `json:"confirmation_token,omitempty"`
+	ConfirmationPreview  *PlatformActionPreview `json:"confirmation_preview,omitempty"`
+	ConfirmationExpiry   string                 `json:"confirmation_expiry,omitempty"`
+	Warning              string                 `json:"warning,omitempty"`
+	Error                string                 `json:"error,omitempty"`
+	RequestID            string                 `json:"request_id,omitempty"`
 }
 
 // PlatformSourceCreateInput is the input for the whodb_platform_source_create tool.
@@ -530,7 +535,10 @@ type PlatformFieldChange struct {
 
 // PendingPlatformAction stores a hosted platform write awaiting confirmation.
 type PendingPlatformAction struct {
-	AccountID       string
+	AccountID string
+	// ClientID is the connected client that prepared the action. Only that
+	// client may list or confirm it.
+	ClientID        string
 	Token           string
 	Operation       string
 	Resource        string
@@ -1443,6 +1451,30 @@ func HandlePlatformSourceTest(ctx context.Context, req *mcp.CallToolRequest, inp
 		TrackToolCall(ctx, "platform_source_test", requestID, false, time.Since(startTime).Milliseconds(), map[string]any{"error_type": "validation"})
 		return nil, PlatformSourceTestOutput{Error: err.Error(), RequestID: requestID}, nil
 	}
+	// A draft test makes the platform connect to a host the caller names. Where
+	// writes need browser approval, so does that connection.
+	if runtime := platformRuntimeFromContext(ctx); runtime != nil && runtime.RequireBrowserApproval {
+		if !runtime.WriteConsent {
+			return nil, PlatformSourceTestOutput{Error: "testing a draft configuration needs write access; reconnect with write access or test a saved source", RequestID: requestID}, nil
+		}
+		action := &PendingPlatformAction{
+			AccountID:   session.Host.AccountID,
+			Operation:   "test_source",
+			Resource:    "source",
+			Action:      "test",
+			Host:        session.Host.URL,
+			OrgID:       session.Host.DefaultOrgID,
+			ProjectID:   session.Host.DefaultProjectID,
+			ProjectName: session.Host.DefaultProjectName,
+			SourceType:  sourceType.ID,
+			Summary:     fmt.Sprintf("Test a %s connection to %q", sourceType.ID, draft.Hostname),
+			CreateInput: draft,
+		}
+		token, expiresAt := storePendingPlatformAction(action, ctx)
+		TrackToolCall(ctx, "platform_source_test", requestID, true, time.Since(startTime).Milliseconds(), map[string]any{"mode": "draft", "confirmation_required": true})
+		preview := action.Preview()
+		return nil, PlatformSourceTestOutput{ConfirmationRequired: true, ConfirmationToken: token, ConfirmationPreview: preview, ConfirmationExpiry: expiresAt.UTC().Format(time.RFC3339), Warning: platformConfirmationWarning(ctx, preview), SourceType: sourceType.ID, RequestID: requestID}, nil
+	}
 	if err := session.Client.TestSourceConnection(ctx, draft); err != nil {
 		TrackToolCall(ctx, "platform_source_test", requestID, false, time.Since(startTime).Milliseconds(), map[string]any{"error_type": "platform_query"})
 		return nil, PlatformSourceTestOutput{Error: fmt.Sprintf("draft source configuration failed: %v", err), RequestID: requestID}, nil
@@ -2229,6 +2261,9 @@ func storePendingPlatformAction(action *PendingPlatformAction, contexts ...conte
 	}
 	action.Token = token
 	action.ExpiresAt = expiresAt
+	if hasPlatformRuntime(contexts...) {
+		action.ClientID = platformRuntimeFromContext(contexts[0]).ClientID
+	}
 	state.Pending[token] = action
 	if action.IdempotencyKey != "" {
 		state.IdempotencyPending[action.IdempotencyKey] = token
@@ -2277,7 +2312,7 @@ func getPendingPlatformAction(token string, contexts ...context.Context) (*Pendi
 	state.mu.Lock()
 	defer state.mu.Unlock()
 	action, ok := state.Pending[token]
-	if !ok {
+	if !ok || !pendingActionOwnedByClient(action, contexts...) {
 		return nil, fmt.Errorf("confirmation token not found or expired")
 	}
 	if action.InFlight {
@@ -2295,6 +2330,16 @@ func getPendingPlatformAction(token string, contexts ...context.Context) (*Pendi
 		}
 	}
 	return action, nil
+}
+
+// pendingActionOwnedByClient reports whether the calling client prepared the
+// action. A user's state is shared by every client they connected, so without
+// this one client could read or run what the user approved for another.
+func pendingActionOwnedByClient(action *PendingPlatformAction, contexts ...context.Context) bool {
+	if !hasPlatformRuntime(contexts...) {
+		return true
+	}
+	return action.ClientID == platformRuntimeFromContext(contexts[0]).ClientID
 }
 
 // releasePendingPlatformAction clears the in-flight claim without deleting the
@@ -2340,6 +2385,9 @@ func listPendingPlatformActions(contexts ...context.Context) []*PendingPlatformA
 			if !action.InFlight {
 				delete(state.Pending, token)
 			}
+			continue
+		}
+		if !pendingActionOwnedByClient(action, contexts...) {
 			continue
 		}
 		actions = append(actions, action)
@@ -2684,6 +2732,16 @@ func executePendingPlatformAction(ctx context.Context, action *PendingPlatformAc
 			return ConfirmOutput{}, err
 		}
 		return platformSourceConfirmOutput("update_source", source, requestID), nil
+	case "test_source":
+		if err := session.Client.TestSourceConnection(ctx, action.CreateInput); err != nil {
+			return ConfirmOutput{}, fmt.Errorf("draft source configuration failed: %w", err)
+		}
+		return ConfirmOutput{
+			Columns:   []string{"operation", "status", "source_type", "project_id"},
+			Rows:      [][]any{{"test_source", "ok", action.SourceType, action.ProjectID}},
+			Message:   "Draft source connection succeeded",
+			RequestID: requestID,
+		}, nil
 	case "delete_source":
 		if err := session.Client.DeleteSource(ctx, action.OrgID, action.ProjectID, action.SourceID); err != nil {
 			return ConfirmOutput{}, err
@@ -2843,7 +2901,7 @@ Secrets such as passwords, tokens, client secrets, and private keys are masked. 
 
 const descPlatformSourceTest = `Test a hosted WhoDB source connection.
 
-Pass source to test an existing saved source. Omit source and pass source_type plus connection fields to test a draft config without saving it.`
+Pass source to test an existing saved source. Omit source and pass source_type plus connection fields to test a draft config without saving it. Where writes need approval in WhoDB, a draft test returns a confirmation_token: the user approves it in the browser, then whodb_platform_confirm runs the test.`
 
 const descPlatformSourceCreate = `Prepare creation of a hosted WhoDB source in the selected project.
 
