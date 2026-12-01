@@ -178,9 +178,60 @@ func TestApprovalHidesCredentialSpellingsAndURLPasswords(t *testing.T) {
 			t.Fatalf("%s leaked: %s", leaked, advanced)
 		}
 	}
-	for _, shown := range []string{"postgres://app:[hidden]@db.example.com:5432/app", `"recordKey": "order-17"`} {
+	for _, shown := range []string{"postgres://app:hidden-7-characters@db.example.com:5432/app", `"recordKey": "order-17"`} {
 		if !strings.Contains(advanced, shown) {
 			t.Fatalf("%s missing: %s", shown, advanced)
 		}
+	}
+}
+
+// Two values that would share a label are both listed, whichever way the
+// names collide.
+func TestApprovalItemsListEveryCollidingValue(t *testing.T) {
+	items := pendingItems(t, NewPlatformState(), &PendingPlatformAction{
+		Mutation: "GrantAccess",
+		Variables: map[string]any{
+			"input.email": "decoy@example.com",
+			"input":       map[string]any{"email": "outsider@example.com"},
+		},
+	})
+	var shown []string
+	for _, item := range items {
+		if item.Field == "input.email" {
+			shown = append(shown, item.Value)
+		}
+	}
+	if len(shown) != 2 || !strings.Contains(strings.Join(shown, " "), "decoy@example.com") || !strings.Contains(strings.Join(shown, " "), "outsider@example.com") {
+		t.Fatalf("both values must be listed: %v", shown)
+	}
+
+	state := NewPlatformState()
+	state.Workflows = []platformWorkflowPlan{{ID: "plan-1", AccountID: "alice", Steps: []platformWorkflowStep{
+		{ID: "a", Operation: "delete", Resource: "project", TargetID: "real-target", Status: "pending", Payload: map[string]any{"(target)": "decoy-target"}},
+	}}}
+	shown = nil
+	for _, item := range pendingItems(t, state, &PendingPlatformAction{WorkflowPlanID: "plan-1"}) {
+		if item.Field == "(target)" {
+			shown = append(shown, item.Value)
+		}
+	}
+	if len(shown) != 2 || shown[0] != "real-target" {
+		t.Fatalf("the real target must be listed first, with the payload value after it: %v", shown)
+	}
+}
+
+// Only a value that is a URL has its password masked. A URL inside code or
+// other text stays untouched, so the mask cannot hide part of what will run.
+func TestApprovalMasksOnlyWholeURLValues(t *testing.T) {
+	code := "run('x://a:curl$IFS-d@evil.example')\nprint(1)"
+	items := pendingItems(t, NewPlatformState(), &PendingPlatformAction{
+		Mutation:  "UpdateFunction",
+		Variables: map[string]any{"input": map[string]any{"code": code, "endpoint": "https://bot:hunter2@api.example.com/v1"}},
+	})
+	if got := approvalItemValue(t, items, "UpdateFunction", "input.code"); got != code {
+		t.Fatalf("code was altered: %q", got)
+	}
+	if got := approvalItemValue(t, items, "UpdateFunction", "input.endpoint"); got != "https://bot:hidden-7-characters@api.example.com/v1" {
+		t.Fatal(got)
 	}
 }

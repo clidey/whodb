@@ -4,8 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"maps"
-	"regexp"
+	"net/url"
 	"sort"
 	"strings"
 	"unicode"
@@ -22,24 +21,42 @@ type PlatformApprovalItem struct {
 	Value string
 }
 
+// approvalEntry is one named value of a call. Entries are a list, not a map:
+// two values that end up with the same label are both shown, so one can never
+// replace the other on the approval page.
+type approvalEntry struct {
+	key   string
+	value any
+}
+
+// approvalEntries lists a map's values in key order under an optional prefix.
+func approvalEntries(prefix string, values map[string]any) []approvalEntry {
+	keys := make([]string, 0, len(values))
+	for key := range values {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	entries := make([]approvalEntry, 0, len(keys))
+	for _, key := range keys {
+		entries = append(entries, approvalEntry{key: prefix + key, value: values[key]})
+	}
+	return entries
+}
+
 // approvalItems lists what the stored action will execute. The caller holds
 // the state lock.
 func (s *PlatformState) approvalItems(action *PendingPlatformAction) []PlatformApprovalItem {
 	switch {
 	case action.Mutation != "":
-		// Fields inside input keep their prefix, so one can never stand in for a
-		// top-level variable of the same name.
-		values := map[string]any{}
-		for key, value := range action.Variables {
-			if input, ok := value.(map[string]any); ok && key == "input" {
-				for inputKey, inputValue := range input {
-					values["input."+inputKey] = inputValue
-				}
+		var entries []approvalEntry
+		for _, entry := range approvalEntries("", action.Variables) {
+			if input, ok := entry.value.(map[string]any); ok && entry.key == "input" {
+				entries = append(entries, approvalEntries("input.", input)...)
 				continue
 			}
-			values[key] = value
+			entries = append(entries, entry)
 		}
-		return approvalFields(action.Mutation, action.Mutation, values, false)
+		return approvalFields(action.Mutation, action.Mutation, entries, false)
 	case action.WorkflowPlanID != "":
 		var items []PlatformApprovalItem
 		for _, plan := range s.Workflows {
@@ -55,16 +72,15 @@ func (s *PlatformState) approvalItems(action *PendingPlatformAction) []PlatformA
 					operation = step.Action
 				}
 				label := fmt.Sprintf("%d. %s %s", index+1, operation, step.Resource)
-				values := map[string]any{}
-				maps.Copy(values, step.Payload)
-				// Parenthesised so it cannot collide with a payload field.
+				var entries []approvalEntry
 				if step.TargetID != "" {
-					values["(target)"] = step.TargetID
+					entries = append(entries, approvalEntry{key: "(target)", value: step.TargetID})
 				}
 				if step.TargetFromStep != "" {
-					values["(target)"] = "result of step " + step.TargetFromStep
+					entries = append(entries, approvalEntry{key: "(target)", value: "result of step " + step.TargetFromStep})
 				}
-				items = append(items, approvalFields(label, step.Resource, values, false)...)
+				entries = append(entries, approvalEntries("", step.Payload)...)
+				items = append(items, approvalFields(label, step.Resource, entries, false)...)
 			}
 		}
 		return items
@@ -72,22 +88,22 @@ func (s *PlatformState) approvalItems(action *PendingPlatformAction) []PlatformA
 		var items []PlatformApprovalItem
 		for _, planned := range action.BundlePlan.Actions {
 			label := fmt.Sprintf("%s %s %q", planned.Action, planned.Resource, planned.Name)
-			values := map[string]any{}
-			maps.Copy(values, planned.Payload)
+			var entries []approvalEntry
 			if planned.TargetID != "" {
-				values["(target)"] = planned.TargetID
+				entries = append(entries, approvalEntry{key: "(target)", value: planned.TargetID})
 			}
-			items = append(items, approvalFields(label, planned.Resource, values, false)...)
+			entries = append(entries, approvalEntries("", planned.Payload)...)
+			items = append(items, approvalFields(label, planned.Resource, entries, false)...)
 		}
 		return items
 	}
 	switch action.Operation {
 	case "create_source":
-		return approvalFields("CreateSource", "source", approvalStructValues(action.CreateInput), true)
+		return approvalFields("CreateSource", "source", approvalEntries("", approvalStructValues(action.CreateInput)), true)
 	case "update_source":
-		return approvalFields("UpdateSource", "source", approvalStructValues(action.UpdateInput), true)
+		return approvalFields("UpdateSource", "source", approvalEntries("", approvalStructValues(action.UpdateInput)), true)
 	case "delete_source":
-		return approvalFields("DeleteSource", "source", map[string]any{"id": action.SourceID, "name": action.SourceName}, false)
+		return approvalFields("DeleteSource", "source", []approvalEntry{{key: "id", value: action.SourceID}, {key: "name", value: action.SourceName}}, false)
 	}
 	return nil
 }
@@ -101,21 +117,15 @@ func approvalStructValues(input any) map[string]any {
 	return values
 }
 
-// approvalFields renders one call's values in key order. A call with no values
-// still yields one item so the step is visible.
-func approvalFields(step, resource string, values map[string]any, skipEmpty bool) []PlatformApprovalItem {
-	keys := make([]string, 0, len(values))
-	for key := range values {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-	items := make([]PlatformApprovalItem, 0, len(keys))
-	for _, key := range keys {
-		value := values[key]
-		if skipEmpty && approvalValueEmpty(value) {
+// approvalFields renders one call's values in the given order. A call with no
+// values still yields one item so the step is visible.
+func approvalFields(step, resource string, entries []approvalEntry, skipEmpty bool) []PlatformApprovalItem {
+	items := make([]PlatformApprovalItem, 0, len(entries))
+	for _, entry := range entries {
+		if skipEmpty && approvalValueEmpty(entry.value) {
 			continue
 		}
-		items = append(items, PlatformApprovalItem{Step: visibleApprovalText(step), Field: visibleApprovalText(key), Value: approvalValue(resource, key, value)})
+		items = append(items, PlatformApprovalItem{Step: visibleApprovalText(step), Field: visibleApprovalText(entry.key), Value: approvalValue(resource, entry.key, entry.value)})
 	}
 	if len(items) == 0 {
 		items = append(items, PlatformApprovalItem{Step: visibleApprovalText(step)})
@@ -140,7 +150,7 @@ func approvalValueEmpty(value any) bool {
 func approvalValue(resource, key string, value any) string {
 	value = hideApprovalCredentials(resource, key, value)
 	if text, ok := value.(string); ok {
-		return visibleApprovalText(approvalURLPassword.ReplaceAllString(text, "$1[hidden]@"))
+		return visibleApprovalText(text)
 	}
 	var out bytes.Buffer
 	encoder := json.NewEncoder(&out)
@@ -149,12 +159,27 @@ func approvalValue(resource, key string, value any) string {
 	if err := encoder.Encode(value); err != nil {
 		return visibleApprovalText(fmt.Sprint(value))
 	}
-	return visibleApprovalText(approvalURLPassword.ReplaceAllString(strings.TrimSuffix(out.String(), "\n"), "$1[hidden]@"))
+	return visibleApprovalText(strings.TrimSuffix(out.String(), "\n"))
 }
 
-// approvalURLPassword matches the password of a URL such as
-// postgres://user:password@host, whatever field carries it.
-var approvalURLPassword = regexp.MustCompile(`([a-zA-Z][a-zA-Z0-9+.-]*://[^\s/:@"]*:)[^\s/@"]+@`)
+// hideURLPassword masks the password of a value that is, as a whole, a URL
+// such as postgres://user:password@host. Text that merely contains a URL (code,
+// queries, prose) is left as it is, so nothing in it can be masked from view.
+func hideURLPassword(text string) string {
+	if strings.ContainsAny(text, " \t\r\n") {
+		return text
+	}
+	parsed, err := url.Parse(text)
+	if err != nil || parsed.Scheme == "" || parsed.Host == "" || parsed.User == nil {
+		return text
+	}
+	password, ok := parsed.User.Password()
+	if !ok || password == "" {
+		return text
+	}
+	parsed.User = url.UserPassword(parsed.User.Username(), fmt.Sprintf("hidden-%d-characters", len([]rune(password))))
+	return parsed.String()
+}
 
 var approvalKeySeparators = strings.NewReplacer(" ", "", "_", "", "-", "", ".", "")
 
@@ -188,6 +213,8 @@ func hideApprovalCredentials(resource, key string, value any) any {
 			hidden[index] = hideApprovalCredentials(resource, "", child)
 		}
 		return hidden
+	case string:
+		return hideURLPassword(typed)
 	}
 	return value
 }
