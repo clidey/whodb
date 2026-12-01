@@ -2,7 +2,7 @@
   "name": "@clidey/whodb-sdk-workspace",
   "private": true,
   "type": "module",
-  "packageManager": "pnpm@11.28.13",
+  "packageManager": "pnpm@11.29.0",
   "engines": {
     "node": ">=20"
   },
@@ -15,7 +15,7 @@
   },
   "devDependencies": {
     "graphql": "16.15.0",
-    "oxlint": "1.94.0",
+    "oxlint": "1.95.0",
     "yaml": "2.9.1"
   }
 }
