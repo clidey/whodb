@@ -26,6 +26,7 @@ These apply in every clidey repository, for people and agents alike.
 - **Agent replies:** lead with the answer or result. No preamble, no restating the question, no recap unless asked. Keep it short and explain only what isn't obvious; if you need something from the user, ask in one line.
 - **Clarify first:** before starting, ask about anything where a different answer would change the work: scope, behaviour, which repo or environment, or anything hard to undo. Ask all your questions at once, then wait. Don't ask what the code or docs already answer; for small choices that are easy to change later, pick one and say which in your reply.
 - **Answers that raise questions:** if any of the user's answers to your questions is itself a question or a follow-up, answer it and wait. Don't start any of the work, including the parts they already answered, until every answer is settled and they're happy with it.
+- **Stateful work:** before writing code that adds or changes a state machine, lease, retry, queue or concurrent writer, model-check the design (a TLA+ spec checked with TLC) and build from the checked design. When you change code that a spec under `specs/` covers, change the spec in the same commit and re-check it.
 <!-- team-rules:end -->
 
 ## Rules
