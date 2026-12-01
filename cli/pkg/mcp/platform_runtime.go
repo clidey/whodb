@@ -65,6 +65,7 @@ func (s *PlatformState) DecidePendingApproval(accountID, token string, approve b
 	}
 	if approve {
 		action.BrowserApproved = true
+		action.ApprovedVia = PlatformApprovalBrowser
 	} else {
 		delete(s.Pending, token)
 		if action.IdempotencyKey != "" {
@@ -154,6 +155,8 @@ type PlatformRuntime struct {
 	// ClientID identifies the connected client, so one client cannot see or
 	// confirm what another prepared for the same user.
 	ClientID string
+	// Approvals asks elicitation-capable clients for approval directly.
+	Approvals *PlatformApprovals
 }
 
 type platformRuntimeKey struct{}

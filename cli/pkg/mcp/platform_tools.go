@@ -538,32 +538,40 @@ type PendingPlatformAction struct {
 	AccountID string
 	// ClientID is the connected client that prepared the action. Only that
 	// client may list or confirm it.
-	ClientID        string
-	Token           string
-	Operation       string
-	Resource        string
-	Action          string
-	Summary         string
-	Host            string
-	OrgID           string
-	ProjectID       string
-	ProjectName     string
-	SourceID        string
-	SourceName      string
-	SourceType      string
-	Changes         []string
-	CreateInput     platformapi.CreateSourceInput
-	UpdateInput     platformapi.UpdateSourceInput
-	Mutation        string
-	Variables       map[string]any
-	BundlePlan      *platformapi.BundlePlan
-	WorkflowPlanID  string
-	WorkflowSteps   int
-	IdempotencyKey  string
-	PayloadHash     string
-	ExpiresAt       time.Time
-	InFlight        bool // true while a confirm is actively executing this action
+	ClientID       string
+	Token          string
+	Operation      string
+	Resource       string
+	Action         string
+	Summary        string
+	Host           string
+	OrgID          string
+	ProjectID      string
+	ProjectName    string
+	SourceID       string
+	SourceName     string
+	SourceType     string
+	Changes        []string
+	CreateInput    platformapi.CreateSourceInput
+	UpdateInput    platformapi.UpdateSourceInput
+	Mutation       string
+	Variables      map[string]any
+	BundlePlan     *platformapi.BundlePlan
+	WorkflowPlanID string
+	WorkflowSteps  int
+	IdempotencyKey string
+	PayloadHash    string
+	ExpiresAt      time.Time
+	InFlight       bool // true while a confirm is actively executing this action
+	// BrowserApproved is set once the write is approved, by ApprovedVia.
 	BrowserApproved bool
+	// ApprovedVia is PlatformApprovalBrowser or PlatformApprovalDialog.
+	ApprovedVia string
+	// ApprovalMode is the user's approval method when the write was prepared.
+	ApprovalMode string
+	// DialogOffered records that the client was asked to approve in its own
+	// dialog; a dialog answer counts for no other write.
+	DialogOffered bool
 }
 
 // MarshalJSON ensures nil slices are serialized as [] instead of null.
@@ -2262,7 +2270,12 @@ func storePendingPlatformAction(action *PendingPlatformAction, contexts ...conte
 	action.Token = token
 	action.ExpiresAt = expiresAt
 	if hasPlatformRuntime(contexts...) {
-		action.ClientID = platformRuntimeFromContext(contexts[0]).ClientID
+		runtime := platformRuntimeFromContext(contexts[0])
+		action.ClientID = runtime.ClientID
+		action.ApprovalMode = PlatformApprovalBrowser
+		if runtime.Approvals != nil && runtime.Approvals.Mode == PlatformApprovalDialog {
+			action.ApprovalMode = PlatformApprovalDialog
+		}
 	}
 	state.Pending[token] = action
 	if action.IdempotencyKey != "" {
@@ -2618,6 +2631,12 @@ func HandlePlatformConfirm(ctx context.Context, req *mcp.CallToolRequest, input 
 	if runtime := platformRuntimeFromContext(ctx); runtime != nil && runtime.RequireBrowserApproval && !action.BrowserApproved {
 		releasePendingPlatformAction(input.Token, ctx)
 		return nil, ConfirmOutput{Error: "Approve this write in WhoDB before confirming it here", RequestID: requestID}, nil
+	}
+	// A dialog approval is checked again here: an organization can require
+	// browser approval after the dialog was answered.
+	if action.ApprovedVia == PlatformApprovalDialog && !platformDialogAllowed(ctx, action) {
+		releasePendingPlatformAction(input.Token, ctx)
+		return nil, ConfirmOutput{Error: "This write now needs approval on the WhoDB approvals page", RequestID: requestID}, nil
 	}
 	consumed := false
 	defer func() {
