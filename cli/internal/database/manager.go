@@ -1233,8 +1233,8 @@ func (m *Manager) ExportToCSV(schema, storageUnit, filename, delimiter string) e
 	writer.Comma = delimRune
 
 	// The first record the export writes is the header row
-	if _, err := m.ExportDataStream(schema, storageUnit, func(record []string, text []bool) error {
-		return writer.Write(common.EscapeFormulaRow(record, text))
+	if _, err := m.ExportDataStream(schema, storageUnit, func(record []string, kinds []source.CellKind) error {
+		return writer.Write(common.EscapeFormulaRow(record, kinds))
 	}); err != nil {
 		_ = tmp.Close()
 		_ = os.Remove(tmpPath)
@@ -1298,13 +1298,13 @@ func (m *Manager) ExportDataStream(schema, storageUnit string, writer source.Exp
 
 	headerWritten := false
 	rowCount := 0
-	err = exporter.ExportRows(context.Background(), ref, func(record []string, text []bool) error {
+	err = exporter.ExportRows(context.Background(), ref, func(record []string, kinds []source.CellKind) error {
 		if headerWritten {
 			rowCount++
 		} else {
 			headerWritten = true
 		}
-		return writer(record, text)
+		return writer(record, kinds)
 	}, nil)
 	m.logOperation(fmt.Sprintf("ExportDataStream(%s.%s)", schema, storageUnit), start, rowCount, err)
 	if err != nil {
@@ -1338,11 +1338,15 @@ func (m *Manager) ExportToExcel(schema, storageUnit, filename string) error {
 
 	// The first record the export writes is the header row
 	sheetRow := 0
-	if _, err := m.ExportDataStream(schema, storageUnit, func(record []string, _ []bool) error {
+	if _, err := m.ExportDataStream(schema, storageUnit, func(record []string, kinds []source.CellKind) error {
 		sheetRow++
 		for colIdx, value := range record {
 			cell, _ := excelize.CoordinatesToCellName(colIdx+1, sheetRow)
-			_ = f.SetCellValue(sheetName, cell, value)
+			if kinds == nil {
+				_ = f.SetCellValue(sheetName, cell, value)
+			} else {
+				_ = f.SetCellValue(sheetName, cell, common.ExcelCellValue(value, kinds[colIdx]))
+			}
 		}
 		return nil
 	}); err != nil {

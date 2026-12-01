@@ -35,7 +35,7 @@ import (
 func (p *GormPlugin) ExportData(config *engine.PluginConfig, schema string, storageUnit string, writer engine.ExportWriter, selection *engine.ExportSelection) error {
 	metadata, _ := sourcecatalog.ResolveSessionMetadata(string(p.Type))
 	if selection.HasRows() {
-		return selection.Write(writer, selection.FreeTextColumns(metadata))
+		return selection.Write(writer, selection.ColumnKinds(metadata))
 	}
 
 	_, err := plugins.WithConnection(config, p.DB, func(db *gorm.DB) (bool, error) {
@@ -104,7 +104,7 @@ func hasUnresolvedType(column engine.Column) bool {
 type ExportStreamWriter struct {
 	Writer   engine.ExportWriter
 	Metadata *source.TypeSessionMetadata
-	text     []bool
+	kinds    []source.CellKind
 }
 
 // WriteColumns writes the header row and records which columns are free text.
@@ -113,13 +113,13 @@ func (w *ExportStreamWriter) WriteColumns(columns []engine.Column) error {
 	for i, column := range columns {
 		headers[i] = column.Name
 	}
-	w.text = source.FreeTextColumns(w.Metadata, columns)
+	w.kinds = source.ColumnKinds(w.Metadata, columns)
 	return w.Writer(headers, nil)
 }
 
 // WriteRow writes one data row.
 func (w *ExportStreamWriter) WriteRow(row []string) error {
-	return w.Writer(row, w.text)
+	return w.Writer(row, w.kinds)
 }
 
 // GetPlaceholder returns the placeholder for prepared statements

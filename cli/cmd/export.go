@@ -344,8 +344,8 @@ func exportTableToCSVStream(mgr *dbmgr.Manager, schema, table, filename, delimit
 	}
 	defer file.Abort()
 
-	if _, err := mgr.ExportDataStream(schema, table, func(record []string, text []bool) error {
-		return file.Write(common.EscapeFormulaRow(record, text))
+	if _, err := mgr.ExportDataStream(schema, table, func(record []string, kinds []engine.CellKind) error {
+		return file.Write(common.EscapeFormulaRow(record, kinds))
 	}); err != nil {
 		return err
 	}

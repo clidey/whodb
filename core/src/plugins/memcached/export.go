@@ -28,7 +28,7 @@ import (
 // ExportData exports a Memcached item to tabular format.
 func (p *MemcachedPlugin) ExportData(config *engine.PluginConfig, schema string, storageUnit string, writer engine.ExportWriter, selection *engine.ExportSelection) error {
 	// The value is stored text; the flags column is a number.
-	text := []bool{true, false}
+	kinds := []engine.CellKind{engine.CellText, engine.CellNumber}
 	headers := []string{
 		common.FormatCSVHeader("Value", "string"),
 		common.FormatCSVHeader("Flags", "uint32"),
@@ -42,7 +42,7 @@ func (p *MemcachedPlugin) ExportData(config *engine.PluginConfig, schema string,
 			if err := writer([]string{
 				fmt.Sprintf("%v", row["Value"]),
 				fmt.Sprintf("%v", row["Flags"]),
-			}, text); err != nil {
+			}, kinds); err != nil {
 				return err
 			}
 		}
@@ -66,7 +66,7 @@ func (p *MemcachedPlugin) ExportData(config *engine.PluginConfig, schema string,
 	return writer([]string{
 		string(item.Value),
 		strconv.FormatUint(uint64(item.Flags), 10),
-	}, text)
+	}, kinds)
 }
 
 // ExportDataNDJSON streams a Memcached item as NDJSON.

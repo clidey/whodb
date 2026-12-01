@@ -104,14 +104,16 @@ func (p *MongoDBPlugin) ExportData(config *engine.PluginConfig, schema string, s
 		}
 
 		row := make([]string, len(fieldNames))
-		text := make([]bool, len(fieldNames))
+		kinds := make([]engine.CellKind, len(fieldNames))
 		for i, field := range fieldNames {
 			if val, exists := doc[field]; exists {
-				row[i], text[i] = formatBSONValue(val)
+				row[i], kinds[i] = formatBSONValue(val)
+			} else {
+				kinds[i] = engine.CellOther
 			}
 		}
 
-		if err := writer(row, text); err != nil {
+		if err := writer(row, kinds); err != nil {
 			log.WithError(err).WithFields(map[string]any{
 				"hostname":    config.Credentials.Hostname,
 				"schema":      schema,
@@ -214,25 +216,33 @@ func (p *MongoDBPlugin) getCollectionFields(collection *mongo.Collection) ([]str
 }
 
 // formatBSONValue renders one document field the way the grid's document JSON
-// shows it, and reports whether it is free text. Strings are written bare;
+// shows it, and reports what kind of cell it is. Strings are written bare;
 // ObjectIDs, dates and decimals are unwrapped from their one-key Extended JSON
 // form; everything else is the field's Extended JSON.
-func formatBSONValue(val any) (string, bool) {
+func formatBSONValue(val any) (string, engine.CellKind) {
 	switch v := val.(type) {
 	case nil:
-		return "", false
+		return "", engine.CellOther
 	case string:
-		return v, true
+		return v, engine.CellText
 	case bson.JavaScript:
-		return string(v), true
+		return string(v), engine.CellText
 	case bson.Symbol:
-		return string(v), true
+		return string(v), engine.CellText
+	}
+
+	kind := engine.CellOther
+	switch val.(type) {
+	case int32, int64, bson.Decimal128:
+		kind = engine.CellNumber
+	case float64:
+		kind = engine.CellFloat
 	}
 
 	data, err := bson.MarshalExtJSON(bson.D{{Key: "v", Value: val}}, false, false)
 	if err != nil {
 		log.WithError(err).Warn("Failed to marshal MongoDB value to Extended JSON during export, using string representation")
-		return fmt.Sprintf("%v", val), true
+		return fmt.Sprintf("%v", val), engine.CellText
 	}
 	rendered := strings.TrimSuffix(strings.TrimPrefix(string(data), `{"v":`), "}")
 
@@ -243,9 +253,9 @@ func formatBSONValue(val any) (string, bool) {
 		var wrapped map[string]string
 		if json.Unmarshal([]byte(rendered), &wrapped) == nil && len(wrapped) == 1 {
 			for _, inner := range wrapped {
-				return inner, false
+				return inner, kind
 			}
 		}
 	}
-	return rendered, false
+	return rendered, kind
 }

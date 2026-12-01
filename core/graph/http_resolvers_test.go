@@ -110,7 +110,7 @@ func TestRESTExportCSVGuardsOnlyFreeTextCells(t *testing.T) {
 		if err := writer([]string{"amount", "note", "=header"}, nil); err != nil {
 			return err
 		}
-		return writer([]string{"-1200.50", "=1+1", "-1 days"}, []bool{false, true, false})
+		return writer([]string{"-1200.50", "=1+1", "-1 days"}, []engine.CellKind{engine.CellNumber, engine.CellText, engine.CellOther})
 	})
 
 	rec := postExport(t, handler, `{"ref":{"Kind":"Table","Path":["app","public","orders"]}}`)
@@ -119,12 +119,15 @@ func TestRESTExportCSVGuardsOnlyFreeTextCells(t *testing.T) {
 	}
 }
 
-func TestRESTExportExcelWritesValuesUnchanged(t *testing.T) {
+func TestRESTExportExcelWritesNumberColumnsAsNumbers(t *testing.T) {
 	handler := exportTestRouter(t, func(writer engine.ExportWriter, _ *engine.ExportSelection) error {
-		if err := writer([]string{"amount", "note"}, nil); err != nil {
+		if err := writer([]string{"amount", "note", "id", "day", "maybe", "ratio"}, nil); err != nil {
 			return err
 		}
-		return writer([]string{"-1200.50", "=1+1"}, []bool{false, true})
+		return writer(
+			[]string{"-1200.50", "=1+1", "1234567890123456789", "2024-01-05", "n/a", "0.3333333333333333"},
+			[]engine.CellKind{engine.CellNumber, engine.CellText, engine.CellNumber, engine.CellOther, engine.CellLooseNumber, engine.CellFloat},
+		)
 	})
 
 	rec := postExport(t, handler, `{"ref":{"Kind":"Table","Path":["app","public","orders"]},"format":"excel"}`)
@@ -138,8 +141,22 @@ func TestRESTExportExcelWritesValuesUnchanged(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to read exported sheet: %v", err)
 	}
-	if len(rows) != 2 || rows[1][0] != "-1200.50" || rows[1][1] != "=1+1" {
-		t.Fatalf("expected values exactly as written, got %#v", rows)
+	if len(rows) != 2 || rows[1][0] != "-1200.5" || rows[1][1] != "=1+1" || rows[1][2] != "1234567890123456789" ||
+		rows[1][3] != "2024-01-05" || rows[1][4] != "n/a" || !strings.HasPrefix(rows[1][5], "0.333333333333333") {
+		t.Fatalf("unexpected values, got %#v", rows)
+	}
+	// Only a number column whose value Excel can hold without losing digits
+	// becomes a number cell; everything else stays text.
+	for cell, wantText := range map[string]bool{"A2": false, "B2": true, "C2": true, "D2": true, "E2": true, "F2": false} {
+		cellType, err := workbook.GetCellType("Data", cell)
+		if err != nil {
+			t.Fatalf("cell %s: %v", cell, err)
+		}
+		// A cell with no type is a number in the file format.
+		isText := cellType == excelize.CellTypeInlineString || cellType == excelize.CellTypeSharedString
+		if isText != wantText || (!wantText && cellType != excelize.CellTypeUnset && cellType != excelize.CellTypeNumber) {
+			t.Errorf("cell %s: type %v, want text %v", cell, cellType, wantText)
+		}
 	}
 	if formula, _ := workbook.GetCellFormula("Data", "B2"); formula != "" {
 		t.Fatalf("expected a text cell, got formula %q", formula)
