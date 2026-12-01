@@ -29,8 +29,10 @@ type PlatformState struct {
 
 // PendingApproval describes a hosted write awaiting approval in WhoDB.
 type PendingApproval struct {
-	Token     string
-	Preview   *PlatformActionPreview
+	Token   string
+	Preview *PlatformActionPreview
+	// Items are the values the stored action will execute.
+	Items     []PlatformApprovalItem
 	ExpiresAt time.Time
 }
 
@@ -42,7 +44,7 @@ func (s *PlatformState) PendingApprovals(accountID string) []PendingApproval {
 	var result []PendingApproval
 	for token, action := range s.Pending {
 		if action.AccountID == accountID && now.Before(action.ExpiresAt) && !action.BrowserApproved {
-			result = append(result, PendingApproval{Token: token, Preview: action.Preview(), ExpiresAt: action.ExpiresAt})
+			result = append(result, PendingApproval{Token: token, Preview: action.Preview(), Items: s.approvalItems(action), ExpiresAt: action.ExpiresAt})
 		}
 	}
 	sort.Slice(result, func(i, j int) bool { return result[i].ExpiresAt.Before(result[j].ExpiresAt) })
