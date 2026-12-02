@@ -34,6 +34,7 @@ present, `ee/.agents/README.md` indexes the EE overlay.
 |------|-------|
 | Add a database plugin or source-first connector | `.agents/skills/new-plugin/SKILL.md` |
 | Add a GraphQL field end-to-end | `.agents/skills/new-graphql-field/SKILL.md` |
+| Design or review a frontend interface | `.agents/skills/frontend-design/SKILL.md` |
 | Add a frontend page | `.agents/skills/new-frontend-page/SKILL.md` |
 | Add translation keys | `.agents/skills/add-translation/SKILL.md` |
 | Add CLI behavior | `.agents/skills/cli-feature/SKILL.md` |
