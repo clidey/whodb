@@ -20,23 +20,14 @@ import {InternalPage} from "../../components/page";
 import {InternalRoutes, type IInternalRoute} from "../../config/routes";
 import {openExternalLink} from "../../utils/external-links";
 import {useTranslation} from '@/hooks/use-translation';
-import {useNavigate} from 'react-router-dom';
 import {WhoDBChatIcon} from '../../components/whodb-chat-icon';
 
 export const ContactUsPage: FC = () => {
     const { t } = useTranslation('pages/contact-us');
-    const navigate = useNavigate();
     return (
         <InternalPage routes={[InternalRoutes.ContactUs as IInternalRoute]}>
             <div className="ce-settings-page w-full">
                 <div className="ce-settings-tabs">
-                    <nav className="ce-settings-rail" aria-label={t('settingsTitle')}>
-                        <div className="ce-settings-rail-heading"><h1>{t('settingsTitle')}</h1><p>{t('savedInBrowser')}</p></div>
-                        <button type="button" onClick={() => void navigate('/settings?tab=appearance')}><WhoDBChatIcon name="grid" />{t('appearance')}</button>
-                        <button type="button" onClick={() => void navigate('/settings?tab=behavior')}><WhoDBChatIcon name="sliders" />{t('behavior')}</button>
-                        <button type="button" onClick={() => void navigate('/settings?tab=privacy')}><WhoDBChatIcon name="secret" />{t('privacy')}</button>
-                        <span className="is-active"><WhoDBChatIcon name="mail" />{t('contactUs')}</span>
-                    </nav>
                     <div className="ce-settings-panel">
                         <div className="ce-settings-panel-heading"><h2>{t('contactUs')}</h2><p>{t('description')}</p></div>
                         <div className="ce-settings-contact-list">

@@ -108,13 +108,15 @@ func (p *ElasticSearchPlugin) ExportData(config *engine.PluginConfig, schema str
 			}
 
 			row := make([]string, len(fieldNames))
-			text := make([]bool, len(fieldNames))
+			kinds := make([]engine.CellKind, len(fieldNames))
 			for i, field := range fieldNames {
 				if val, exists := p.getNestedValue(doc, field); exists {
-					row[i], text[i] = formatElasticValue(val)
+					row[i], kinds[i] = formatElasticValue(val)
+				} else {
+					kinds[i] = engine.CellOther
 				}
 			}
-			if err := writer(row, text); err != nil {
+			if err := writer(row, kinds); err != nil {
 				log.WithError(err).WithField("storageUnit", storageUnit).WithField("rowCount", rowCount).Error("Failed to write row during ElasticSearch export")
 				return fmt.Errorf("failed to write row: %w", err)
 			}
@@ -300,20 +302,25 @@ func (p *ElasticSearchPlugin) getNestedValue(doc map[string]any, field string) (
 }
 
 // formatElasticValue renders one document field the way the grid's document
-// JSON shows it, and reports whether it is free text. Strings are written
+// JSON shows it, and reports what kind of cell it is. Strings are written
 // bare; every other value is its JSON.
-func formatElasticValue(val any) (string, bool) {
+func formatElasticValue(val any) (string, engine.CellKind) {
+	kind := engine.CellOther
 	switch v := val.(type) {
 	case nil:
-		return "", false
+		return "", engine.CellOther
 	case string:
-		return v, true
+		return v, engine.CellText
+	case float64:
+		kind = engine.CellFloat
+	case json.Number:
+		kind = engine.CellNumber
 	}
 
 	data, err := json.Marshal(val)
 	if err != nil {
 		log.WithError(err).Error("Failed to marshal ElasticSearch value to JSON during export formatting")
-		return fmt.Sprintf("%v", val), true
+		return fmt.Sprintf("%v", val), engine.CellText
 	}
-	return string(data), false
+	return string(data), kind
 }

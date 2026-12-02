@@ -219,9 +219,21 @@ func addPlatformTool[In, Out any](server *mcp.Server, tool *mcp.Tool, handler mc
 		if _, _, err := platformRequestScope(ctx); err != nil {
 			return nil, nil, err
 		}
-		result, out, err := handler(ctx, req, in)
-		if err != nil {
-			return result, nil, err
+		var result *mcp.CallToolResult
+		var out any
+		if handled, answerResult, answerOut, err := platformApprovalAnswer(ctx, req); handled {
+			// The answer belongs to the write tool the client retried, whose
+			// output schema does not describe it, so it is returned as text.
+			if err != nil || answerResult != nil {
+				return answerResult, nil, err
+			}
+			return platformAnswerText(answerOut), nil, nil
+		} else {
+			typedResult, typedOut, err := handler(ctx, req, in)
+			if err != nil {
+				return typedResult, nil, err
+			}
+			result, out = typedResult, typedOut
 		}
 		raw, err := json.Marshal(out)
 		if err != nil {
@@ -243,6 +255,11 @@ func addPlatformTool[In, Out any](server *mcp.Server, tool *mcp.Tool, handler mc
 				result = &mcp.CallToolResult{}
 			}
 			result.IsError = true
+		}
+		// A capable client is asked for approval directly instead of the
+		// assistant being told to send the user to the page.
+		if approval := platformApprovalRequest(ctx, req, confirmationToken(output)); approval != nil {
+			return approval, nil, nil
 		}
 		return result, output, nil
 	})
@@ -294,6 +311,11 @@ type PlatformSessionScopeOutput struct {
 
 func handlePlatformSessionUse(ctx context.Context, req *mcp.CallToolRequest, input PlatformSessionScopeInput) (*mcp.CallToolResult, PlatformSessionScopeOutput, error) {
 	requestID := generateRequestID("platform_session_use")
+	// An embedded server answers each request on a fresh session, so a stored
+	// default would never be read again and would never be freed.
+	if platformRuntimeFromContext(ctx) != nil {
+		return nil, PlatformSessionScopeOutput{Status: "error", Error: "this connection keeps no session default; pass workspace {org, project} on each call", RequestID: requestID}, nil
+	}
 	request := platformRequestFromContext(ctx)
 	if request == nil || request.Target == nil {
 		return nil, PlatformSessionScopeOutput{Status: "error", Error: "pass workspace {host, org, project} to select the session default", RequestID: requestID}, nil

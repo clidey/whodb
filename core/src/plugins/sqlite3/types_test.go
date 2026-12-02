@@ -36,8 +36,10 @@ func TestSQLiteColumnTypesAreNotTrustedForExport(t *testing.T) {
 		t.Fatal("expected SQLite session metadata")
 	}
 	// A non-STRICT INTEGER column can hold '=cmd()', so even numeric columns
-	// must be guarded as free text.
-	if text := source.FreeTextColumns(meta, []source.Column{{Name: "id", Type: "INTEGER"}}); !text[0] {
-		t.Fatal("expected SQLite columns to count as free text whatever their declared type")
+	// must be guarded as free text, while a value that reads as a number can
+	// still be written as one.
+	kinds := source.ColumnKinds(meta, []source.Column{{Name: "id", Type: "INTEGER"}})
+	if kinds[0] != source.CellLooseNumber || !kinds[0].FreeText() {
+		t.Fatalf("expected a guarded loose number column, got %v", kinds[0])
 	}
 }

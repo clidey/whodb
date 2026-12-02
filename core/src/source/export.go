@@ -20,12 +20,59 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+
+	mapset "github.com/deckarep/golang-set/v2"
 )
 
-// ExportWriter receives one exported row, header row first. text marks the
-// cells that hold free text, which CSV output guards against spreadsheet
-// formulas; a nil text slice marks every cell.
-type ExportWriter func(row []string, text []bool) error
+// CellKind says what an exported column holds. The zero value is free text.
+type CellKind uint8
+
+const (
+	// CellText is free text, which CSV output guards against spreadsheet formulas.
+	CellText CellKind = iota
+	// CellNumber is a value of a declared number type.
+	CellNumber
+	// CellLooseNumber is a column declared as a number on a source whose
+	// columns can store any value, so it may still hold text.
+	CellLooseNumber
+	// CellFloat is a value of a declared floating-point type, whose digits
+	// past the 15th are rounding noise rather than data.
+	CellFloat
+	// CellLooseFloat is CellLooseNumber for a floating-point column.
+	CellLooseFloat
+	// CellOther is a date, time, boolean or other value produced by the source.
+	CellOther
+)
+
+// FreeText reports whether a cell of this kind can hold text a spreadsheet
+// would read as a formula.
+func (k CellKind) FreeText() bool {
+	return k == CellText || k == CellLooseNumber || k == CellLooseFloat
+}
+
+// Number reports whether a cell of this kind holds a number when its value
+// reads as one.
+func (k CellKind) Number() bool {
+	return k == CellNumber || k == CellLooseNumber || k.Float()
+}
+
+// Float reports whether a cell of this kind holds a floating-point number.
+func (k CellKind) Float() bool {
+	return k == CellFloat || k == CellLooseFloat
+}
+
+// FloatTypes are the canonical floating-point type names. common.FloatTypes
+// is this set; it lives here because common imports source.
+var FloatTypes = mapset.NewSet(
+	"REAL", "DOUBLE PRECISION",
+	"FLOAT", "DOUBLE",
+	"FLOAT32", "FLOAT64",
+	"BINARY_FLOAT", "BINARY_DOUBLE",
+)
+
+// ExportWriter receives one exported row, header row first. kinds says what
+// each cell holds; a nil kinds slice marks every cell as free text.
+type ExportWriter func(row []string, kinds []CellKind) error
 
 // ExportSelection is a set of grid rows to export instead of a whole object.
 type ExportSelection struct {
@@ -66,23 +113,24 @@ func (s *ExportSelection) ColumnNames() []string {
 	return names
 }
 
-// FreeTextColumns reports, per column, whether its values are free text. A
-// column is not free text only when its type is declared numeric, date/time or
-// boolean: those values are produced by the source and cannot carry a formula.
-// Undeclared types count as text so an unknown column is never left unguarded,
-// and so does every column of a source with loose column types, where a
-// declared type does not constrain the stored value.
-func FreeTextColumns(metadata *TypeSessionMetadata, columns []Column) []bool {
-	text := make([]bool, len(columns))
+// ColumnKinds reports, per column, what its values hold. A column is not free
+// text only when its type is declared numeric, date/time or boolean: those
+// values are produced by the source and cannot carry a formula. Undeclared
+// types count as text so an unknown column is never left unguarded. On a
+// source with loose column types a declared type does not constrain the
+// stored value, so every column is text, except that a declared number column
+// is a CellLooseNumber.
+func ColumnKinds(metadata *TypeSessionMetadata, columns []Column) []CellKind {
+	kinds := make([]CellKind, len(columns))
 	for i, column := range columns {
-		text[i] = isFreeTextType(metadata, column.Type)
+		kinds[i] = columnKind(metadata, column.Type)
 	}
-	return text
+	return kinds
 }
 
-func isFreeTextType(metadata *TypeSessionMetadata, typeName string) bool {
-	if metadata == nil || metadata.LooseColumnTypes {
-		return true
+func columnKind(metadata *TypeSessionMetadata, typeName string) CellKind {
+	if metadata == nil {
+		return CellText
 	}
 
 	base, parameters, parameterised := strings.Cut(typeName, "(")
@@ -96,23 +144,37 @@ func isFreeTextType(metadata *TypeSessionMetadata, typeName string) bool {
 			continue
 		}
 		switch metadata.TypeDefinitions[i].Category {
-		case TypeCategoryNumeric, TypeCategoryDatetime, TypeCategoryBoolean:
-			return false
+		case TypeCategoryNumeric:
+			float := FloatTypes.Contains(strings.ToUpper(metadata.TypeDefinitions[i].ID))
+			switch {
+			case metadata.LooseColumnTypes && float:
+				return CellLooseFloat
+			case metadata.LooseColumnTypes:
+				return CellLooseNumber
+			case float:
+				return CellFloat
+			}
+			return CellNumber
+		case TypeCategoryDatetime, TypeCategoryBoolean:
+			if metadata.LooseColumnTypes {
+				return CellText
+			}
+			return CellOther
 		}
-		return true
+		return CellText
 	}
 
 	// An undeclared type that wraps one other type, such as Nullable(Int32),
 	// holds only what the wrapped type can hold.
 	if parameterised && strings.HasSuffix(parameters, ")") {
-		return isFreeTextType(metadata, strings.TrimSuffix(parameters, ")"))
+		return columnKind(metadata, strings.TrimSuffix(parameters, ")"))
 	}
-	return true
+	return CellText
 }
 
 // Write emits the selection as a header row followed by its rows, with values
-// exactly as the grid supplied them. text follows ExportWriter's contract.
-func (s *ExportSelection) Write(writer ExportWriter, text []bool) error {
+// exactly as the grid supplied them. kinds follows ExportWriter's contract.
+func (s *ExportSelection) Write(writer ExportWriter, kinds []CellKind) error {
 	names := s.ColumnNames()
 	if err := writer(names, nil); err != nil {
 		return fmt.Errorf("failed to write headers: %w", err)
@@ -129,18 +191,18 @@ func (s *ExportSelection) Write(writer ExportWriter, text []bool) error {
 				row[j] = fmt.Sprint(value)
 			}
 		}
-		if err := writer(row, text); err != nil {
+		if err := writer(row, kinds); err != nil {
 			return fmt.Errorf("failed to write row %d: %w", i+1, err)
 		}
 	}
 	return nil
 }
 
-// FreeTextColumns reports which of the selection's declared columns hold free
-// text, or nil, marking every cell, when the selection declares no columns.
-func (s *ExportSelection) FreeTextColumns(metadata *TypeSessionMetadata) []bool {
+// ColumnKinds reports what each of the selection's declared columns holds, or
+// nil, marking every cell as free text, when the selection declares no columns.
+func (s *ExportSelection) ColumnKinds(metadata *TypeSessionMetadata) []CellKind {
 	if len(s.Columns) == 0 {
 		return nil
 	}
-	return FreeTextColumns(metadata, s.Columns)
+	return ColumnKinds(metadata, s.Columns)
 }

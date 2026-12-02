@@ -273,6 +273,32 @@ func workflowDigest(value any) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// maxPlatformWorkflowPlans bounds the plans kept per principal. Plans carry
+// their payloads, and hosted state has a size limit: without a bound, planning
+// alone could fill it and block that principal's writes.
+const maxPlatformWorkflowPlans = 50
+
+// capPlatformWorkflowPlans drops the least recently updated plans beyond the
+// bound. A running plan is never dropped.
+func capPlatformWorkflowPlans(plans []platformWorkflowPlan) []platformWorkflowPlan {
+	for len(plans) > maxPlatformWorkflowPlans {
+		oldest := -1
+		for i := range plans {
+			if plans[i].Status == "running" {
+				continue
+			}
+			if oldest < 0 || plans[i].UpdatedAt.Before(plans[oldest].UpdatedAt) {
+				oldest = i
+			}
+		}
+		if oldest < 0 {
+			break
+		}
+		plans = append(plans[:oldest], plans[oldest+1:]...)
+	}
+	return plans
+}
+
 func pruneWorkflowPayloads(plans []platformWorkflowPlan, now time.Time) bool {
 	changed := false
 	for i := range plans {
@@ -625,7 +651,7 @@ func HandlePlatformWorkflowPlan(ctx context.Context, req *mcp.CallToolRequest, i
 	if err != nil {
 		return nil, platformWorkflowError(err, requestID), nil
 	}
-	plans = append(plans, plan)
+	plans = capPlatformWorkflowPlans(append(plans, plan))
 	if err := savePlatformWorkflowPlans(plans, ctx); err != nil {
 		return nil, platformWorkflowError(err, requestID), nil
 	}

@@ -195,6 +195,26 @@ const persistConsent = (consent: ConsentState) => {
     } catch (e) {
         console.warn('Failed to persist consent to localStorage:', e);
     }
+    // Told even when storing failed: a refusal must reach everything that reports. A listener
+    // that throws must not stop the others, or the caller's own shutdown that follows.
+    consentListeners.forEach(listener => {
+        try {
+            listener(consent);
+        } catch (e) {
+            console.warn('A consent listener failed:', e);
+        }
+    });
+};
+
+const consentListeners = new Set<(consent: ConsentState) => void>();
+
+/**
+ * Calls `listener` every time the analytics consent is changed, so reporting that lives outside
+ * this module follows the choice at once. Returns a function that stops the calls.
+ */
+export const onConsentChange = (listener: (consent: ConsentState) => void): (() => void) => {
+    consentListeners.add(listener);
+    return () => { consentListeners.delete(listener); };
 };
 
 const persistDistinctId = (distinctId: string | null) => {
@@ -365,6 +385,9 @@ const ensureInitializedClient = async (): Promise<PostHog | null> => {
             autocapture: enabled,
             capture_pageview: enabled,
             enable_heatmaps: enabled,
+            // Web Vitals (load, layout shift, input delay) on whether or not the project setting is,
+            // under the same consent as other events. Network timing only feeds session replay.
+            capture_performance: { web_vitals: true, network_timing: false },
             //@ts-ignore session replay options are available in the installed SDK runtime.
             disable_session_recording: !shouldRecordSession(consent),
             //@ts-ignore session replay options are available in the installed SDK runtime.

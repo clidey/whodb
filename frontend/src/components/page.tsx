@@ -159,7 +159,7 @@ export const InternalPage: FC<IInternalPageProps> = (props) => {
                     <Sidebar />
                 </SidebarProvider>
             </div>
-            <Page {...props} wrapperClassName={cn('p-0', isTablesPage && 'ce-tables-shell', isExplorePage && 'ce-explore-shell', isWorkspacePage && 'ce-workspace-shell')}>
+            <Page {...props} wrapperClassName={cn('p-0', isTablesPage && 'ce-tables-shell', isExplorePage && 'ce-explore-shell', isWorkspacePage && 'ce-workspace-shell', props.wrapperClassName)}>
                 <div className={cn("flex min-h-0 flex-col grow py-6", (isTablesPage || isExplorePage || isWorkspacePage || hasSidebar) && 'ce-app-content', props.fullHeight && "min-h-0 !py-0")}>
                     <div className={cn("flex flex-col gap-1 px-8", (isTablesPage || isExplorePage || isWorkspacePage || hasSidebar) && 'ce-tables-topbar', props.fullHeight && !isWorkspacePage && "px-4 py-5")}>
                         <div className="flex w-full justify-between items-center gap-2">

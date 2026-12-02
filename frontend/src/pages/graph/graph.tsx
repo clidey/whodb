@@ -127,8 +127,8 @@ const GraphSidebar: FC<GraphSidebarProps> = ({
     }, [search, selectedUnits, setSelectedUnits, storageUnits, t]);
 
     return (
-        <aside className="ce-secondary-panel flex h-full w-full flex-col" aria-label={storageUnitLabel}>
-            <SidebarContent data-testid="graph-sidebar-content">
+        <aside className="ce-secondary-panel flex h-full min-h-0 w-full flex-col" aria-label={storageUnitLabel}>
+            <SidebarContent className="min-h-0 overflow-hidden" data-testid="graph-sidebar-content">
                 <SidebarHeader>
                     <h1 className="text-sm font-semibold">
                         {storageUnitLabel}
@@ -142,7 +142,7 @@ const GraphSidebar: FC<GraphSidebarProps> = ({
                         aria-label={t('searchTables')}
                     />
                 </div>
-                <SidebarGroup>
+                <SidebarGroup className="min-h-0 flex-1">
                     {
                         unitsLoading
                             ? <div className="flex-1 flex items-center justify-center"><LoadingPage /></div>
@@ -456,7 +456,7 @@ export const GraphPage: FC = () => {
     }
 
 
-    return <InternalPage key="graph" routes={[InternalRoutes.Graph]} sidebar={
+    return <InternalPage key="graph" routes={[InternalRoutes.Graph]} wrapperClassName="h-dvh [&>[data-testid=page-scroll-container]]:flex-nowrap [&>[data-testid=page-scroll-container]]:overflow-hidden" fullHeight sidebar={
         <GraphSidebar
             current={current}
             search={search}
@@ -467,7 +467,7 @@ export const GraphPage: FC = () => {
             unitsLoading={graphLoading}
         />
     }>
-        <div className="flex-1 h-full">
+        <div className="min-h-0 min-w-0 flex-1">
             <ReactFlowProvider>
                 {
                     !graphLoading && nodes.length === 0

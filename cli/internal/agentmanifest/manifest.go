@@ -305,7 +305,7 @@ func buildMCPTools() []MCPTool {
 		{Name: "whodb_platform_ontology_action_preview", Description: "Execute guarded behavior effects in a rollback-only preview; no business rows, receipts or events commit.", ReadOnly: true},
 		{Name: "whodb_platform_ontology_action_executions", Description: "List recorded behavior action executions for one record.", ReadOnly: true},
 		{Name: "whodb_platform_ontology_embedding_jobs", Description: "List embedding backfill jobs for one ontology.", ReadOnly: true},
-		{Name: "whodb_platform_transform_preview", Description: "Run a transform graph without saving it and return the resulting rows.", ReadOnly: true},
+		{Name: "whodb_platform_transform_preview", Description: "Run a transform graph without saving it and return the resulting rows. Executes the graph's script, AI and function nodes, so it is hidden in --read-only and --safe-mode.", ReadOnly: false},
 		{Name: "whodb_platform_service_accounts", Description: "List service accounts and key metadata in the selected organization.", ReadOnly: true},
 		{Name: "whodb_platform_org_backup_status", Description: "List organization backup jobs and permitted settings; opens no recovery material.", ReadOnly: true},
 		{Name: "whodb_platform_org_backup_scope", Description: "Preview the content and automatic dependencies an organization backup selection covers. Owner only.", ReadOnly: true},

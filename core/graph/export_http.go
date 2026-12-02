@@ -155,7 +155,7 @@ func HandleExport(w http.ResponseWriter, r *http.Request) {
 		}
 		metadata, _ := sourcecatalog.ResolveSessionMetadata(spec.ID, spec.Connector)
 		rows := func(writer source.ExportWriter) error {
-			return selection.Write(writer, selection.FreeTextColumns(metadata))
+			return selection.Write(writer, selection.ColumnKinds(metadata))
 		}
 		if format == "excel" {
 			handleExcelExport(w, fileBaseName, rows)
@@ -227,8 +227,8 @@ func handleCSVExport(w http.ResponseWriter, r *http.Request, fileBaseName string
 	csvWriter.Comma = rune(delimiter[0])
 
 	rowsWritten := 0
-	writerFunc := func(row []string, text []bool) error {
-		if err := csvWriter.Write(common.EscapeFormulaRow(row, text)); err != nil {
+	writerFunc := func(row []string, kinds []source.CellKind) error {
+		if err := csvWriter.Write(common.EscapeFormulaRow(row, kinds)); err != nil {
 			return err
 		}
 		rowsWritten++
@@ -269,8 +269,9 @@ func handleCSVExport(w http.ResponseWriter, r *http.Request, fileBaseName string
 	}
 }
 
-// handleExcelExport writes every value as a plain string cell. Spreadsheets
-// never evaluate string cells, so values need no formula guard here.
+// handleExcelExport writes number columns as number cells and every other
+// value as a string cell. Spreadsheets never evaluate either, so values need
+// no formula guard here.
 func handleExcelExport(w http.ResponseWriter, fileBaseName string, rows exportRows) {
 	f := excelize.NewFile()
 	defer func() { _ = f.Close() }()
@@ -294,7 +295,7 @@ func handleExcelExport(w http.ResponseWriter, fileBaseName string, rows exportRo
 	rowCount := 0
 	currentRow := 1
 
-	writerFunc := func(row []string, _ []bool) error {
+	writerFunc := func(row []string, kinds []source.CellKind) error {
 		if rowCount >= MaxExcelRows {
 			return fmt.Errorf("excel export limit exceeded: maximum %d rows allowed", MaxExcelRows)
 		}
@@ -324,7 +325,11 @@ func handleExcelExport(w http.ResponseWriter, fileBaseName string, rows exportRo
 			// Write data row
 			cells := make([]any, len(row))
 			for i, value := range row {
-				cells[i] = value
+				if kinds == nil {
+					cells[i] = value
+				} else {
+					cells[i] = common.ExcelCellValue(value, kinds[i])
+				}
 			}
 
 			cell, _ := excelize.CoordinatesToCellName(1, currentRow)

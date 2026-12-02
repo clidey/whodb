@@ -1220,7 +1220,7 @@ writes immediately without confirmation.
 | `whodb_platform_discover_shared_ontologies` | Shared ontologies the project may reference |
 | `whodb_platform_ontology_references` | Shared ontologies referenced by the project |
 | `whodb_platform_ontology_reference_impact` | Dependents of one ontology reference |
-| `whodb_platform_transform_preview` | Run a transform graph without saving it |
+| `whodb_platform_transform_preview` | Run a transform graph without saving it. Executes its script, AI and function nodes, so it needs write access |
 | `whodb_platform_service_accounts` | Service accounts and key metadata (no secrets) |
 | `whodb_platform_org_backup_status` | Organization backup jobs and permitted settings |
 | `whodb_platform_org_backup_scope` | Content and dependencies a backup selection covers (owner only) |

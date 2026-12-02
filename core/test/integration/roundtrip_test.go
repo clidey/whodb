@@ -296,6 +296,8 @@ func sampleValue(td engine.TypeDefinition) (string, bool, string) {
 			return "12:34:56", true, "12:34:56"
 		case "YEAR":
 			return "2024", true, "2024"
+		case "INTERVAL":
+			return "1 day", true, "1 day"
 		default:
 			return "2024-01-02 15:04:05", true, "2024-01-02 15:04:05"
 		}

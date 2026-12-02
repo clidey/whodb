@@ -219,15 +219,20 @@ get_app_id() {
         return 1
     fi
 
+    # filter[bundleId] also returns apps whose bundle ID only starts with the
+    # value (com.clidey.whodb matches com.clidey.whodb.app), so keep the exact one.
+    # shellcheck disable=SC2016
+    local app_filter='[.data[] | select(.attributes.bundleId == $bundle_id)][0].id // empty'
+
     # Validate response is parseable before extracting app_id
     local app_id jq_error
-    jq_error=$(echo "$response" | jq -r '.data[0].id // empty' 2>&1 >/dev/null) || true
+    jq_error=$(echo "$response" | jq -r --arg bundle_id "$bundle_id" "$app_filter" 2>&1 >/dev/null) || true
     if [[ -n "$jq_error" ]]; then
         error "Failed to parse API response: $jq_error"
         error "Response: ${response:0:500}"
         return 1
     fi
-    app_id=$(echo "$response" | jq -r '.data[0].id // empty' 2>/dev/null)
+    app_id=$(echo "$response" | jq -r --arg bundle_id "$bundle_id" "$app_filter" 2>/dev/null)
 
     if [[ -z "$app_id" ]]; then
         error "App not found for bundle ID: $bundle_id"

@@ -20,6 +20,8 @@ import (
 	"time"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
+
+	"github.com/clidey/whodb/core/src/engine"
 )
 
 func TestFormatBSONValueUnwrapsByTypeOnly(t *testing.T) {
@@ -33,21 +35,22 @@ func TestFormatBSONValueUnwrapsByTypeOnly(t *testing.T) {
 		name  string
 		value any
 		want  string
-		text  bool
+		kind  engine.CellKind
 	}{
-		{"string", "=1+1", "=1+1", true},
-		{"negative number", int32(-5), "-5", false},
-		{"object id", objectID, "65a0f0f0f0f0f0f0f0f0f0f0", false},
-		{"date", when, "2024-01-05T13:14:15.123Z", false},
+		{"string", "=1+1", "=1+1", engine.CellText},
+		{"negative number", int32(-5), "-5", engine.CellNumber},
+		{"double", 2.5, "2.5", engine.CellFloat},
+		{"object id", objectID, "65a0f0f0f0f0f0f0f0f0f0f0", engine.CellOther},
+		{"date", when, "2024-01-05T13:14:15.123Z", engine.CellOther},
 		// A stored sub-document shaped like an ObjectID stays JSON, so its
 		// text can never reach a cell bare.
-		{"lookalike document", bson.D{{Key: "$oid", Value: "=cmd()"}}, `{"$oid":"=cmd()"}`, false},
-		{"null", nil, "", false},
+		{"lookalike document", bson.D{{Key: "$oid", Value: "=cmd()"}}, `{"$oid":"=cmd()"}`, engine.CellOther},
+		{"null", nil, "", engine.CellOther},
 	}
 	for _, tc := range cases {
-		got, text := formatBSONValue(tc.value)
-		if got != tc.want || text != tc.text {
-			t.Errorf("%s: formatBSONValue = %q free text %v, want %q free text %v", tc.name, got, text, tc.want, tc.text)
+		got, kind := formatBSONValue(tc.value)
+		if got != tc.want || kind != tc.kind {
+			t.Errorf("%s: formatBSONValue = %q kind %v, want %q kind %v", tc.name, got, kind, tc.want, tc.kind)
 		}
 	}
 }
