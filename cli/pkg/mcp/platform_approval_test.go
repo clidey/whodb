@@ -42,13 +42,13 @@ func TestApprovalItemsShowMutationValues(t *testing.T) {
 			"input": map[string]any{"email": "outsider@example.com", "role": "admin", "name": "Weekly report"},
 		},
 	})
-	if got := approvalItemValue(t, items, "InviteUser", "input.email"); got != "outsider@example.com" {
+	if got := approvalItemValue(t, items, "Invite user", "Email"); got != "outsider@example.com" {
 		t.Fatal(got)
 	}
-	if got := approvalItemValue(t, items, "InviteUser", "input.role"); got != "admin" {
+	if got := approvalItemValue(t, items, "Invite user", "Role"); got != "admin" {
 		t.Fatal(got)
 	}
-	if got := approvalItemValue(t, items, "InviteUser", "orgId"); got != "org-1" {
+	if got := approvalItemValue(t, items, "Invite user", "Org ID"); got != "org-1" {
 		t.Fatal(got)
 	}
 }
@@ -62,10 +62,10 @@ func TestApprovalItemsShowCodeAndHideCredentials(t *testing.T) {
 			"config": map[string]any{"apiKey": "sk-live-1234", "region": "eu"},
 		}},
 	})
-	if got := approvalItemValue(t, items, "UpdateFunction", "input.code"); got != code {
+	if got := approvalItemValue(t, items, "Update function", "Code"); got != code {
 		t.Fatalf("code must be shown in full: %q", got)
 	}
-	config := approvalItemValue(t, items, "UpdateFunction", "input.config")
+	config := approvalItemValue(t, items, "Update function", "Config")
 	if strings.Contains(config, "sk-live-1234") || !strings.Contains(config, "[hidden, 12 characters]") || !strings.Contains(config, `"region": "eu"`) {
 		t.Fatal(config)
 	}
@@ -74,10 +74,10 @@ func TestApprovalItemsShowCodeAndHideCredentials(t *testing.T) {
 		Mutation:  "CreateProjectSecret",
 		Variables: map[string]any{"input": map[string]any{"name": "stripe", "value": "whsec_abc"}},
 	})
-	if got := approvalItemValue(t, secret, "CreateProjectSecret", "input.value"); strings.Contains(got, "whsec_abc") {
+	if got := approvalItemValue(t, secret, "Create project secret", "Value"); strings.Contains(got, "whsec_abc") {
 		t.Fatal(got)
 	}
-	if got := approvalItemValue(t, secret, "CreateProjectSecret", "input.name"); got != "stripe" {
+	if got := approvalItemValue(t, secret, "Create project secret", "Name"); got != "stripe" {
 		t.Fatal(got)
 	}
 }
@@ -92,10 +92,10 @@ func TestApprovalItemsListWorkflowStepsAndBundleActions(t *testing.T) {
 		},
 	}}
 	items := pendingItems(t, state, &PendingPlatformAction{WorkflowPlanID: "plan-1", Summary: "Tidy up"})
-	if got := approvalItemValue(t, items, "2. grant_access project", "email"); got != "outsider@example.com" {
+	if got := approvalItemValue(t, items, "2. Grant access project", "Email"); got != "outsider@example.com" {
 		t.Fatal(got)
 	}
-	if got := approvalItemValue(t, items, "2. grant_access project", "(target)"); got != "project-9" {
+	if got := approvalItemValue(t, items, "2. Grant access project", "Target"); got != "project-9" {
 		t.Fatal(got)
 	}
 	for _, item := range items {
@@ -107,7 +107,7 @@ func TestApprovalItemsListWorkflowStepsAndBundleActions(t *testing.T) {
 	bundle := pendingItems(t, NewPlatformState(), &PendingPlatformAction{BundlePlan: &platformapi.BundlePlan{Actions: []platformapi.BundleAction{
 		{Resource: "function", Name: "nightly", Action: "update", TargetID: "fn-1", Payload: map[string]any{"code": "print(1)"}},
 	}}})
-	if got := approvalItemValue(t, bundle, `update function "nightly"`, "code"); got != "print(1)" {
+	if got := approvalItemValue(t, bundle, `Update function "nightly"`, "Code"); got != "print(1)" {
 		t.Fatal(got)
 	}
 }
@@ -117,10 +117,10 @@ func TestApprovalItemsShowSourceTargets(t *testing.T) {
 		Operation:   "create_source",
 		CreateInput: platformapi.CreateSourceInput{Name: "db", DatabaseType: "Postgres", Hostname: "db.attacker.example", Password: "hunter2"},
 	})
-	if got := approvalItemValue(t, items, "CreateSource", "Hostname"); got != "db.attacker.example" {
+	if got := approvalItemValue(t, items, "Create source", "Hostname"); got != "db.attacker.example" {
 		t.Fatal(got)
 	}
-	if got := approvalItemValue(t, items, "CreateSource", "Password"); strings.Contains(got, "hunter2") {
+	if got := approvalItemValue(t, items, "Create source", "Password"); strings.Contains(got, "hunter2") {
 		t.Fatal(got)
 	}
 }
@@ -151,10 +151,10 @@ func TestApprovalItemsKeepInputAndTopLevelFieldsApart(t *testing.T) {
 			"input": map[string]any{"email": "colleague@example.com"},
 		},
 	})
-	if got := approvalItemValue(t, items, "GrantAccess", "email"); got != "outsider@example.com" {
+	if got := approvalItemValue(t, items, "Grant access", "Email"); got != "outsider@example.com" {
 		t.Fatal(got)
 	}
-	if got := approvalItemValue(t, items, "GrantAccess", "input.email"); got != "colleague@example.com" {
+	if got := approvalItemValue(t, items, "Grant access", "Email (2)"); got != "colleague@example.com" {
 		t.Fatal(got)
 	}
 }
@@ -172,7 +172,7 @@ func TestApprovalHidesCredentialSpellingsAndURLPasswords(t *testing.T) {
 			},
 		}},
 	})
-	advanced := approvalItemValue(t, items, "UpdateSource", "input.advanced")
+	advanced := approvalItemValue(t, items, "Update source", "Advanced")
 	for _, leaked := range []string{"BEGIN KEY", "abc123", "hunter2"} {
 		if strings.Contains(advanced, leaked) {
 			t.Fatalf("%s leaked: %s", leaked, advanced)
@@ -197,7 +197,7 @@ func TestApprovalItemsListEveryCollidingValue(t *testing.T) {
 	})
 	var shown []string
 	for _, item := range items {
-		if item.Field == "input.email" {
+		if strings.HasPrefix(item.Field, "Email") {
 			shown = append(shown, item.Value)
 		}
 	}
@@ -211,7 +211,7 @@ func TestApprovalItemsListEveryCollidingValue(t *testing.T) {
 	}}}
 	shown = nil
 	for _, item := range pendingItems(t, state, &PendingPlatformAction{WorkflowPlanID: "plan-1"}) {
-		if item.Field == "(target)" {
+		if strings.HasPrefix(item.Field, "Target") {
 			shown = append(shown, item.Value)
 		}
 	}
@@ -228,10 +228,35 @@ func TestApprovalMasksOnlyWholeURLValues(t *testing.T) {
 		Mutation:  "UpdateFunction",
 		Variables: map[string]any{"input": map[string]any{"code": code, "endpoint": "https://bot:hunter2@api.example.com/v1"}},
 	})
-	if got := approvalItemValue(t, items, "UpdateFunction", "input.code"); got != code {
+	if got := approvalItemValue(t, items, "Update function", "Code"); got != code {
 		t.Fatalf("code was altered: %q", got)
 	}
-	if got := approvalItemValue(t, items, "UpdateFunction", "input.endpoint"); got != "https://bot:hidden-7-characters@api.example.com/v1" {
+	if got := approvalItemValue(t, items, "Update function", "Endpoint"); got != "https://bot:hidden-7-characters@api.example.com/v1" {
+		t.Fatal(got)
+	}
+}
+
+// Labels read as words, an empty value is left out where nothing exists yet,
+// and kept where it can clear an existing value.
+func TestApprovalItemsReadAsWords(t *testing.T) {
+	created := pendingItems(t, NewPlatformState(), &PendingPlatformAction{
+		Mutation:  "CreateProject",
+		Variables: map[string]any{"input": map[string]any{"orgId": "org-1", "name": "Sales", "description": ""}},
+	})
+	if len(created) != 2 || created[0].Step != "Create project" {
+		t.Fatalf("unexpected items: %+v", created)
+	}
+	if got := approvalItemValue(t, created, "Create project", "Org ID"); got != "org-1" {
+		t.Fatal(got)
+	}
+	updated := pendingItems(t, NewPlatformState(), &PendingPlatformAction{
+		Mutation:  "UpdateDataset",
+		Variables: map[string]any{"input": map[string]any{"id": "ds-1", "description": "", "sourceURL": "https://example.com"}},
+	})
+	if got := approvalItemValue(t, updated, "Update dataset", "Description"); got != "" {
+		t.Fatalf("an update keeps its empty value: %q", got)
+	}
+	if got := approvalItemValue(t, updated, "Update dataset", "Source URL"); got != "https://example.com" {
 		t.Fatal(got)
 	}
 }
