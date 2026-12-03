@@ -54,7 +54,10 @@ func TestYugabyteDBOverridesPostgresCatalogQueries(t *testing.T) {
 	if strings.Contains(pkQuery, "ANY(") {
 		t.Fatalf("expected YugabyteDB primary-key query to avoid ANY(), got:\n%s", pkQuery)
 	}
-	if !strings.Contains(pkQuery, "information_schema.key_column_usage") {
-		t.Fatalf("expected YugabyteDB primary-key query to use information_schema.key_column_usage, got:\n%s", pkQuery)
+	if strings.Contains(pkQuery, "information_schema") {
+		t.Fatalf("expected YugabyteDB primary-key query to avoid the ownership-filtered information_schema views, got:\n%s", pkQuery)
+	}
+	if !strings.Contains(pkQuery, "pg_constraint") {
+		t.Fatalf("expected YugabyteDB primary-key query to read pg_constraint, got:\n%s", pkQuery)
 	}
 }
