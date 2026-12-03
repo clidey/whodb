@@ -263,7 +263,11 @@ func platformApprovalAnswer(ctx context.Context, req *mcp.CallToolRequest) (hand
 		return true, nil, ConfirmOutput{Error: "this write is no longer pending: it expired, was rejected or withdrawn, or already ran"}, nil
 	}
 	confirm := func() (bool, *mcp.CallToolResult, any, error) {
-		res, out, err := HandlePlatformConfirm(ctx, req, ConfirmInput{Token: token})
+		// The retried call's workspace argument is the write's own, already
+		// recorded in the action; it is not a second target to compare with
+		// (a delete records the project, while its call names only the org).
+		confirmCtx, _ := platformRequestContext(ctx, req.Session, nil)
+		res, out, err := HandlePlatformConfirm(confirmCtx, req, ConfirmInput{Token: token})
 		return true, res, out, err
 	}
 	if action.BrowserApproved && action.ApprovedVia == PlatformApprovalBrowser {
