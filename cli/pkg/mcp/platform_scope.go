@@ -186,6 +186,9 @@ func addPlatformTool[In, Out any](server *mcp.Server, tool *mcp.Tool, handler mc
 		panic(err)
 	}
 	outputSchema.Properties["recovery"] = recoverySchema
+	// A write answered through an approval request returns its result here:
+	// the retried call is the write tool's, whose own fields do not describe it.
+	outputSchema.Properties["approval"] = &jsonschema.Schema{Type: "object", Description: "Result of a write the user approved or rejected in response to an approval request."}
 
 	scopedTool := *tool
 	scopedTool.InputSchema = inputSchema
@@ -222,12 +225,10 @@ func addPlatformTool[In, Out any](server *mcp.Server, tool *mcp.Tool, handler mc
 		var result *mcp.CallToolResult
 		var out any
 		if handled, answerResult, answerOut, err := platformApprovalAnswer(ctx, req); handled {
-			// The answer belongs to the write tool the client retried, whose
-			// output schema does not describe it, so it is returned as text.
 			if err != nil || answerResult != nil {
 				return answerResult, nil, err
 			}
-			return platformAnswerText(answerOut), nil, nil
+			result, out = platformApprovalOutput(answerOut)
 		} else {
 			typedResult, typedOut, err := handler(ctx, req, in)
 			if err != nil {

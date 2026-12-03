@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"net/url"
 	"strings"
@@ -309,17 +308,20 @@ func platformPendingNotice(token string, action *PendingPlatformAction) ConfirmO
 	return ConfirmOutput{Message: fmt.Sprintf("The write %q is still waiting for approval on the WhoDB approvals page. After the user approves it there, call whodb_platform_confirm with token %s.", action.Summary, token)}
 }
 
-// platformAnswerText returns an approval answer as text content.
-func platformAnswerText(output any) *mcp.CallToolResult {
-	raw, err := json.Marshal(output)
-	if err != nil {
-		raw = []byte(`{"error":"could not encode the result"}`)
+// platformApprovalOutput places an approval answer under the "approval" field
+// every platform tool's output schema declares. Clients require structured
+// output that matches the schema of the tool they called.
+func platformApprovalOutput(answer any) (*mcp.CallToolResult, map[string]any) {
+	output := map[string]any{"approval": answer}
+	if confirm, ok := answer.(ConfirmOutput); ok {
+		if confirm.RequestID != "" {
+			output["request_id"] = confirm.RequestID
+		}
+		if confirm.Error != "" {
+			return &mcp.CallToolResult{IsError: true}, output
+		}
 	}
-	result := &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(raw)}}}
-	if confirm, ok := output.(ConfirmOutput); ok && confirm.Error != "" {
-		result.IsError = true
-	}
-	return result
+	return nil, output
 }
 
 // confirmationToken returns the token of a write the handler just prepared.
