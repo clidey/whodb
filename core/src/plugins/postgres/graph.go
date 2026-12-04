@@ -16,106 +16,40 @@ package postgres
 
 import "gorm.io/gorm"
 
+// graphQuery reads pg_catalog instead of information_schema because Postgres
+// lists a constraint in information_schema.constraint_column_usage only for
+// tables the current role owns, which leaves every other user without
+// relationships. Joining a series of key positions pairs each referencing
+// column with the column it references, so a composite key yields one row per
+// column pair; LATERAL unnest would be shorter, but several Postgres-compatible
+// databases reject it. 32 is the default Postgres limit on columns in a key.
 const graphQuery = `
-WITH fk_constraints AS (
-    SELECT DISTINCT
-        ccu.table_name AS table1,
-        tc.table_name AS table2,
-        'OneToMany' AS relation,
-        kcu.column_name AS source_column,
-        ccu.column_name AS target_column
-    FROM
-        information_schema.table_constraints AS tc
-    JOIN
-        information_schema.key_column_usage AS kcu
-    ON
-        tc.constraint_name = kcu.constraint_name
-    JOIN
-        information_schema.constraint_column_usage AS ccu
-    ON
-        ccu.constraint_name = tc.constraint_name
-    WHERE
-        tc.constraint_type = 'FOREIGN KEY'
-        AND tc.table_schema = ?
-        AND ccu.table_schema = ?
-),
-pk_constraints AS (
-    SELECT DISTINCT
-        tc.table_name AS table1,
-        ccu.table_name AS table2,
-        'OneToOne' AS relation,
-        NULL::text AS source_column,
-        NULL::text AS target_column
-    FROM
-        information_schema.table_constraints AS tc
-    JOIN
-        information_schema.key_column_usage AS kcu
-    ON
-        tc.constraint_name = kcu.constraint_name
-    JOIN
-        information_schema.constraint_column_usage AS ccu
-    ON
-        ccu.constraint_name = tc.constraint_name
-    WHERE
-        tc.constraint_type = 'PRIMARY KEY'
-        AND tc.table_schema = ?
-        AND ccu.table_schema = ?
-        AND tc.table_name != ccu.table_name
-),
-unique_constraints AS (
-    SELECT DISTINCT
-        tc.table_name AS table1,
-        ccu.table_name AS table2,
-        'ManyToOne' AS relation,
-        NULL::text AS source_column,
-        NULL::text AS target_column
-    FROM
-        information_schema.table_constraints AS tc
-    JOIN
-        information_schema.key_column_usage AS kcu
-    ON
-        tc.constraint_name = kcu.constraint_name
-    JOIN
-        information_schema.constraint_column_usage AS ccu
-    ON
-        ccu.constraint_name = tc.constraint_name
-    WHERE
-        tc.constraint_type = 'UNIQUE'
-        AND tc.table_schema = ?
-        AND ccu.table_schema = ?
-        AND tc.table_name != ccu.table_name
-),
-many_to_many_constraints AS (
-    SELECT DISTINCT
-        kcu1.table_name AS table1,
-        kcu2.table_name AS table2,
-        'ManyToMany' AS relation,
-        NULL::text AS source_column,
-        NULL::text AS target_column
-    FROM
-        information_schema.key_column_usage kcu1
-    JOIN
-        information_schema.referential_constraints rc
-    ON
-        kcu1.constraint_name = rc.constraint_name
-    JOIN
-        information_schema.key_column_usage kcu2
-    ON
-        kcu2.constraint_name = rc.unique_constraint_name
-    WHERE
-        kcu1.ordinal_position = 1 AND kcu2.ordinal_position = 2
-        AND kcu1.table_schema = ?
-        AND kcu2.table_schema = ?
-)
-SELECT * FROM fk_constraints
-UNION
-SELECT * FROM pk_constraints
-UNION
-SELECT * FROM unique_constraints
-UNION
-SELECT * FROM many_to_many_constraints
+SELECT DISTINCT
+    parent.relname AS table1,
+    child.relname AS table2,
+    'OneToMany' AS relation,
+    child_att.attname AS source_column,
+    parent_att.attname AS target_column
+FROM pg_constraint con
+JOIN pg_class child
+    ON child.oid = con.conrelid
+JOIN pg_namespace child_ns
+    ON child_ns.oid = child.relnamespace
+JOIN pg_class parent
+    ON parent.oid = con.confrelid
+JOIN pg_namespace parent_ns
+    ON parent_ns.oid = parent.relnamespace
+CROSS JOIN generate_series(1, 32) AS key_position(n)
+JOIN pg_attribute child_att
+    ON child_att.attrelid = child.oid AND child_att.attnum = con.conkey[key_position.n]
+JOIN pg_attribute parent_att
+    ON parent_att.attrelid = parent.oid AND parent_att.attnum = con.confkey[key_position.n]
+WHERE
+    con.contype = 'f'
+    AND child_ns.nspname = ?
+    AND parent_ns.nspname = ?
 `
 
 func (p *PostgresPlugin) GetGraphQueryDB(db *gorm.DB, schema string) *gorm.DB {
-	return db.Raw(graphQuery, schema, schema, schema, schema, schema, schema, schema, schema)
+	return db.Raw(graphQuery, schema, schema)
 }

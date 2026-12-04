@@ -562,3 +562,135 @@ func testPostgresFamilyMixedCaseNamesAreFound(t *testing.T, plugin engine.Plugin
 		t.Fatalf("mixed-case %s table lost its CHECK constraint: %#v", config.Credentials.Type, constraints)
 	}
 }
+
+func TestPostgresFamilyRelationshipsVisibleToNonOwner(t *testing.T) {
+	yugabyteAdmin := postgresFamilyIntegrationConfig(engine.DatabaseType_YugabyteDB, "5434")
+	yugabyteAdmin.Credentials.Username = "yugabyte"
+	yugabyteAdmin.Credentials.Password = "yugabyte"
+
+	tests := []struct {
+		name       string
+		plugin     engine.PluginFunctions
+		owner      *engine.PluginConfig
+		createRole string
+	}{
+		{name: "Postgres", plugin: NewPostgresPlugin().PluginFunctions, owner: postgresIntegrationConfig(), createRole: `CREATE ROLE %s LOGIN PASSWORD 'Reader_pw_1'`},
+		// The CockroachDB fixture runs insecure, where a role cannot hold a password.
+		{name: "CockroachDB", plugin: NewCockroachDBPlugin().PluginFunctions, owner: postgresFamilyIntegrationConfig(engine.DatabaseType_CockroachDB, "26257"), createRole: `CREATE USER %s`},
+		// The seeded YugabyteDB user cannot create roles.
+		{name: "YugabyteDB", plugin: NewYugabyteDBPlugin().PluginFunctions, owner: yugabyteAdmin, createRole: `CREATE ROLE %s LOGIN PASSWORD 'Reader_pw_1'`},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			testPostgresFamilyRelationshipsVisibleToNonOwner(t, test.plugin, test.owner, test.createRole)
+		})
+	}
+}
+
+func testPostgresFamilyRelationshipsVisibleToNonOwner(t *testing.T, plugin engine.PluginFunctions, owner *engine.PluginConfig, createRole string) {
+	t.Helper()
+	waitForPostgresFamilyConnection(t, plugin, owner)
+
+	suffix := time.Now().UnixNano() % 1_000_000
+	schema := fmt.Sprintf("Rel_Case_%d", suffix)
+	role := fmt.Sprintf("rel_reader_%d", suffix)
+	quotedSchema := `"` + schema + `"`
+	_, _ = plugin.RawExecute(owner, `DROP SCHEMA IF EXISTS `+quotedSchema+` CASCADE`)
+	t.Cleanup(func() {
+		_, _ = plugin.RawExecute(owner, `DROP SCHEMA IF EXISTS `+quotedSchema+` CASCADE`)
+		_, _ = plugin.RawExecute(owner, `DROP ROLE IF EXISTS `+role)
+	})
+
+	// children pairs x with a and y with b, in the opposite order to its own
+	// column order, so a query that ignores key positions cannot pass.
+	setup := []string{
+		`CREATE SCHEMA ` + quotedSchema,
+		`CREATE TABLE ` + quotedSchema + `.parents (a INTEGER, b INTEGER, PRIMARY KEY (a, b))`,
+		`CREATE TABLE ` + quotedSchema + `.owners (id INTEGER PRIMARY KEY)`,
+		`CREATE TABLE ` + quotedSchema + `.children (id INTEGER PRIMARY KEY, y INTEGER, x INTEGER, owner_id INTEGER REFERENCES ` + quotedSchema + `.owners (id), FOREIGN KEY (x, y) REFERENCES ` + quotedSchema + `.parents (a, b))`,
+		fmt.Sprintf(createRole, role),
+		`GRANT USAGE ON SCHEMA ` + quotedSchema + ` TO ` + role,
+		`GRANT SELECT ON TABLE ` + quotedSchema + `.parents, ` + quotedSchema + `.owners, ` + quotedSchema + `.children TO ` + role,
+	}
+	for _, statement := range setup {
+		if _, err := plugin.RawExecute(owner, statement); err != nil {
+			t.Fatalf("failed to prepare %s relationship fixture with %q: %v", owner.Credentials.Type, statement, err)
+		}
+	}
+
+	reader := engine.NewPluginConfig(&engine.Credentials{
+		Type:     owner.Credentials.Type,
+		Hostname: owner.Credentials.Hostname,
+		Username: role,
+		Password: "Reader_pw_1",
+		Database: owner.Credentials.Database,
+		Advanced: owner.Credentials.Advanced,
+	})
+
+	wantEdges := []string{
+		"owners<-children OneToMany owner_id->id",
+		"parents<-children OneToMany x->a",
+		"parents<-children OneToMany y->b",
+	}
+	wantForeignKeys := map[string]engine.ForeignKeyRelationship{
+		"owner_id": {ColumnName: "owner_id", ReferencedTable: "owners", ReferencedColumn: "id"},
+		"x":        {ColumnName: "x", ReferencedTable: "parents", ReferencedColumn: "a"},
+		"y":        {ColumnName: "y", ReferencedTable: "parents", ReferencedColumn: "b"},
+	}
+
+	for _, config := range []*engine.PluginConfig{reader, owner} {
+		user := config.Credentials.Username
+
+		graph, err := plugin.GetGraph(config, schema)
+		if err != nil {
+			t.Fatalf("GetGraph failed for %s user %q: %v", config.Credentials.Type, user, err)
+		}
+		var edges []string
+		for _, unit := range graph {
+			for _, relation := range unit.Relations {
+				if relation.SourceColumn == nil || relation.TargetColumn == nil {
+					t.Fatalf("%s user %q got a relationship without columns: %#v", config.Credentials.Type, user, relation)
+				}
+				edges = append(edges, fmt.Sprintf("%s<-%s %s %s->%s", unit.Unit.Name, relation.Name, relation.RelationshipType, *relation.SourceColumn, *relation.TargetColumn))
+			}
+		}
+		slices.Sort(edges)
+		if !slices.Equal(edges, wantEdges) {
+			t.Fatalf("%s user %q got graph edges %#v, want %#v", config.Credentials.Type, user, edges, wantEdges)
+		}
+
+		foreignKeys, err := plugin.GetForeignKeyRelationships(config, schema, "children")
+		if err != nil {
+			t.Fatalf("GetForeignKeyRelationships failed for %s user %q: %v", config.Credentials.Type, user, err)
+		}
+		if len(foreignKeys) != len(wantForeignKeys) {
+			t.Fatalf("%s user %q got foreign keys %#v, want %#v", config.Credentials.Type, user, foreignKeys, wantForeignKeys)
+		}
+		for column, want := range wantForeignKeys {
+			if got := foreignKeys[column]; got == nil || *got != want {
+				t.Fatalf("%s user %q got foreign key %#v for column %q, want %#v", config.Credentials.Type, user, got, column, want)
+			}
+		}
+
+		parentColumns, err := plugin.GetColumnsForTable(config, schema, "parents")
+		if err != nil {
+			t.Fatalf("GetColumnsForTable(parents) failed for %s user %q: %v", config.Credentials.Type, user, err)
+		}
+		for _, name := range []string{"a", "b"} {
+			if !findPostgresColumn(t, parentColumns, name).IsPrimary {
+				t.Fatalf("%s user %q does not see primary key column %q: %#v", config.Credentials.Type, user, name, parentColumns)
+			}
+		}
+
+		childColumns, err := plugin.GetColumnsForTable(config, schema, "children")
+		if err != nil {
+			t.Fatalf("GetColumnsForTable(children) failed for %s user %q: %v", config.Credentials.Type, user, err)
+		}
+		for _, name := range []string{"x", "y", "owner_id"} {
+			if !findPostgresColumn(t, childColumns, name).IsForeignKey {
+				t.Fatalf("%s user %q does not see foreign key column %q: %#v", config.Credentials.Type, user, name, childColumns)
+			}
+		}
+	}
+}

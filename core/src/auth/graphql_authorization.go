@@ -81,15 +81,15 @@ func authorizeGraphQLOperation(ctx context.Context) *gqlerror.Error {
 	if unavailable, _ := ctx.Value(authenticationUnavailableKey{}).(bool); unavailable {
 		return newGraphQLAuthorizationError("SERVICE_UNAVAILABLE", "authentication service unavailable")
 	}
-	if GetAuthenticatedSourceCredentials(ctx) == nil {
-		return newGraphQLAuthorizationError("UNAUTHENTICATED", "authentication required")
-	}
 	if failed, _ := ctx.Value(csrfFailedKey{}).(bool); failed {
 		err := newGraphQLAuthorizationError("FORBIDDEN", "csrf token required")
 		// Lets a client tell a missing or stale CSRF token apart from other FORBIDDEN errors,
 		// so it can refresh its session token and retry instead of surfacing a failure.
 		err.Extensions["reason"] = CSRFTokenRequiredReason
 		return err
+	}
+	if GetAuthenticatedSourceCredentials(ctx) == nil {
+		return newGraphQLAuthorizationError("UNAUTHENTICATED", "authentication required")
 	}
 	return nil
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"regexp"
 	"sort"
 	"strings"
 	"unicode"
@@ -100,6 +101,8 @@ func (s *PlatformState) approvalItems(action *PendingPlatformAction) []PlatformA
 	switch action.Operation {
 	case "create_source":
 		return approvalFields("CreateSource", "source", approvalEntries("", approvalStructValues(action.CreateInput)), true)
+	case "test_source":
+		return approvalFields("TestSourceConnection", "source", approvalEntries("", approvalStructValues(action.CreateInput)), true)
 	case "update_source":
 		return approvalFields("UpdateSource", "source", approvalEntries("", approvalStructValues(action.UpdateInput)), true)
 	case "delete_source":
@@ -120,17 +123,94 @@ func approvalStructValues(input any) map[string]any {
 // approvalFields renders one call's values in the given order. A call with no
 // values still yields one item so the step is visible.
 func approvalFields(step, resource string, entries []approvalEntry, skipEmpty bool) []PlatformApprovalItem {
+	// An empty value sets nothing on a new resource, so it is left out. On any
+	// other write it can clear what is there today, so it stays.
+	skipEmpty = skipEmpty || approvalCreates(step)
+	label := humanApprovalStep(step)
 	items := make([]PlatformApprovalItem, 0, len(entries))
+	used := map[string]int{}
 	for _, entry := range entries {
 		if skipEmpty && approvalValueEmpty(entry.value) {
 			continue
 		}
-		items = append(items, PlatformApprovalItem{Step: visibleApprovalText(step), Field: visibleApprovalText(entry.key), Value: approvalValue(resource, entry.key, entry.value)})
+		// Two values can end up with the same label (a variable and an input
+		// field of one name); both are listed, numbered, so neither hides.
+		field := humanApprovalField(entry.key)
+		used[field]++
+		if used[field] > 1 {
+			field = fmt.Sprintf("%s (%d)", field, used[field])
+		}
+		items = append(items, PlatformApprovalItem{Step: visibleApprovalText(label), Field: visibleApprovalText(field), Value: approvalValue(resource, entry.key, entry.value)})
 	}
 	if len(items) == 0 {
-		items = append(items, PlatformApprovalItem{Step: visibleApprovalText(step)})
+		items = append(items, PlatformApprovalItem{Step: visibleApprovalText(label)})
 	}
 	return items
+}
+
+// approvalCreates reports whether a step creates something: a Create...
+// mutation, or a workflow step or bundle action that creates.
+func approvalCreates(step string) bool {
+	if strings.HasPrefix(step, "Create") {
+		return true
+	}
+	words := strings.Fields(strings.ToLower(step))
+	for _, word := range words {
+		if strings.HasSuffix(word, ".") {
+			continue
+		}
+		return word == "create"
+	}
+	return false
+}
+
+// approvalAcronyms keep their capitals in a label.
+var approvalAcronyms = map[string]string{"id": "ID", "ids": "IDs", "url": "URL", "uri": "URI", "sql": "SQL", "ai": "AI", "api": "API", "sso": "SSO", "json": "JSON", "csv": "CSV", "ssl": "SSL"}
+
+var approvalWordBoundary = regexp.MustCompile(`([a-z0-9])([A-Z])|([A-Z])([A-Z][a-z])`)
+
+// humanApprovalField turns a payload key such as input.orgId into "Org ID".
+func humanApprovalField(key string) string {
+	key = strings.TrimPrefix(key, "input.")
+	if key == "(target)" {
+		return "Target"
+	}
+	return humanApprovalWords(key)
+}
+
+// humanApprovalStep turns a mutation name such as CreateProject into
+// "Create project"; labels that already have words are only capitalised.
+func humanApprovalStep(step string) string {
+	if !strings.ContainsAny(step, " _") {
+		return humanApprovalWords(step)
+	}
+	words := strings.Fields(strings.ReplaceAll(step, "_", " "))
+	for i, word := range words {
+		if strings.HasSuffix(word, ".") {
+			continue
+		}
+		words[i] = strings.ToUpper(word[:1]) + word[1:]
+		break
+	}
+	return strings.Join(words, " ")
+}
+
+func humanApprovalWords(name string) string {
+	spaced := approvalWordBoundary.ReplaceAllString(name, "$1$3 $2$4")
+	spaced = strings.NewReplacer("_", " ", "-", " ", ".", " ").Replace(spaced)
+	words := strings.Fields(spaced)
+	for i, word := range words {
+		lower := strings.ToLower(word)
+		switch {
+		case approvalAcronyms[lower] != "":
+			words[i] = approvalAcronyms[lower]
+		case i == 0:
+			words[i] = strings.ToUpper(lower[:1]) + lower[1:]
+		default:
+			words[i] = lower
+		}
+	}
+	return strings.Join(words, " ")
 }
 
 func approvalValueEmpty(value any) bool {

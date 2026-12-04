@@ -154,7 +154,7 @@ check_stale_paths
 check_trailing_whitespace
 
 # Every repository path named in agent guidance must exist.
-if python3 dev/check-agent-doc-paths.py --root . --exclude-skill impeccable AGENTS.md CLAUDE.md .agents; then
+if python3 dev/check-agent-doc-paths.py --root . AGENTS.md CLAUDE.md .agents; then
   ok "agent guidance names only existing paths"
 else
   fail "agent guidance names paths that don't exist"

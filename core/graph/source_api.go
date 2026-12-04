@@ -22,13 +22,13 @@ import (
 	"fmt"
 	"net"
 	"net/http"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/99designs/gqlgen/graphql"
+	"github.com/vektah/gqlparser/v2/gqlerror"
 
 	"github.com/clidey/whodb/core/graph/model"
 	"github.com/clidey/whodb/core/src/analytics"
@@ -225,7 +225,17 @@ func loginAuditOutcome(err error) audit.Outcome {
 	}
 }
 
-var connectionSecretKey = regexp.MustCompile(`(?i)(password|passphrase|secret|token|private key|key content)`)
+// Connection options are open-ended. Only known connection details can leave
+// the session without consent; arbitrary driver options can contain credentials.
+func exportableWithoutSecrets(key string) bool {
+	switch key {
+	case "Hostname", "Username", "Database", "Port", "Search Path", "SSL Mode", "SSL Server Name",
+		"Parse Time", "Loc", "DNS Enabled", "HTTP Protocol", "Readonly", "Debug":
+		return true
+	default:
+		return false
+	}
+}
 
 func exportSourceConnection(ctx context.Context, id string, includeSecrets bool) ([]*model.Record, error) {
 	credentials := auth.GetAuthenticatedSourceCredentials(ctx)
@@ -242,6 +252,12 @@ func exportSourceConnection(ctx context.Context, id string, includeSecrets bool)
 	if id != sessionID {
 		return nil, errors.New("source session changed; reconnect before exporting")
 	}
+	if !credentials.UserSupplied {
+		return nil, &gqlerror.Error{
+			Message:    "export requires a connection opened with your own credentials",
+			Extensions: map[string]any{"code": "FORBIDDEN"},
+		}
+	}
 	if w, ok := ctx.Value(common.RouterKey_ResponseWriter).(http.ResponseWriter); ok {
 		w.Header().Set("Cache-Control", "no-store")
 	}
@@ -250,7 +266,7 @@ func exportSourceConnection(ctx context.Context, id string, includeSecrets bool)
 		spec, _ := sourcecatalog.Find(credentials.SourceType)
 		for key := range values {
 			field, _ := spec.ConnectionFieldByKey(key)
-			if connectionSecretKey.MatchString(key) || field.Kind == source.ConnectionFieldKindPassword {
+			if !exportableWithoutSecrets(key) || field.Kind == source.ConnectionFieldKindPassword {
 				values[key] = ""
 			}
 		}

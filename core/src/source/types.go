@@ -488,6 +488,9 @@ type Credentials struct {
 	// PreconfiguredProfile marks a server-supplied profile in opaque sessions.
 	// Credential tokens must never be allowed to set it.
 	PreconfiguredProfile bool `json:"PreconfiguredProfile,omitempty"`
+	// UserSupplied marks values supplied by the client for this session. Older
+	// sessions lack this proof of origin and require a fresh login for export.
+	UserSupplied bool `json:"UserSupplied,omitempty"`
 }
 
 // CloneValues returns a copy of the stored credential values.

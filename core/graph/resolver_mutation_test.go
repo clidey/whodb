@@ -266,11 +266,8 @@ func TestExportSourceConnection(t *testing.T) {
 		"Password": "fixture-password", "Search Path": "reporting", "SSL Mode": "verify-full",
 		"SSL Private Key": "fixture-private-key\nsecond-line", "Access Token": "fixture-token",
 		"Passphrase": "fixture-passphrase", "SSL CA Content": "fixture-certificate",
+		"API Key": "fixture-api-key", "Custom Option": "fixture-opaque", "URL Params": "fixture-options",
 	}}
-	token, csrf, _, err := auth.CreateSession(credentials, time.Hour)
-	if err != nil {
-		t.Fatal(err)
-	}
 	graphQLServer := handler.NewDefaultServer(NewExecutableSchema(Config{Resolvers: &Resolver{}}))
 	graphQLServer.AroundOperations(auth.GraphQLAuthorizationMiddleware)
 	srv := auth.AuthMiddleware(graphQLServer)
@@ -283,6 +280,8 @@ func TestExportSourceConnection(t *testing.T) {
 		csrf           bool
 		operationName  string
 		denied         bool
+		managed        bool
+		legacy         bool
 	}{
 		{name: "details without secrets", id: id, cookie: true, csrf: true, operationName: "ExportSourceConnection"},
 		{name: "explicit secrets", id: id, includeSecrets: true, cookie: true, csrf: true, operationName: "ExportSourceConnection"},
@@ -290,9 +289,19 @@ func TestExportSourceConnection(t *testing.T) {
 		{name: "unauthenticated", id: id, includeSecrets: true, operationName: "ExportSourceConnection", denied: true},
 		{name: "missing csrf", id: id, includeSecrets: true, cookie: true, operationName: "ExportSourceConnection", denied: true},
 		{name: "public operation name bypass", id: id, includeSecrets: true, cookie: true, operationName: "SourceProfiles", denied: true},
+		{name: "managed profile without secrets", id: id, cookie: true, csrf: true, operationName: "ExportSourceConnection", managed: true, denied: true},
+		{name: "managed profile with secrets", id: id, includeSecrets: true, cookie: true, csrf: true, operationName: "ExportSourceConnection", managed: true, denied: true},
+		{name: "legacy session without origin", id: id, includeSecrets: true, cookie: true, csrf: true, operationName: "ExportSourceConnection", legacy: true, denied: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			session := *credentials
+			session.PreconfiguredProfile = tt.managed
+			session.UserSupplied = !tt.managed && !tt.legacy
+			token, csrf, _, err := auth.CreateSession(&session, time.Hour)
+			if err != nil {
+				t.Fatal(err)
+			}
 			body, err := json.Marshal(map[string]any{
 				"operationName": tt.operationName,
 				"query":         "mutation " + tt.operationName + "($id: String!, $includeSecrets: Boolean!) { ExportSourceConnection(id: $id, includeSecrets: $includeSecrets) { Key Value } }",
@@ -312,6 +321,9 @@ func TestExportSourceConnection(t *testing.T) {
 			w := httptest.NewRecorder()
 			srv.ServeHTTP(w, req)
 			if tt.denied {
+				if (tt.managed || tt.legacy) && !strings.Contains(w.Body.String(), `"code":"FORBIDDEN"`) {
+					t.Fatal("expected an export policy denial")
+				}
 				if w.Code == http.StatusOK && !strings.Contains(w.Body.String(), `"errors"`) {
 					t.Fatal("expected export to be rejected")
 				}
@@ -341,21 +353,37 @@ func TestExportSourceConnection(t *testing.T) {
 			}
 			want := credentials.CloneValues()
 			if !tt.includeSecrets {
-				for _, key := range []string{"Password", "SSL Private Key", "Access Token", "Passphrase"} {
+				for _, key := range []string{"Password", "SSL Private Key", "Access Token", "Passphrase", "SSL CA Content", "API Key", "Custom Option", "URL Params"} {
 					want[key] = ""
 				}
 			}
 			if !reflect.DeepEqual(got, want) {
 				t.Fatal("export did not preserve connection details and consent")
 			}
+			restored, _, _, err := auth.LookupSession(token, time.Hour)
+			if err != nil || !reflect.DeepEqual(restored.Values, credentials.Values) {
+				t.Fatal("export modified stored credentials")
+			}
 		})
 	}
-	restored, _, _, err := auth.LookupSession(token, time.Hour)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !reflect.DeepEqual(restored.Values, credentials.Values) {
-		t.Fatal("export modified stored credentials")
+}
+
+func TestLoginSourcePreservesOriginOfInheritedValues(t *testing.T) {
+	for _, userSupplied := range []bool{false, true} {
+		current := &source.Credentials{
+			SourceType: "Postgres", UserSupplied: userSupplied,
+			Values: map[string]string{"Password": "fixture", "Database": "app"},
+		}
+		requested := sourceCredentialsFromInput(model.SourceLoginInput{
+			SourceType: "Postgres", Values: []*model.RecordInput{{Key: "Database", Value: "reports"}},
+		})
+		if !requested.UserSupplied {
+			t.Fatal("expected fresh login input to be user-supplied")
+		}
+		mergeCurrentSourceValues(current, requested)
+		if requested.UserSupplied != userSupplied || requested.Values["Database"] != "reports" || requested.Values["Password"] != "fixture" {
+			t.Fatalf("database switch failed to preserve credential origin (user supplied: %t)", userSupplied)
+		}
 	}
 }
 

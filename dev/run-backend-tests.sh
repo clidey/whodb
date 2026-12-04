@@ -254,7 +254,8 @@ run_ee_integration() {
 			./core/src/plugins/dynamodb \
 			./core/src/plugins/gaussdb \
 			./core/src/plugins/mssql \
-			./core/src/plugins/oracle
+			./core/src/plugins/oracle \
+			./core/src/plugins/pgcompat
 		WHODB_START_COMPOSE="${START_FLAG:-0}" go test -count=1 -tags integration ./test/integration/...
 	)
 }

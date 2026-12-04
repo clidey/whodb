@@ -32,19 +32,23 @@ type PendingApproval struct {
 	Token   string
 	Preview *PlatformActionPreview
 	// Items are the values the stored action will execute.
-	Items     []PlatformApprovalItem
+	Items []PlatformApprovalItem
+	// Approved is true once the user approved the action and the client has
+	// not run it yet; the user can still withdraw it.
+	Approved  bool
 	ExpiresAt time.Time
 }
 
-// PendingApprovals returns unexpired actions for the given account.
+// PendingApprovals returns the given account's unexpired actions that have not
+// started running, approved or not.
 func (s *PlatformState) PendingApprovals(accountID string) []PendingApproval {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	now := time.Now()
 	var result []PendingApproval
 	for token, action := range s.Pending {
-		if action.AccountID == accountID && now.Before(action.ExpiresAt) && !action.BrowserApproved {
-			result = append(result, PendingApproval{Token: token, Preview: action.Preview(), Items: s.approvalItems(action), ExpiresAt: action.ExpiresAt})
+		if action.AccountID == accountID && now.Before(action.ExpiresAt) && !action.InFlight {
+			result = append(result, PendingApproval{Token: token, Preview: action.Preview(), Items: s.approvalItems(action), Approved: action.BrowserApproved, ExpiresAt: action.ExpiresAt})
 		}
 	}
 	sort.Slice(result, func(i, j int) bool { return result[i].ExpiresAt.Before(result[j].ExpiresAt) })
@@ -61,6 +65,7 @@ func (s *PlatformState) DecidePendingApproval(accountID, token string, approve b
 	}
 	if approve {
 		action.BrowserApproved = true
+		action.ApprovedVia = PlatformApprovalBrowser
 	} else {
 		delete(s.Pending, token)
 		if action.IdempotencyKey != "" {
@@ -144,6 +149,14 @@ type PlatformRuntime struct {
 	Transport              http.RoundTripper
 	State                  *PlatformState
 	RequireBrowserApproval bool
+	// WriteConsent reports that the caller's grant allows writes. Tools that
+	// are reads for one input and writes for another check it themselves.
+	WriteConsent bool
+	// ClientID identifies the connected client, so one client cannot see or
+	// confirm what another prepared for the same user.
+	ClientID string
+	// Approvals asks elicitation-capable clients for approval directly.
+	Approvals *PlatformApprovals
 }
 
 type platformRuntimeKey struct{}
@@ -203,6 +216,9 @@ func PlatformToolRequiresWrite(name string) bool {
 func PlatformToolRequiresState(name string) bool {
 	switch name {
 	case "whodb_platform_workflow_plan", "whodb_platform_workflow_get", "whodb_platform_workflow_list":
+		return true
+	case "whodb_platform_source_test":
+		// A draft test is held for approval, like a write.
 		return true
 	default:
 		return PlatformToolRequiresWrite(name)
