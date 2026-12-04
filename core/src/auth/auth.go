@@ -62,7 +62,9 @@ func GetSourceCredentials(ctx context.Context) *source.Credentials {
 // GetAuthenticatedSourceCredentials returns credentials only after the request
 // passed authentication and CSRF checks, excluding public-operation session hints.
 func GetAuthenticatedSourceCredentials(ctx context.Context) *source.Credentials {
-	if authenticated, _ := ctx.Value(authenticatedSourceKey{}).(bool); !authenticated {
+	authenticated, _ := ctx.Value(authenticatedSourceKey{}).(bool)
+	csrfFailed, _ := ctx.Value(csrfFailedKey{}).(bool)
+	if !authenticated || csrfFailed {
 		return nil
 	}
 	return GetSourceCredentials(ctx)
@@ -104,12 +106,12 @@ func AuthMiddleware(next http.Handler) http.Handler {
 		requestNext := next
 		if isGraphQLRequest(r) && strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
 			requestNext = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if GetAuthenticatedSourceCredentials(r.Context()) == nil {
-					http.Error(w, "Unauthorized", http.StatusUnauthorized)
-					return
-				}
 				if failed, _ := r.Context().Value(csrfFailedKey{}).(bool); failed {
 					http.Error(w, "Forbidden", http.StatusForbidden)
+					return
+				}
+				if GetAuthenticatedSourceCredentials(r.Context()) == nil {
+					http.Error(w, "Unauthorized", http.StatusUnauthorized)
 					return
 				}
 				select {
@@ -233,6 +235,8 @@ func AuthMiddleware(next http.Handler) http.Handler {
 			onceInline.Do(func() { log.Info("Auth: credentials supplied inline with ID") })
 		}
 
+		// Derive origin after resolving references, ignoring any client-supplied marker.
+		credentials.UserSupplied = inline
 		if inline {
 			onceInline.Do(func() { log.Info("Auth: credentials supplied inline") })
 		}

@@ -3,7 +3,7 @@ import { buildImportConnection } from '../../../src/utils/platform-funnel';
 import { defaultFeatures } from '../../../src/config/feature-defaults';
 
 // The funnel UI only renders when the platformFunnel feature flag is on.
-test.skip(!defaultFeatures.platformFunnel, 'platformFunnel feature flag is disabled');
+const skipDisabledUI = () => test.skip(!defaultFeatures.platformFunnel, 'platformFunnel feature flag is disabled');
 
 const profile = {
     Id: 'test-connection', SourceType: 'Postgres', Type: 'Postgres', Values: [],
@@ -15,6 +15,9 @@ const profile = {
         { Key: 'SSL Private Key', Value: 'fixture-private-key\nsecond-line' },
         { Key: 'Access Token', Value: 'fixture-token' },
         { Key: 'Passphrase', Value: 'fixture-passphrase' },
+        { Key: 'API Key', Value: 'fixture-api-key' },
+        { Key: 'Custom Option', Value: 'fixture-opaque' },
+        { Key: 'URL Params', Value: 'fixture-options' },
     ],
 };
 
@@ -28,6 +31,9 @@ test('credential opt-out omits the password and blanks all advanced secrets', ()
         { Key: 'SSL Private Key', Value: '' },
         { Key: 'Access Token', Value: '' },
         { Key: 'Passphrase', Value: '' },
+        { Key: 'API Key', Value: '' },
+        { Key: 'Custom Option', Value: '' },
+        { Key: 'URL Params', Value: '' },
     ]);
     expect(profile.Advanced[3].Value).toContain('fixture-private-key');
 });
@@ -38,7 +44,16 @@ test('explicit credential consent includes passwords and advanced secrets', () =
     expect(connection.advanced).toEqual(profile.Advanced.filter(field => field.Key !== 'Port'));
 });
 
+test('saved profile metadata stays public-only even with credential consent', () => {
+    const connection = buildImportConnection({ ...profile, Saved: true }, true);
+    expect(connection).not.toHaveProperty('password');
+    expect(connection.username).toBe('');
+    expect(connection.port).toBe('5432');
+    expect(connection.advanced).toEqual([]);
+});
+
 test('sidebar import defaults to no secrets and resets consent when reopened', async ({ page }) => {
+    skipDisabledUI();
     await page.addInitScript(() => localStorage.setItem('whodb.analytics.consent', 'denied'));
     await page.route('**/api/query', route => route.fulfill({ json: { data: {
         ExportSourceConnection: [{ Key: 'Database', Value: 'reports' }],
@@ -69,6 +84,7 @@ test('sidebar import defaults to no secrets and resets consent when reopened', a
 
 for (const includeSecrets of [false, true]) {
     test(`reloaded browser session exports connection details (secrets: ${includeSecrets})`, async ({ page }) => {
+        skipDisabledUI();
         await page.addInitScript(() => localStorage.setItem('whodb.analytics.consent', 'denied'));
         const values = [
             { Key: 'Hostname', Value: profile.Hostname },
@@ -113,6 +129,7 @@ for (const includeSecrets of [false, true]) {
 }
 
 test('Platform connectors use plain names and open the attributed source flow', async ({ page, context }) => {
+    skipDisabledUI();
     await page.addInitScript(() => localStorage.setItem('whodb.analytics.consent', 'denied'));
     await page.route('**/api/query', route => route.fulfill({ json: { data: {
         SourceTypes: [], SourceProfiles: [], SourceSession: null,

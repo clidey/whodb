@@ -123,6 +123,9 @@ func TestAuthMiddlewareSessionCookieDefersGraphQLCSRF(t *testing.T) {
 	var csrfFailed bool
 	AuthMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		csrfFailed, _ = r.Context().Value(csrfFailedKey{}).(bool)
+		if GetAuthenticatedSourceCredentials(r.Context()) != nil {
+			t.Fatal("a public login cannot inherit credentials when the session CSRF check fails")
+		}
 		w.WriteHeader(http.StatusOK)
 	})).ServeHTTP(rr, req)
 

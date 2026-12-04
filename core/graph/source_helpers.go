@@ -63,10 +63,11 @@ func sourceAuditScopeFromContext(ctx context.Context, spec source.TypeSpec) sour
 
 func sourceCredentialsFromInput(input model.SourceLoginInput) *source.Credentials {
 	return &source.Credentials{
-		ID:          input.ID,
-		SourceType:  input.SourceType,
-		Values:      recordInputsToMap(input.Values),
-		AccessToken: input.AccessToken,
+		ID:           input.ID,
+		SourceType:   input.SourceType,
+		Values:       recordInputsToMap(input.Values),
+		AccessToken:  input.AccessToken,
+		UserSupplied: true,
 	}
 }
 
@@ -618,12 +619,15 @@ func scopeValueForKind(spec source.TypeSpec, ref source.ObjectRef, kind source.O
 	return ref.Path[index]
 }
 
-func mergeCurrentSourceValues(current *source.Credentials, requested map[string]string) map[string]string {
-	merged, err := auth.MergeSourceProfileValues(current.SourceType, current.Values, requested)
-	if err != nil {
-		return requested
+func mergeCurrentSourceValues(current, requested *source.Credentials) {
+	if current == nil || current.SourceType != requested.SourceType {
+		return
 	}
-	return merged
+	merged, err := auth.MergeSourceProfileValues(current.SourceType, current.Values, requested.Values)
+	if err == nil {
+		requested.Values = merged
+		requested.UserSupplied = current.UserSupplied
+	}
 }
 
 func cloneStringRows(rows [][]string) [][]string {

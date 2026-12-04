@@ -140,12 +140,18 @@ func TestDisabledCredentialFormRestrictsFieldOptionsAndSecretExport(t *testing.T
 		t.Fatalf("configured profile database selection failed: status=%d body=%s attempts=%d host=%q database=%q", w.Code, w.Body.String(), connectionAttempts, connectedHost, connectedDatabase)
 	}
 
-	w = send(`mutation { ExportSourceConnection(id:"production", includeSecrets:true) { Key Value } }`, true)
-	if !strings.Contains(w.Body.String(), "exporting source connections is disabled") || strings.Contains(w.Body.String(), "server-owned-secret") {
-		t.Fatalf("managed profile secret export was allowed: status=%d body=%s", w.Code, w.Body.String())
-	}
-	w = send(`mutation { ExportSourceConnection(id:"production", includeSecrets:false) { Key Value } }`, true)
-	if !strings.Contains(w.Body.String(), "exporting source connections is disabled") || strings.Contains(w.Body.String(), "synthetic-private-api-key") {
-		t.Fatalf("managed profile export exposed an unknown secret: status=%d body=%s", w.Code, w.Body.String())
+	for _, disabled := range []bool{true, false} {
+		env.DisableCredentialForm = disabled
+		expected := `"code":"FORBIDDEN"`
+		if disabled {
+			expected = "exporting source connections is disabled"
+		}
+		for _, consent := range []string{"false", "true"} {
+			w = send(`mutation { ExportSourceConnection(id:"production", includeSecrets:`+consent+`) { Key Value } }`, true)
+			body := w.Body.String()
+			if !strings.Contains(body, expected) || strings.Contains(body, "server-owned-secret") || strings.Contains(body, "synthetic-private-api-key") {
+				t.Fatalf("expected profile export denial (credential form disabled=%t, includeSecrets=%s)", disabled, consent)
+			}
+		}
 	}
 }

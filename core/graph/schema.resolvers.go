@@ -36,9 +36,7 @@ import (
 // LoginSource is the resolver for the LoginSource field.
 func (r *mutationResolver) LoginSource(ctx context.Context, credentials model.SourceLoginInput) (*model.StatusResponse, error) {
 	creds := sourceCredentialsFromInput(credentials)
-	if current := auth.GetSourceCredentials(ctx); current != nil && current.SourceType == creds.SourceType {
-		creds.Values = mergeCurrentSourceValues(current, creds.Values)
-	}
+	mergeCurrentSourceValues(auth.GetAuthenticatedSourceCredentials(ctx), creds)
 	return performSourceLogin(ctx, creds, "")
 }
 
@@ -512,19 +510,19 @@ func (r *queryResolver) SourceTypes(ctx context.Context) ([]*model.SourceType, e
 
 // SourceFieldOptions is the resolver for the SourceFieldOptions field.
 func (r *queryResolver) SourceFieldOptions(ctx context.Context, sourceType string, fieldKey string, values []*model.RecordInput) ([]string, error) {
-	requested := recordInputsToMap(values)
+	credentials := &source.Credentials{SourceType: sourceType, Values: recordInputsToMap(values)}
 	if env.DisableCredentialForm {
 		current := auth.GetAuthenticatedSourceCredentials(ctx)
 		if current == nil || !current.PreconfiguredProfile || current.SourceType != sourceType {
 			return nil, errors.New("authenticated source profile required")
 		}
-		merged, err := auth.MergeSourceProfileValues(current.SourceType, current.Values, requested)
+		merged, err := auth.MergeSourceProfileValues(current.SourceType, current.Values, credentials.Values)
 		if err != nil {
 			return nil, err
 		}
-		requested = merged
-	} else if current := auth.GetSourceCredentials(ctx); current != nil && current.SourceType == sourceType {
-		requested = mergeCurrentSourceValues(current, requested)
+		credentials.Values = merged
+	} else {
+		mergeCurrentSourceValues(auth.GetSourceCredentials(ctx), credentials)
 	}
 
 	spec, ok := sourcecatalog.Find(sourceType)
@@ -539,8 +537,6 @@ func (r *queryResolver) SourceFieldOptions(ctx context.Context, sourceType strin
 			return []string{}, nil
 		}
 	}
-	credentials := &source.Credentials{SourceType: sourceType, Values: requested}
-
 	session, err := source.Open(ctx, spec, credentials)
 	if err != nil {
 		return nil, err

@@ -218,7 +218,7 @@ func TestAuthMiddlewareResolvesIDOnlyCredentialsFromProfiles(t *testing.T) {
 
 	id := "profile-1"
 	creds := source.Credentials{
-		ID:     &id,
+		ID: &id, UserSupplied: true,
 		Values: map[string]string{"Database": "override"},
 	}
 	payload, _ := json.Marshal(&creds)
@@ -239,6 +239,9 @@ func TestAuthMiddlewareResolvesIDOnlyCredentialsFromProfiles(t *testing.T) {
 	}
 	if got == nil || !got.PreconfiguredProfile || got.SourceType != "Postgres" || got.Values["Username"] != "alice" || got.Values["Database"] != "override" {
 		t.Fatalf("expected resolved credentials with overridden database, got %+v", got)
+	}
+	if got.UserSupplied {
+		t.Fatal("a profile reference cannot assert ownership of the resolved values")
 	}
 }
 
@@ -379,7 +382,7 @@ func TestAuthMiddlewareResolvesIDOnlyCredentialsFromKeyring(t *testing.T) {
 
 	id := "keyring-1"
 	stored := &source.Credentials{
-		SourceType: "Postgres",
+		SourceType: "Postgres", UserSupplied: true,
 		Values: map[string]string{
 			"Hostname": "db.local",
 			"Username": "alice",
@@ -413,6 +416,9 @@ func TestAuthMiddlewareResolvesIDOnlyCredentialsFromKeyring(t *testing.T) {
 	}
 	if got == nil || got.SourceType != "Postgres" || got.Values["Username"] != "alice" || got.Values["Database"] != "override" {
 		t.Fatalf("expected resolved credentials with overridden database, got %+v", got)
+	}
+	if got.UserSupplied {
+		t.Fatal("a keyring reference cannot export stored values")
 	}
 }
 
