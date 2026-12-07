@@ -63,7 +63,7 @@ import {
 import { SheetActions, SheetHeading } from '@/components/sheet-layout';
 import {GetColumnsBatchDocument, GetStorageUnitsDocument, type RowsResult} from '@graphql';
 import classNames from "classnames";
-import { AnimatePresence, motion } from "framer-motion";
+import { AnimatePresence, motion } from "motion/react";
 import type {
     ChangeEvent,
     FC,
