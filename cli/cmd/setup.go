@@ -29,7 +29,7 @@ import (
 	"golang.org/x/term"
 )
 
-func init() { rootCmd.AddCommand(newSetupCommand()) }
+func init() { mcpCmd.AddCommand(newSetupCommand()) }
 
 func newSetupCommand() *cobra.Command {
 	command := &cobra.Command{Use: "setup", Short: "Configure the single WhoDB MCP server", Long: `Configure platform and database-only modules for whodb mcp serve.
@@ -37,9 +37,9 @@ Run without a subcommand for the guided wizard. Agents should use inspect,
 validate, apply and verify. These subcommands emit JSON and never prompt.
 Authentication uses whodb login; never put credentials in setup JSON.`, Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
 		if !term.IsTerminal(int(os.Stdin.Fd())) {
-			return fmt.Errorf("interactive setup requires a terminal; agents should start with whodb setup inspect")
+			return fmt.Errorf("interactive setup requires a terminal; agents should start with whodb mcp setup inspect")
 		}
-		return runSetupWizard(cmd)
+		return runClientSetupWizard(cmd)
 	}}
 	command.AddCommand(&cobra.Command{Use: "inspect", Short: "Show saved settings, available targets, schema and setup choices as JSON", Args: cobra.NoArgs, RunE: runSetupInspect})
 	for _, action := range []string{"validate", "apply"} {
@@ -113,7 +113,7 @@ func runSetupInspectFor(cmd *cobra.Command, active *config.MCPSettings) error {
 	if err := validateMCPSettings(&settings); err != nil {
 		validationError = err.Error()
 	}
-	workflow := []string{"Ask the user which modules, targets and access settings they want.", "Validate a JSON patch with whodb setup validate --file <path>.", "Show the proposed settings and obtain user approval.", "Apply with whodb setup apply --file <path> --yes.", "Use whodb login --host <url> for browser sign-in; do not request credentials in chat.", "Run whodb setup verify, then restart the MCP connection if settings changed."}
+	workflow := []string{"Ask the user which modules, targets and access settings they want.", "Validate a JSON patch with whodb mcp setup validate --file <path>.", "Show the proposed settings and obtain user approval.", "Apply with whodb mcp setup apply --file <path> --yes.", "Use whodb login --host <url> for browser sign-in; do not request credentials in chat.", "Run whodb mcp setup verify, then restart the MCP connection if settings changed."}
 	if active != nil {
 		workflow = []string{"Ask which modules, targets and access settings the user wants.", "Call whodb_mcp_setup with action preview and a settings patch.", "Show the exact proposed settings and obtain user approval.", "Call action apply with the returned confirmation_token and approved true; do not send a patch.", "Ask the user to sign in through browser login when needed; never request credentials in chat.", "Restart the MCP connection after changes, then call action verify to check the active settings."}
 	}
@@ -163,7 +163,7 @@ func runSetupPatch(cmd *cobra.Command, action string) error {
 	if action == "apply" {
 		approved, _ := cmd.Flags().GetBool("yes")
 		if !approved {
-			return fmt.Errorf("review with setup validate, then pass --yes after user approval")
+			return fmt.Errorf("review with whodb mcp setup validate, then pass --yes after user approval")
 		}
 		if err := config.SaveMCPSettings(proposed); err != nil {
 			return err

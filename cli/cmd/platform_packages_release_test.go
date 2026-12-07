@@ -44,7 +44,7 @@ func TestNormalizePackageReleaseManifestAcceptsSinglePackageID(t *testing.T) {
 }
 
 func TestPackageManifestCommandsDoNotConflictWithFormatShorthand(t *testing.T) {
-	for _, command := range []*cobra.Command{packagesPreviewCreateCmd, packagesCreateCmd, packagesDeployCmd, packagesDeployReleaseCmd} {
+	for _, command := range []*cobra.Command{packagesCreateCmd, packagesDeployCmd, packagesDeployReleaseCmd} {
 		fileFlag := command.Flags().Lookup("file")
 		if fileFlag == nil {
 			t.Fatalf("packages %s has no --file flag", command.Name())

@@ -232,14 +232,14 @@ func TestPlatformResourceCommandsRegistered(t *testing.T) {
 	expected := map[string][]string{
 		"secrets":      {"list", "get", "create", "update", "delete"},
 		"ai-providers": {"list", "get", "models", "create", "update", "delete"},
-		"ontologies":   {"list", "get", "describe", "export", "clone", "fast-lookups", "fast-lookup-suggestions", "rows", "follow-link", "records", "create", "update", "delete"},
+		"ontologies":   {"list", "get", "export", "clone", "fast-lookups", "fast-lookup-suggestions", "rows", "follow-link", "records", "create", "update", "delete"},
 		"datasets":     {"list", "get", "describe", "schema", "export", "clone", "rows", "query", "create", "update", "delete"},
 		"lineage":      {"project", "root", "neighbors"},
 		"transforms":   {"list", "get", "describe", "export", "clone", "runs", "create", "update", "run", "delete"},
 		"functions":    {"list", "get", "describe", "export", "clone", "versions", "active", "promote", "set-active", "restore-draft", "run", "test", "preview", "create", "update", "deploy", "redeploy", "delete"},
 		"files":        {"list", "get", "describe", "preview", "inspect", "columns", "download", "search", "tabular", "storage-usage", "upload", "promote-to-dataset", "delete", "rename", "move"},
 		"folders":      {"list", "get", "tree", "create", "rename", "move", "delete"},
-		"resources":    {"specs", "shape", "export", "diff", "import", "create", "update", "delete", "action"},
+		"resources":    {"specs", "shape", "create", "update", "delete", "action"},
 	}
 
 	for parentName, childNames := range expected {

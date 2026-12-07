@@ -43,7 +43,8 @@ const guideText = `
 
 GETTING STARTED
 ───────────────
-  whodb                                  Launch the TUI
+  whodb                                  Show the current platform target
+  whodb --tui                            Launch the database terminal
   whodb connect --type postgres \        Connect directly
     --host localhost --user alice --database mydb
   whodb connect --type sqlite3 \         SQLite (no credentials)

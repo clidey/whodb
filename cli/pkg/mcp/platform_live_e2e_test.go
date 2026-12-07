@@ -789,7 +789,38 @@ func TestPlatformMCP_RealReadWriteLifecycle(t *testing.T) {
 	liveCoverTool("whodb_platform_app_logic_graph")
 	liveMustScopeAndCaptureTools(t, ctx, appID)
 	liveMustExerciseExtendedWriteBuilders(t, ctx)
+	liveMustReadAndPreviewOrgBackups(t)
 	coverage.Assert(t)
+}
+
+// Exercise the organization tools separately from project bundles. The backup
+// fixture has no recovery key; verify writes reach the approval boundary.
+func liveMustReadAndPreviewOrgBackups(t *testing.T) {
+	t.Helper()
+	client := scopeTestClient(t)
+	for _, tool := range []string{"whodb_platform_org_backup_status", "whodb_platform_org_backup_scope", "whodb_platform_org_backup_notifications"} {
+		out := scopeCall(t, client, tool, nil)
+		org, _ := out["org_id"].(string)
+		if org == "" || out["result"] == nil {
+			t.Fatalf("%s returned no organization or result: %v", tool, out["error"])
+		}
+		liveCoverTool(tool)
+	}
+	policy := map[string]any{"enabled": false, "schedule": "0 2 * * *", "timeZone": "UTC", "retentionDays": 7, "selection": map[string]any{"projects": []string{}, "resources": []any{}}, "notificationUsers": []string{}}
+	for _, test := range []struct {
+		tool string
+		args map[string]any
+	}{
+		{"whodb_platform_org_backup_create", nil},
+		{"whodb_platform_org_backup_policy_set", map[string]any{"policy": policy}},
+	} {
+		out := scopeCall(t, client, test.tool, test.args)
+		token, _ := out["confirmation_token"].(string)
+		if out["confirmation_required"] != true || token == "" {
+			t.Fatalf("%s did not return a pending approval: %v", test.tool, out["error"])
+		}
+		liveCoverTool(test.tool)
+	}
 }
 
 func liveMustWorkflow(t *testing.T, ctx context.Context, suffix string) {
@@ -1148,14 +1179,6 @@ func liveMustBundleTools(t *testing.T, ctx context.Context, suffix string) {
 	if err != nil {
 		t.Fatalf("marshal exported bundle: %v", err)
 	}
-	_, diff, err := HandlePlatformBundlePlan(ctx, nil, PlatformBundlePlanInput{BundleJSON: string(rawBundle)}, true, "platform_bundle_diff")
-	if err != nil {
-		t.Fatalf("HandlePlatformBundlePlan(diff) error = %v", err)
-	}
-	if diff.Error != "" || diff.Plan == nil || len(diff.Plan.Actions) == 0 {
-		t.Fatalf("bundle diff = %#v, want plan actions without error", diff)
-	}
-	liveCoverTool("whodb_platform_bundle_diff")
 	_, plan, err := HandlePlatformBundlePlan(ctx, nil, PlatformBundlePlanInput{BundleJSON: string(rawBundle)}, true, "platform_bundle_import_plan")
 	if err != nil {
 		t.Fatalf("HandlePlatformBundlePlan(import plan) error = %v", err)

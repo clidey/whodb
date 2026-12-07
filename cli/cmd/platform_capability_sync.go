@@ -12,13 +12,15 @@ import (
 	"github.com/clidey/whodb/cli/pkg/output"
 )
 
+var edgeCmd = &cobra.Command{Use: "edge", Short: "Inspect edge devices and manage edge function runs and schedules"}
+var edgeRunsCmd = &cobra.Command{Use: "runs", Short: "Inspect edge function runs"}
+
 func init() {
-	edge := &cobra.Command{Use: "edge", Short: "Inspect edge devices and manage edge function runs and schedules"}
 	sessions := &cobra.Command{Use: "agent-sessions", Short: "Inspect and cancel your platform AI sessions"}
 	analysis := &cobra.Command{Use: "analysis", Short: "Inspect governed analysis artifacts and result pages"}
 	scripts := &cobra.Command{Use: "scripts", Short: "Inspect curated script packages and run confirmed script previews"}
 	usage := &cobra.Command{Use: "usage", Short: "Inspect organization usage and feature entitlements"}
-	for _, group := range []*cobra.Command{edge, sessions, analysis, usage, scripts} {
+	for _, group := range []*cobra.Command{edgeCmd, sessions, analysis, usage, scripts} {
 		rootCmd.AddCommand(group)
 		group.PersistentFlags().StringVar(&platformHost, "host", "", "hosted WhoDB URL")
 		group.PersistentFlags().StringVarP(&platformFormat, "format", "f", "auto", "output format: auto, table, plain, json, ndjson, csv")
@@ -26,6 +28,7 @@ func init() {
 		group.PersistentFlags().StringVar(&platformResourceOrg, "org", "", "organization id, slug, or name")
 		group.PersistentFlags().StringVar(&platformResourceProject, "project", "", "project id, slug, or name")
 	}
+	edgeCmd.AddCommand(edgeRunsCmd)
 	routes := map[string]struct {
 		parent *cobra.Command
 		use    string
@@ -34,8 +37,8 @@ func init() {
 		"ListScriptPackages": {scripts, "packages"}, "SearchScriptPackages": {scripts, "search"}, "GetScriptPackage": {scripts, "package <language> <name>"},
 		"OAuthSecretProviders": {secretsCmd, "oauth-providers"},
 		"OAuthSecretStatus":    {secretsCmd, "oauth-status <id>"},
-		"EdgeRunners":          {edge, "runners"}, "EdgeFunctionRun": {edge, "run <id>"}, "EdgeFunctionRuns": {edge, "runs <function-id>"}, "EdgeSchedules": {edge, "schedules <function-id>"},
-		"TransformRun":       {transformsCmd, "get-run <transform-id> <run-id>"},
+		"EdgeRunners":          {edgeCmd, "runners"}, "EdgeFunctionRun": {edgeRunsCmd, "get <id>"}, "EdgeFunctionRuns": {edgeRunsCmd, "list <function-id>"}, "EdgeSchedules": {edgeCmd, "schedules <function-id>"},
+		"TransformRun":       {transformRunsCmd, "get <transform-id> <run-id>"},
 		"AppAccessDirectory": {appsCmd, "access <app-id>"}, "ProjectTransformRuns": {transformsCmd, "history"},
 		"AgentSessions": {sessions, "list"}, "AgentSession": {sessions, "get <session-id>"},
 		"AnalysisArtifact": {analysis, "get <artifact-id>"}, "AnalysisArtifactPage": {analysis, "rows <artifact-id>"},
@@ -57,7 +60,7 @@ func init() {
 	run.Flags().StringVar(&runner, "runner-id", "", "assigned runner id")
 	run.Flags().StringVar(&input, "input", "{}", "JSON object input")
 	run.Flags().BoolVarP(&platformWriteYes, "yes", "y", false, "approve this execution")
-	edge.AddCommand(run)
+	edgeCmd.AddCommand(run)
 	schedule := typedResourceWriteCommand("schedule", "Create an interval schedule pinned to the promoted function version", "create", "edge_schedule", "", func(*cobra.Command) (map[string]any, error) {
 		return map[string]any{"functionId": function, "runnerId": runner, "input": input, "intervalSeconds": interval}, nil
 	})
@@ -66,10 +69,10 @@ func init() {
 	schedule.Flags().StringVar(&input, "input", "{}", "JSON object input")
 	schedule.Flags().IntVar(&interval, "interval-seconds", 60, "schedule interval in seconds")
 	schedule.Flags().BoolVarP(&platformWriteYes, "yes", "y", false, "approve this schedule")
-	edge.AddCommand(schedule)
+	edgeCmd.AddCommand(schedule)
 	stop := typedResourceWriteCommand("stop-schedule <schedule-id>", "Stop an edge interval schedule", "action", "edge_schedule", "stop", emptyTypedPayload)
 	stop.Flags().BoolVarP(&platformWriteYes, "yes", "y", false, "approve stopping this schedule")
-	edge.AddCommand(stop)
+	edgeCmd.AddCommand(stop)
 }
 
 func capabilityReadCommand(use string, c platformapi.CapabilityRead) *cobra.Command {

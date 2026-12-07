@@ -83,8 +83,8 @@ func TestPostgres_MCPReadOnlyRejectsAdvisoryBypasses(t *testing.T) {
 
 	var serverLog bytes.Buffer
 	command := exec.CommandContext(context.Background(), testharness.CLIBinaryPath(t),
-		"mcp", "serve", "--database", "--read-only", "--transport", "http",
-		"--host", "127.0.0.1", "--port", strconv.Itoa(port),
+		"mcp", "serve", "--database", "--write-mode", "read-only", "--transport", "http",
+		"--listen", "127.0.0.1", "--port", strconv.Itoa(port),
 	)
 	command.Env = os.Environ()
 	command.Stdout = &serverLog

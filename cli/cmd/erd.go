@@ -105,7 +105,10 @@ storage units, columns, and normalized relationship edges for automation.`,
 			if len(conns) == 0 {
 				return fmt.Errorf("no connections available. Create one first:\n  whodb connect --type postgres --host localhost --user myuser --database mydb --name myconn")
 			}
-			conn = &conns[0]
+			conn, err = selectConnection(cmd, conns)
+			if err != nil {
+				return err
+			}
 			out.Info("Using connection: %s", conn.Name)
 		}
 

@@ -74,13 +74,13 @@ npx @clidey/whodb mcp serve
 Use `workspace: {host, org, project}` on platform tool calls to target a specific
 workspace without changing saved defaults.
 
-For database-only tools, enable the database module using `npx @clidey/whodb setup`. The server command stays the same:
+For database-only tools, enable the database module using `npx @clidey/whodb mcp setup`. The server command stays the same:
 
 ```bash
 npx @clidey/whodb mcp serve
 ```
 
-Write operations require confirmation by default. Use `--allow-write` to disable confirmations or `--read-only` to block writes.
+Write operations require confirmation by default. Use `--write-mode allow` to disable confirmations or `--write-mode read-only` to block writes.
 
 Restrict AI access to specific connections with `--allowed-connections`:
 

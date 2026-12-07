@@ -187,6 +187,9 @@ func resolveConnection(mgr *dbmgr.Manager, name string) (*dbmgr.Connection, stri
 	if len(connections) == 0 {
 		return nil, "", fmt.Errorf("no connections available")
 	}
+	if len(connections) > 1 {
+		return nil, "", fmt.Errorf("multiple connections available; specify --connection NAME")
+	}
 	conn := connections[0].Connection
 	return new(conn), connections[0].Source, nil
 }

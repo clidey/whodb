@@ -11,7 +11,7 @@ whodb mcp serve --tool-profile workspace
 The default `all` catalog is unchanged. Profiles narrow discovery; permissions,
 write confirmation, read-only mode and explicit disabled tools still apply.
 `--tools` intersects the profile. Use `all` for advanced operations. Persist a
-profile through `whodb setup` or `whodb_mcp_setup` with
+profile through `whodb mcp setup` or `whodb_mcp_setup` with
 `{"tool_profile":"functions"}`. Setup's preview/approval and restart rules apply.
 The `whodb://mcp/configuration` resource lists the active and available profiles.
 
@@ -72,7 +72,7 @@ App reads include `offlineCapable`, `recoveryBindings` and source visibility.
 Package details include teams/grants, lineage, media, reviews and changelog.
 Installation reads and write results include source organization/project scope.
 
-`whodb transforms get-run <transform-id> <run-id>` and
+`whodb transforms runs get <transform-id> <run-id>` and
 `whodb_platform_transform_run` look up an authorized run by id, including runs
 outside recent history. Transform wait uses the same lookup. This requires a host
 that advertises `TransformRun` in its manifest.

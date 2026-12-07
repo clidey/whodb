@@ -30,7 +30,7 @@ func runtimeTestClient(t *testing.T, server *mcp.Server) *mcp.ClientSession {
 
 func TestEmbeddedPlatformCatalogMatchesCLI(t *testing.T) {
 	for _, readOnly := range []bool{false, true} {
-		cli := runtimeTestClient(t, NewServer(&ServerOptions{PlatformEnabled: true, ReadOnly: readOnly, ConfirmWrites: true, MaxRows: 100, DisabledTools: []string{"whodb_platform_app_screenshot"}}))
+		cli := runtimeTestClient(t, NewServer(&ServerOptions{PlatformEnabled: true, ReadOnly: readOnly, ConfirmWrites: true, MaxRows: 100, DisabledTools: []string{"whodb_platform_app_screenshot", "whodb_platform_session_use", "whodb_platform_session_clear"}}))
 		embedded := runtimeTestClient(t, NewPlatformServer(readOnly, "runtime-test"))
 		catalog := func(client *mcp.ClientSession) map[string]string {
 			out := map[string]string{}

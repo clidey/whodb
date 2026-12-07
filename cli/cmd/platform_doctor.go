@@ -113,7 +113,7 @@ func runPlatformDoctor(ctx context.Context) platformDoctorReport {
 
 	manifest := manifestFromCache(session.Host.Manifest)
 	if manifest == nil {
-		manifest, err = refreshPlatformManifest(ctx, session.Config, &session.Host, session.Client)
+		manifest, err = refreshPlatformManifest(ctx, &session.Host, session.Client)
 		if err != nil {
 			add("manifest", "fail", err.Error())
 		} else {

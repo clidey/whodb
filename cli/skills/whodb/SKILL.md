@@ -60,14 +60,14 @@ Verification checks active settings. Omitted patch fields are preserved.
 
 No shell access is required for this flow. Browser sign-in and credential entry
 remain user actions; never request credentials in chat. If setup tools are
-filtered out, ask the user to run `whodb setup`. CLI agents can alternatively use
-`whodb setup inspect`, `validate`, `apply --yes`, and `verify`.
+filtered out, ask the user to run `whodb mcp setup`. CLI agents can alternatively use
+`whodb mcp setup inspect`, `validate`, `apply --yes`, and `verify`.
 Inspect `whodb://mcp/configuration` for active modules and restrictions.
 Platform calls target `workspace`; database calls target `connection`.
 
 ## Database-only MCP
 
-Enable the database module through `whodb setup`; both modules can run in the same `whodb mcp serve` connection. `--database` remains an advanced process override.
+Enable the database module through `whodb mcp setup`; both modules can run in the same `whodb mcp serve` connection. `--database` remains an advanced process override.
 This connects directly to databases without a WhoDB platform server; databases
 can be remote. The terminal UI is available with `whodb --tui`.
 

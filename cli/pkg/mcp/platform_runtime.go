@@ -188,10 +188,10 @@ func platformStateFor(contexts ...context.Context) *PlatformState {
 // configuration or browser-capture tools.
 func NewPlatformServer(readOnly bool, applicationVersion string) *mcp.Server {
 	server := mcp.NewServer(&mcp.Implementation{Name: "whodb", Version: applicationVersion}, &mcp.ServerOptions{
-		Instructions: mcpUsageInstructions + "\n\n" + platformInstructions + "\nThis server uses your OAuth identity. Supply workspace {org, project} on workspace calls. Local login settings, local paths and browser capture are unavailable. Writes require preview and confirmation.",
+		Instructions: "This hosted connection uses the authenticated account on this host. Supply workspace {org, project} on each workspace call. Discover the catalog with tools/list and whodb://platform/schema. Read grants and writes depend on your authorization. Review the exact preview before confirming. Check pagination and completeness before drawing conclusions.",
 	})
-	options := &SecurityOptions{ReadOnly: readOnly, ConfirmWrites: true, SecurityLevel: SecurityLevelStandard, MaxRows: 100, QueryTimeout: 30 * time.Second,
-		ToolEnablement: &ToolEnablement{DisabledTools: []string{"whodb_platform_app_screenshot"}}}
+	options := &SecurityOptions{hosted: true, ReadOnly: readOnly, ConfirmWrites: true, SecurityLevel: SecurityLevelStandard, MaxRows: 100, QueryTimeout: 30 * time.Second,
+		ToolEnablement: &ToolEnablement{DisabledTools: []string{"whodb_platform_app_screenshot", "whodb_platform_session_use", "whodb_platform_session_clear"}}}
 	server.AddReceivingMiddleware(toolErrorMiddleware)
 	registerPlatformSurface(server, options)
 	return server
@@ -317,7 +317,7 @@ func embeddedPlatformSetupStatus(ctx context.Context, requestID string) Platform
 }
 
 func registerPlatformSurface(server *mcp.Server, options *SecurityOptions) {
-	server.AddReceivingMiddleware(platformPolicyMiddleware(options.PlatformPolicy))
+	server.AddReceivingMiddleware(platformPolicyMiddleware(options))
 	registerPlatformTools(server, options)
 	registerPlatformPrompts(server)
 	registerPlatformResources(server, options)

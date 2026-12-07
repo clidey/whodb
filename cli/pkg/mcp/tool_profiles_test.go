@@ -14,7 +14,7 @@ func TestTaskProfilesCatalogAndSafety(t *testing.T) {
 	}
 	allBytes, _ := json.Marshal(all)
 	for profile, required := range map[string][]string{
-		"data":      {"sources", "source_objects", "source_rows", "ontology_query"},
+		"data":      {"sources", "source_objects", "source_rows", "ontology_query", "datasets", "dataset", "dataset_rows"},
 		"functions": {"functions", "function", "create", "action", "function_runs", "function_wait"},
 		"workspace": {"workspace_summary", "project_health", "project_create", "service_accounts", "security_audit"},
 	} {
@@ -28,10 +28,13 @@ func TestTaskProfilesCatalogAndSafety(t *testing.T) {
 			for _, tool := range catalog.Tools {
 				names[tool.Name] = true
 			}
-			for _, name := range append(required, "confirm", "pending", "my_grants") {
+			for _, name := range append(required, "session_use", "session_clear", "confirm", "pending", "my_grants") {
 				if !names["whodb_platform_"+name] {
 					t.Errorf("journey lacks %s", name)
 				}
+			}
+			if names["whodb_platform_workflow_apply"] {
+				t.Fatal("focused catalog exposes arbitrary batch writes")
 			}
 			data, _ := json.Marshal(catalog)
 			t.Logf("%s: %d tools, %d bytes; all: %d tools, %d bytes", profile, len(catalog.Tools), len(data), len(all.Tools), len(allBytes))

@@ -18,15 +18,31 @@ whodb manifest
 token goes in the OS keyring; only non-secret account metadata is written to
 the CLI config.
 
-The CLI keeps one login per host. Signing in to another host leaves existing
-sessions alone. Signing in again to the same host asks before revoking and
-replacing that host's session (`--yes` skips the prompt).
+Each host remembers its own account and workspace. Run `whodb` to see your
+effective target or `whodb status --all` for the offline list. `whodb use`
+opens the host picker. Selecting a host resumes its saved workspace.
 
 ```bash
-whodb whoami
-whodb logout
-whodb logout --host http://localhost:8080 --local   # remove local credentials only
+whodb status --all --format json
+whodb use --host https://staging.example.com
+whodb login --host https://other.example.com --activate=false
+whodb logout                             # choose or confirm an account
+whodb logout --host https://staging.example.com # explicit target for scripts
+whodb logout --host http://localhost:8080 --local
 ```
+
+A subsequent interactive login asks whether to switch to it. Scripted logins
+activate the new host by default. A replacement sign-in completes authentication
+before replacing the saved credential. If the issuer cannot confirm revocation
+of the previous session, the new login stays saved. Review the previous
+account’s sessions at the identity provider. If the provider reuses the active grant,
+use the existing login or explicitly sign out before starting a fresh session.
+
+Signing out of the active host leaves the selection empty. Other logins retain
+their workspaces. Use `--local` to remove an unreachable host's credential
+locally. Service-account sessions use their environment scope and cannot change
+personal defaults. The SDK helper `whodb auth print-token` reads the saved scope
+and accepts an explicit host. Pass `--effective-scope` to select the same personal host and workspace as this shell. Its JSON includes a credential.
 
 ## Workspace selection
 
@@ -56,6 +72,19 @@ whodb ontologies list
 
 `WHODB_PLATFORM_SESSION_ORG` and `WHODB_PLATFORM_SESSION_PROJECT` must be set
 together.
+
+## Choosing a management command
+
+| Task | Commands |
+|---|---|
+| Transfer project metadata | `projects export`, `projects import --dry-run` and `projects clone` work with portable bundles. `backups` manages encrypted organization recovery. |
+| Read a resource | Use `get` for a secret, AI provider, ontology or folder. Datasets, transforms, functions and files also offer a distinct `describe` projection. |
+| Inspect a run | Use `functions runs`, `transforms runs list` or `edge runs list`. Use `transforms runs wait TRANSFORM_ID RUN_ID` to follow an existing run and `transforms history` for project-wide runs. `edge start` submits new work. |
+| Preview a package | Add `--preview` to `packages create`, `install` or `install-shared`. Import creates customer-owned copies. |
+| Develop an app | `apps check` validates files. `apps verify` runs a scenario. `apps screenshot` captures the rendered app. `app` launches the desktop application. |
+| Inspect data | `sources columns` describes physical columns, `datasets schema` describes the dataset, and ontology fields describe modeled properties. Rows commands return pages. Use `ontologies aggregate` for exact aggregates. |
+| Diagnose a problem | `audit` checks database data quality, `doctor platform` diagnoses platform connectivity, and `security-audit` returns organization ledger records as JSON. |
+| Discover automation | `agent schema` indexes installed CLI syntax. `manifest` describes operations supported by this host. The server checks permissions for each request. |
 
 ## Platform manifest
 
@@ -200,8 +229,8 @@ Device credentials, consent and runner downloads remain in the browser/device fl
 ```bash
 whodb edge runners --format json
 whodb edge start <function-id> --runner-id <runner-id> --input '{"task":"refresh"}'
-whodb edge runs <function-id>
-whodb edge run <run-id> --format json
+whodb edge runs list <function-id>
+whodb edge runs get <run-id> --format json
 whodb edge schedule --function-id <function-id> --runner-id <runner-id> --interval-seconds 60
 whodb edge schedules <function-id>
 whodb edge stop-schedule <schedule-id>

@@ -223,7 +223,7 @@ func TestPlatformCapabilities_RealStack(t *testing.T) {
 	}
 	for _, args := range [][]string{
 		{"scripts", "packages", "--language", "python"}, {"scripts", "search", "--language", "python", "--query", "pandas"}, {"scripts", "package", "python", "pandas"}, {"usage", "subscription"}, {"usage", "plan-features", "free"}, {"usage", "preview-plan", "free", "monthly"},
-		{"edge", "runners"}, {"edge", "runs", fn}, {"edge", "run", run}, {"edge", "schedules", fn},
+		{"edge", "runners"}, {"edge", "runs", "list", fn}, {"edge", "runs", "get", run}, {"edge", "schedules", fn},
 		{"apps", "access", app, "--limit", "1"}, {"transforms", "history"}, {"agent-sessions", "list"}, {"agent-sessions", "get", sid},
 		{"analysis", "get", artifact}, {"analysis", "rows", datasetArtifact, "--limit", "1"}, {"usage", "current"}, {"usage", "entitlements"}, {"usage", "feature", "functions"},
 		{"functions", "get", fn},
@@ -259,9 +259,12 @@ func liveMustCapabilityCatalog(t *testing.T, ctx context.Context, fx liveGapFixt
 	for _, c := range platformapi.CapabilityReads {
 		in := PlatformCapabilityReadInput{Language: "python", Name: "pandas", Plan: "free", Interval: "monthly", TransformID: fx.transformID, ID: uuid.NewString(), FunctionID: fx.functionID, AppID: fx.appID, SessionID: uuid.NewString(), FeatureKey: "functions", Limit: 2}
 		_, out, err := handlePlatformCapabilityRead(ctx, c, in, &SecurityOptions{MaxRows: 2})
-		expectDenied := c.Operation == "AvailablePlans" || c.Operation == "AgentSession" || c.Operation == "AnalysisArtifact" || c.Operation == "AnalysisArtifactPage" || c.Operation == "EdgeFunctionRun"
+		expectDenied := c.Operation == "AvailablePlans" || c.Operation == "AgentSession" || c.Operation == "AnalysisArtifact" || c.Operation == "AnalysisArtifactPage" || c.Operation == "EdgeFunctionRun" || c.Operation == "OAuthSecretStatus"
 		if err != nil || (out.Error != "") != expectDenied {
 			t.Fatalf("%s output error %q; expected denial %v, err %v", c.Operation, out.Error, expectDenied, err)
+		}
+		if c.Operation == "OAuthSecretStatus" && out.ErrorCode != string(PlatformErrorPermission) {
+			t.Fatalf("OAuth status for an unowned secret returned %q, want permission_denied", out.ErrorCode)
 		}
 		liveCoverTool("whodb_platform_" + c.Tool)
 	}
