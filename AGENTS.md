@@ -27,6 +27,7 @@ These apply in every clidey repository, for people and agents alike.
 - **Clarify first:** before starting, ask about anything where a different answer would change the work: scope, behaviour, which repo or environment, or anything hard to undo. Ask all your questions at once, then wait. Don't ask what the code or docs already answer; for small choices that are easy to change later, pick one and say which in your reply.
 - **Answers that raise questions:** if any of the user's answers to your questions is itself a question or a follow-up, answer it and wait. Don't start any of the work, including the parts they already answered, until every answer is settled and they're happy with it.
 - **Stateful work:** before writing code that adds or changes a state machine, lease, retry, queue or concurrent writer, model-check the design (a TLA+ spec checked with TLC) and build from the checked design. When you change code that a spec under `specs/` covers, change the spec in the same commit and re-check it.
+- **Security review before "done":** after a commit or push, wait for its background security review to finish before telling the user the work is done or ready to build, release or deploy, and fix or answer what it finds first. For security-sensitive changes, review the diff yourself before committing.
 <!-- team-rules:end -->
 
 ## Rules
