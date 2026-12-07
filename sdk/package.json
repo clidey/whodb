@@ -2,7 +2,7 @@
   "name": "@clidey/whodb-sdk-workspace",
   "private": true,
   "type": "module",
-  "packageManager": "pnpm@11.28.13",
+  "packageManager": "pnpm@12.25.1",
   "engines": {
     "node": ">=20"
   },
