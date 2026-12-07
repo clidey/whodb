@@ -26,6 +26,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"maps"
 	"net"
 	"net/http"
@@ -35,7 +36,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/posthog/posthog-go"
+	"github.com/posthog/posthog-go/v2"
 
 	"github.com/clidey/whodb/core/src/log"
 )
@@ -396,7 +397,7 @@ func buildGroups(properties map[string]any) posthog.Groups {
 	case map[string]any:
 		for key, value := range typed {
 			if groupType := strings.TrimSpace(key); groupType != "" {
-				groups.Set(groupType, value)
+				groups.Set(groupType, fmt.Sprint(value))
 			}
 		}
 	case map[string]string:

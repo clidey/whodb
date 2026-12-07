@@ -19,7 +19,7 @@ package azure
 import (
 	"testing"
 
-	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/postgresql/armpostgresqlflexibleservers"
+	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/postgresql/armpostgresqlflexibleservers/v6"
 
 	"github.com/clidey/whodb/core/src/engine"
 	"github.com/clidey/whodb/core/src/providers"
@@ -78,7 +78,7 @@ func TestPostgresServerToConnection_HappyPath(t *testing.T) {
 	name := "my-postgres"
 	location := "eastus"
 	fqdn := "my-postgres.postgres.database.azure.com"
-	version := armpostgresqlflexibleservers.ServerVersion("14")
+	version := "14"
 	state := armpostgresqlflexibleservers.ServerStateReady
 	sku := "Standard_D2s_v3"
 	resourceID := "/subscriptions/00000000/resourceGroups/my-rg/providers/Microsoft.DBforPostgreSQL/flexibleServers/my-postgres"

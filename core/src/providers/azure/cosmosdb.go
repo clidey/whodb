@@ -21,7 +21,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/cosmos/armcosmos/v3"
+	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/cosmos/armcosmos/v4"
 
 	azureinfra "github.com/clidey/whodb/core/src/azure"
 	"github.com/clidey/whodb/core/src/engine"

@@ -28,7 +28,7 @@ import (
 	"strings"
 
 	whodbplugin "github.com/clidey/whodb/cli/external-plugin/whodb"
-	"go.yaml.in/yaml/v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // Item describes one bundled skill or agent.
