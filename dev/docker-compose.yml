@@ -380,7 +380,7 @@ services:
       - db
 
   e2e_opensearch:
-    image: opensearchproject/opensearch:2
+    image: opensearchproject/opensearch:3
     container_name: e2e_opensearch
     environment:
       - discovery.type=single-node
