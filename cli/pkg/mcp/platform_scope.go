@@ -159,7 +159,7 @@ func addPlatformTool[In, Out any](server *mcp.Server, tool *mcp.Tool, handler mc
 	if err != nil {
 		panic(err)
 	}
-	targetSchema.Description = "Optional target for this call only. Omit to use the session default set by whodb_platform_session_use, then process/saved defaults. Discover targets with whodb_platform_hosts, whodb_platform_orgs and whodb_platform_projects."
+	targetSchema.Description = "Optional target for this call only. On hosted connections supply org/project for the authenticated host. See the server instructions for local defaults."
 	if inputSchema.Properties == nil {
 		inputSchema.Properties = map[string]*jsonschema.Schema{}
 	}
@@ -250,8 +250,20 @@ func addPlatformTool[In, Out any](server *mcp.Server, tool *mcp.Tool, handler mc
 		if args.Workspace != nil {
 			output["workspace"] = args.Workspace
 		}
+		if steps, ok := output["next_steps"].([]any); ok {
+			if catalog, ok := ctx.Value(platformCatalogKey{}).(map[string]platformToolGuideTool); ok {
+				available := steps[:0]
+				for _, step := range steps {
+					if instruction, ok := step.(string); ok && guidanceInCatalog(instruction, catalog) {
+						available = append(available, step)
+					}
+				}
+				output["next_steps"] = available
+			}
+		}
 		if message, ok := output["error"].(string); ok && message != "" {
 			normalizePlatformErrorOutput(output, message)
+			filterPlatformRecovery(ctx, output)
 			if result == nil {
 				result = &mcp.CallToolResult{}
 			}

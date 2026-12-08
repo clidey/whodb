@@ -28,7 +28,7 @@ import (
 	"strings"
 	"time"
 
-	mapset "github.com/deckarep/golang-set/v2"
+	mapset "github.com/deckarep/golang-set/v3"
 	"github.com/dromara/carbon/v2"
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"

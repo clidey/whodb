@@ -24,7 +24,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/posthog/posthog-go"
+	"github.com/posthog/posthog-go/v2"
 )
 
 type fakePosthogClient struct {
@@ -32,6 +32,11 @@ type fakePosthogClient struct {
 }
 
 func (f *fakePosthogClient) Enqueue(message posthog.Message) error {
+	f.messages = append(f.messages, message)
+	return nil
+}
+
+func (f *fakePosthogClient) EnqueueAI(message posthog.Message) error {
 	f.messages = append(f.messages, message)
 	return nil
 }

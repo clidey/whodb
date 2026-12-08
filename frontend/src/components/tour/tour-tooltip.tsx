@@ -15,7 +15,7 @@
  */
 
 import { Button, Card } from '@clidey/ux';
-import { motion } from 'framer-motion';
+import { motion } from 'motion/react';
 import type { FC } from 'react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from '../../hooks/use-translation';

@@ -28,7 +28,7 @@ import (
 	"strings"
 
 	whodbplugin "github.com/clidey/whodb/cli/external-plugin/whodb"
-	"go.yaml.in/yaml/v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // Item describes one bundled skill or agent.
@@ -687,7 +687,7 @@ func mergeContinueConfig(path string, force, dryRun bool) error {
 	}, force); err != nil {
 		return err
 	}
-	appendYAMLStringList(config, "rules", "Use WhoDB platform MCP with explicit workspace {host, org, project} targets. Discover saved hosts with whodb_platform_hosts; check returned scope. Enable the database module with whodb setup; keep one MCP entry at whodb mcp serve.")
+	appendYAMLStringList(config, "rules", "Use WhoDB platform MCP with explicit workspace {host, org, project} targets. Discover saved hosts with whodb_platform_hosts; check returned scope. Enable the database module with whodb mcp setup; keep one MCP entry at whodb mcp serve.")
 	return writeYAMLFile(path, config, dryRun)
 }
 

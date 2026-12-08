@@ -73,7 +73,7 @@ type ServerOptions struct {
 	// Default: false
 	AllowMultiStatement bool
 	// AllowDrop permits DROP/TRUNCATE operations even in allow-write mode.
-	// Without this, DROP is blocked unless --confirm-writes is used
+	// Without this, DROP is blocked unless --write-mode confirm is used
 	// Default: false
 	AllowDrop bool
 	// EnabledTools specifies which tools to enable. If empty, all tools are enabled.
@@ -102,6 +102,7 @@ type ServerOptions struct {
 
 // SecurityOptions contains runtime security settings for query execution
 type SecurityOptions struct {
+	hosted              bool
 	PlatformPolicy      *PlatformPolicy
 	ToolEnablement      *ToolEnablement
 	ReadOnly            bool
@@ -148,14 +149,6 @@ func NewServer(opts *ServerOptions) *mcp.Server {
 	if !opts.ReadOnly && !opts.ConfirmWrites && !opts.AllowWrite {
 		opts.ConfirmWrites = true
 	}
-	if opts.Instructions == "" && opts.PlatformEnabled {
-		opts.Instructions = platformInstructions
-		if opts.DatabaseEnabled {
-			opts.Instructions += "\n\nDatabase-only tools are also enabled. Use whodb_connections to discover database connections, then pass connection on database tool calls. Platform workspace arguments do not select database-only connections.\n\n" + defaultInstructions
-		}
-	} else if opts.Instructions == "" {
-		opts.Instructions = defaultInstructions
-	}
 	if opts.SecurityLevel == "" {
 		opts.SecurityLevel = SecurityLevelStandard
 	}
@@ -167,7 +160,7 @@ func NewServer(opts *ServerOptions) *mcp.Server {
 		Name:    "whodb",
 		Version: version.Version,
 	}, &mcp.ServerOptions{
-		Instructions: mcpUsageInstructions + "\n\n" + opts.Instructions,
+		Instructions: localInstructions(opts),
 		Logger:       opts.Logger,
 	})
 
@@ -219,7 +212,7 @@ func NewServer(opts *ServerOptions) *mcp.Server {
 	registerPrompts(server)
 
 	// Register resources
-	registerResources(server, secOpts)
+	registerResources(server, secOpts, opts)
 
 	return server
 }
@@ -357,7 +350,7 @@ func registerTools(server *mcp.Server, secOpts *SecurityOptions, toolEnablement 
 
 	// whodb_confirm - Confirm pending write operations (only registered if confirm-writes is enabled)
 	// Hints: Not read-only (executes writes), potentially destructive, not idempotent (tokens are single-use)
-	if secOpts.ConfirmWrites && toolEnablement.isToolEnabled("confirm") {
+	if !secOpts.ReadOnly && secOpts.ConfirmWrites && toolEnablement.isToolEnabled("confirm") {
 		mcp.AddTool(server, &mcp.Tool{
 			Name:        "whodb_confirm",
 			Description: descConfirm,
@@ -373,7 +366,7 @@ func registerTools(server *mcp.Server, secOpts *SecurityOptions, toolEnablement 
 
 	// whodb_pending - List pending confirmations (only registered if confirm-writes is enabled)
 	// Hints: Read-only, idempotent, closed world
-	if secOpts.ConfirmWrites && toolEnablement.isToolEnabled("pending") {
+	if !secOpts.ReadOnly && secOpts.ConfirmWrites && toolEnablement.isToolEnabled("pending") {
 		mcp.AddTool(server, &mcp.Tool{
 			Name:        "whodb_pending",
 			Description: descPending,
@@ -677,7 +670,7 @@ func createSuggestionsHandler(secOpts *SecurityOptions) func(ctx context.Context
 }
 
 // registerResources registers MCP resources for the server.
-func registerResources(server *mcp.Server, secOpts *SecurityOptions) {
+func registerResources(server *mcp.Server, secOpts *SecurityOptions, opts *ServerOptions) {
 	// Resource: Available connections
 	server.AddResource(&mcp.Resource{
 		Name:        "connections",
@@ -710,7 +703,33 @@ func registerResources(server *mcp.Server, secOpts *SecurityOptions) {
 		Description: "Machine-readable WhoDB agent capability manifest",
 		MIMEType:    "application/json",
 	}, func(ctx context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
-		data, err := json.MarshalIndent(agentmanifest.Build(), "", "  ")
+		manifest := agentmanifest.Build()
+		filters := ToolEnablement{ToolProfile: opts.ToolProfile, EnabledTools: opts.EnabledTools, DisabledTools: opts.DisabledTools}
+		catalog := platformGuideTools(secOpts)
+		enabled := manifest.MCPTools[:0]
+		for _, tool := range manifest.MCPTools {
+			name := strings.TrimPrefix(tool.Name, "whodb_")
+			switch {
+			case strings.HasPrefix(name, "platform_"):
+				if _, ok := catalog[tool.Name]; !opts.PlatformEnabled || !ok {
+					continue
+				}
+			case name == "mcp_setup":
+				if opts.SetupHandler == nil || !filters.isToolEnabled(tool.Name) {
+					continue
+				}
+			default:
+				if !filters.isToolEnabled(name) || (name == "pending" || name == "confirm") && (!opts.ConfirmWrites || opts.ReadOnly) {
+					continue
+				}
+			}
+			enabled = append(enabled, tool)
+		}
+		manifest.MCPTools = enabled
+		if !opts.PlatformEnabled {
+			manifest.PlatformMCP = agentmanifest.PlatformMCP{}
+		}
+		data, err := json.MarshalIndent(manifest, "", "  ")
 		if err != nil {
 			return nil, err
 		}
@@ -730,9 +749,23 @@ func registerPlatformResources(server *mcp.Server, secOpts *SecurityOptions) {
 		MIMEType:    "application/json",
 	}, func(ctx context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
 		manifest := agentmanifest.Build()
+		if secOpts.hosted {
+			manifest.PlatformMCP.WorkspaceInput = "Pass org/project per call on the authenticated host."
+			manifest.PlatformMCP.DefaultHost = ""
+			manifest.PlatformMCP.SetupCommands = nil
+			manifest.PlatformMCP.LocalToolSelectionFlags = nil
+			res := manifest.PlatformMCP.Resources[:0]
+			for _, r := range manifest.PlatformMCP.Resources {
+				if r.URI != "whodb://mcp/configuration" {
+					res = append(res, r)
+				}
+			}
+			manifest.PlatformMCP.Resources = res
+		}
 		tools := make([]agentmanifest.MCPTool, 0)
+		catalog := platformGuideTools(secOpts)
 		for _, tool := range manifest.MCPTools {
-			if strings.HasPrefix(tool.Name, manifest.PlatformMCP.ToolPrefix) && platformToolEnabledForMode(tool.Name, secOpts) {
+			if _, ok := catalog[tool.Name]; ok {
 				tools = append(tools, tool)
 			}
 		}
@@ -742,8 +775,8 @@ func registerPlatformResources(server *mcp.Server, secOpts *SecurityOptions) {
 			Version:           manifest.Version,
 			PlatformMCP:       manifest.PlatformMCP,
 			ProductModel:      buildPlatformProductModel(),
-			Concepts:          buildPlatformConcepts(),
-			Lifecycle:         buildPlatformLifecycle(),
+			Concepts:          activePlatformConcepts(secOpts),
+			Lifecycle:         activePlatformLifecycle(secOpts),
 			Recipes:           buildPlatformToolGuide(secOpts).Recipes,
 			Tools:             tools,
 			Resources:         manifest.PlatformMCP.Resources,
@@ -785,9 +818,9 @@ func registerPlatformResources(server *mcp.Server, secOpts *SecurityOptions) {
 	}, func(ctx context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
 		return jsonResource("whodb://platform/concepts", platformConceptsResource{
 			ProductModel: buildPlatformProductModel(),
-			Lifecycle:    buildPlatformLifecycle(),
-			Concepts:     buildPlatformConcepts(),
-			Recipes:      buildPlatformWorkflowRecipes(),
+			Lifecycle:    activePlatformLifecycle(secOpts),
+			Concepts:     activePlatformConcepts(secOpts),
+			Recipes:      filterPlatformWorkflowRecipes(buildPlatformWorkflowRecipes(), platformGuideTools(secOpts)),
 			Rules:        buildPlatformOperatingRules(),
 		})
 	})
@@ -798,7 +831,16 @@ func registerPlatformResources(server *mcp.Server, secOpts *SecurityOptions) {
 		Description: "App folder format and supported hosted and local build, preview, verification, and publish paths",
 		MIMEType:    "application/json",
 	}, func(ctx context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
-		return jsonResource("whodb://platform/app-workflow", buildPlatformAppWorkflow())
+		workflow := buildPlatformAppWorkflow()
+		enabled := platformGuideTools(secOpts)
+		steps := workflow.HostedMCP[:0]
+		for _, step := range workflow.HostedMCP {
+			if guidanceInCatalog(step, enabled) {
+				steps = append(steps, step)
+			}
+		}
+		workflow.HostedMCP = steps
+		return jsonResource("whodb://platform/app-workflow", workflow)
 	})
 
 	for _, template := range platformResourceTemplates() {
@@ -1062,9 +1104,27 @@ func buildPlatformLifecycle() []platformLifecycleStep {
 			Stage:       "package",
 			Description: "Export, diff, import, or clone selected project metadata when moving or reproducing workspace shape.",
 			Concepts:    []string{"bundle", "clone"},
-			Tools:       []string{"whodb_platform_bundle_export", "whodb_platform_bundle_diff", "whodb_platform_bundle_import_plan", "whodb_platform_bundle_import", "whodb_platform_clone"},
+			Tools:       []string{"whodb_platform_bundle_export", "whodb_platform_bundle_import_plan", "whodb_platform_bundle_import", "whodb_platform_clone"},
 		},
 	}
+}
+
+func activePlatformLifecycle(opts *SecurityOptions) []platformLifecycleStep {
+	catalog := platformGuideTools(opts)
+	steps := buildPlatformLifecycle()
+	for i := range steps {
+		steps[i].Tools = filterPlatformToolNames(steps[i].Tools, catalog)
+	}
+	return steps
+}
+
+func activePlatformConcepts(opts *SecurityOptions) []platformConceptResource {
+	catalog := platformGuideTools(opts)
+	concepts := buildPlatformConcepts()
+	for i := range concepts {
+		concepts[i].Tools = filterPlatformToolNames(concepts[i].Tools, catalog)
+	}
+	return concepts
 }
 
 func buildPlatformConcepts() []platformConceptResource {
@@ -1080,7 +1140,7 @@ func buildPlatformConcepts() []platformConceptResource {
 		{Name: "secret", Description: "Runtime secret metadata for bindings and execution. Values are not exposed through MCP.", Role: "runtime_support", Tools: []string{"whodb_platform_secrets"}},
 		{Name: "ai_provider", Description: "AI provider metadata and model discovery for AI-backed functions and workflows. API keys are not exposed.", Role: "runtime_support", Tools: []string{"whodb_platform_ai_providers", "whodb_platform_ai_provider_models"}},
 		{Name: "lineage", Description: "Relationship and dependency evidence across project resources.", Role: "govern", Tools: []string{"whodb_platform_project_lineage", "whodb_platform_lineage", "whodb_platform_lineage_neighbors", "whodb_platform_resource_graph"}},
-		{Name: "bundle", Description: "Portable metadata package for project export, diff, import planning, and import.", Role: "package", Tools: []string{"whodb_platform_bundle_export", "whodb_platform_bundle_diff", "whodb_platform_bundle_import_plan", "whodb_platform_bundle_import"}},
+		{Name: "bundle", Description: "Portable metadata package for project export, diff, import planning, and import.", Role: "package", Tools: []string{"whodb_platform_bundle_export", "whodb_platform_bundle_import_plan", "whodb_platform_bundle_import"}},
 	}
 }
 
@@ -1100,7 +1160,7 @@ func buildPlatformWorkflowRecipes() []platformWorkflowRecipe {
 				{Phase: "runtime_support", Description: "Configure secret metadata and AI provider metadata for runtime behavior without exposing values.", Tools: []string{"whodb_platform_secrets", "whodb_platform_ai_providers", "whodb_platform_ai_provider_models"}, WriteTools: []string{"whodb_platform_create", "whodb_platform_update"}, VerifyTools: []string{"whodb_platform_runtime_readiness"}},
 				{Phase: "compose", Description: "Build editable app pages and scripts from real bindings, verify interactions and responsive views, then review the draft for promotion.", Tools: []string{"whodb_platform_apps", "whodb_platform_app_files", "whodb_platform_app_view"}, WriteTools: []string{"whodb_platform_create", "whodb_platform_update", "whodb_platform_action"}, VerifyTools: []string{"whodb_platform_app_logic_graph", "whodb_platform_app_screenshot", "whodb_platform_object_versions"}, Notes: []string{"Read whodb://platform/app-workflow for the hosted MCP path and the local version-controlled CLI path."}},
 				{Phase: "govern_change", Description: "Before any mutating operation, understand relationships, plan the write, then use confirmation flow.", Tools: []string{"whodb_platform_resource_graph", "whodb_platform_change_impact", "whodb_platform_write_plan"}, WriteTools: []string{"whodb_platform_create", "whodb_platform_update", "whodb_platform_delete", "whodb_platform_action"}, VerifyTools: []string{"whodb_platform_workspace_summary", "whodb_platform_resource_graph"}, Notes: []string{"Never call whodb_platform_confirm without explicit user approval of the exact preview."}},
-				{Phase: "package", Description: "Optionally export, diff, import, or clone project metadata for reuse.", Tools: []string{"whodb_platform_bundle_export", "whodb_platform_bundle_diff", "whodb_platform_bundle_import_plan"}, WriteTools: []string{"whodb_platform_bundle_import", "whodb_platform_clone"}, VerifyTools: []string{"whodb_platform_workspace_summary", "whodb_platform_resource_graph"}},
+				{Phase: "package", Description: "Optionally export, diff, import, or clone project metadata for reuse.", Tools: []string{"whodb_platform_bundle_export", "whodb_platform_bundle_import_plan"}, WriteTools: []string{"whodb_platform_bundle_import", "whodb_platform_clone"}, VerifyTools: []string{"whodb_platform_workspace_summary", "whodb_platform_resource_graph"}},
 			},
 		},
 		{
@@ -1168,7 +1228,7 @@ func buildPlatformWorkflowRecipes() []platformWorkflowRecipe {
 			Stages:      []string{"package", "govern_and_change"},
 			Steps: []platformWorkflowRecipeStep{
 				{Phase: "snapshot", Description: "Export project metadata; include file content only when explicitly needed.", Tools: []string{"whodb_platform_workspace_summary", "whodb_platform_bundle_export"}},
-				{Phase: "compare", Description: "Diff bundle against selected project and build a dry-run import plan.", Tools: []string{"whodb_platform_bundle_diff", "whodb_platform_bundle_import_plan"}},
+				{Phase: "compare", Description: "Diff bundle against selected project and build a dry-run import plan.", Tools: []string{"whodb_platform_bundle_import_plan"}},
 				{Phase: "import", Description: "Import only after user approval of the plan.", WriteTools: []string{"whodb_platform_bundle_import"}, VerifyTools: []string{"whodb_platform_workspace_summary", "whodb_platform_resource_graph"}},
 			},
 		},
@@ -1234,10 +1294,10 @@ func jsonResource(uri string, value any) (*mcp.ReadResourceResult, error) {
 	}, nil
 }
 
-func buildPlatformToolGuide(secOpts *SecurityOptions) platformToolGuideResource {
+func platformGuideTools(secOpts *SecurityOptions) map[string]platformToolGuideTool {
 	toolByName := map[string]platformToolGuideTool{}
 	for _, tool := range platformToolDefinitions() {
-		if !platformToolEnabledForMode(tool.Name, secOpts) {
+		if !platformDefinitionEnabled(tool, secOpts) {
 			continue
 		}
 		readOnly := true
@@ -1251,6 +1311,11 @@ func buildPlatformToolGuide(secOpts *SecurityOptions) platformToolGuideResource 
 		}
 	}
 
+	return toolByName
+}
+
+func buildPlatformToolGuide(secOpts *SecurityOptions) platformToolGuideResource {
+	toolByName := platformGuideTools(secOpts)
 	categories := []platformToolGuideCategory{
 		platformToolCategory(toolByName, "workspace", "Login, organization, and project discovery.", "Start here before any project-scoped read or write. Use setup_status first when the MCP client may not be logged in or may not have a selected workspace.", nil, []platformToolGuideMutation{
 			{Tool: "whodb_platform_project_create", Resources: []string{"project"}},
@@ -1278,7 +1343,7 @@ func buildPlatformToolGuide(secOpts *SecurityOptions) platformToolGuideResource 
 			{Tool: "whodb_platform_delete", Resources: []string{"ai_provider"}},
 		},
 			"whodb_platform_ai_providers", "whodb_platform_ai_provider_models"),
-		platformToolCategory(toolByName, "ontology", "Ontology object types, fast lookups, rows, and linked records.", "List ontologies first, then inspect one ontology or preview rows only when needed.", []string{"id", "apiName", "displayName"}, []platformToolGuideMutation{
+		platformToolCategory(toolByName, "ontology", "Ontology object types, fast lookups, rows, and linked records.", "List ontologies first, then inspect one ontology or preview rows only when needed. Viewer (viewer) reads rows, Editor (Data) (data_editor) edits rows, and Editor (editor) edits the schema where allowed. Installed ontologies inherit row access from sharing grants and app and function bindings. Managed schemas remain package-controlled.", []string{"id", "apiName", "displayName"}, []platformToolGuideMutation{
 			{Tool: "whodb_platform_create", Resources: []string{"ontology", "ontology_fast_lookup"}},
 			{Tool: "whodb_platform_update", Resources: []string{"ontology"}},
 			{Tool: "whodb_platform_delete", Resources: []string{"ontology", "ontology_fast_lookup"}},
@@ -1395,13 +1460,13 @@ func buildPlatformToolGuide(secOpts *SecurityOptions) platformToolGuideResource 
 
 	return platformToolGuideResource{
 		ProductModel:      buildPlatformProductModel(),
-		Lifecycle:         buildPlatformLifecycle(),
+		Lifecycle:         activePlatformLifecycle(secOpts),
 		Recipes:           filterPlatformWorkflowRecipes(buildPlatformWorkflowRecipes(), toolByName),
 		Mode:              platformResourceMode(secOpts),
 		FieldProjection:   "Use fields on supported read tools to request only the top-level fields needed, then call again with more fields if needed.",
 		WriteBehavior:     platformResourceWriteBehavior(secOpts) + " Read whodb://platform/schema payload_shapes before using generic write tools.",
 		PermissionModel:   "The hosted platform is authoritative for permissions. Workspace selection only scopes requests after token-backed authorization.",
-		WorkspaceBehavior: "Use whodb_platform_hosts to discover saved logins. For a chat that stays on one host, call whodb_platform_session_use with workspace {host, org, project} once; later calls without workspace use that session default and nothing is saved to disk. Pass workspace {host, org, project} on individual calls to target other hosts/projects, including in parallel. Resolution order: explicit workspace, then session default, then process overrides, then saved CLI defaults.",
+		WorkspaceBehavior: "Pass workspace on each call to select an organization and project. Hosted connections use the authenticated host. Local connections also accept host in the workspace.",
 		Categories:        filterPlatformToolGuideCategories(categories),
 	}
 }
@@ -1410,7 +1475,9 @@ func filterPlatformWorkflowRecipes(recipes []platformWorkflowRecipe, toolByName 
 	filtered := make([]platformWorkflowRecipe, 0, len(recipes))
 	for _, recipe := range recipes {
 		recipe.Steps = filterPlatformWorkflowRecipeSteps(recipe.Steps, toolByName)
-		filtered = append(filtered, recipe)
+		if len(recipe.Steps) > 0 {
+			filtered = append(filtered, recipe)
+		}
 	}
 	return filtered
 }
@@ -1421,7 +1488,16 @@ func filterPlatformWorkflowRecipeSteps(steps []platformWorkflowRecipeStep, toolB
 		step.Tools = filterPlatformToolNames(step.Tools, toolByName)
 		step.WriteTools = filterPlatformToolNames(step.WriteTools, toolByName)
 		step.VerifyTools = filterPlatformToolNames(step.VerifyTools, toolByName)
-		filtered = append(filtered, step)
+		if len(step.Tools)+len(step.WriteTools)+len(step.VerifyTools) > 0 {
+			notes := []string{}
+			for _, note := range step.Notes {
+				if guidanceInCatalog(note, toolByName) {
+					notes = append(notes, note)
+				}
+			}
+			step.Notes = notes
+			filtered = append(filtered, step)
+		}
 	}
 	return filtered
 }
@@ -1474,6 +1550,16 @@ func filterPlatformGuideWrites(toolByName map[string]platformToolGuideTool, writ
 }
 
 func platformToolEnabledForMode(name string, secOpts *SecurityOptions) bool {
+	for _, tool := range platformToolDefinitions() {
+		if tool.Name == name {
+			return platformDefinitionEnabled(tool, secOpts)
+		}
+	}
+	return false
+}
+
+func platformDefinitionEnabled(tool *mcp.Tool, secOpts *SecurityOptions) bool {
+	name := tool.Name
 	if secOpts == nil {
 		secOpts = &SecurityOptions{ConfirmWrites: true}
 	}
@@ -1483,14 +1569,7 @@ func platformToolEnabledForMode(name string, secOpts *SecurityOptions) bool {
 	if name == "whodb_platform_pending" || name == "whodb_platform_confirm" {
 		return secOpts.ConfirmWrites && !secOpts.ReadOnly
 	}
-	if secOpts.ReadOnly {
-		for _, tool := range platformToolDefinitions() {
-			if tool.Name == name {
-				return tool.Annotations != nil && tool.Annotations.ReadOnlyHint
-			}
-		}
-	}
-	return true
+	return !secOpts.ReadOnly || tool.Annotations != nil && tool.Annotations.ReadOnlyHint
 }
 
 func platformResourceMode(secOpts *SecurityOptions) string {
@@ -1513,6 +1592,9 @@ func platformResourceWriteBehavior(secOpts *SecurityOptions) string {
 	case "allow_write":
 		return "Write tools execute immediately. Ask the user for confirmation before calling a mutating tool."
 	default:
+		if secOpts != nil && secOpts.ToolEnablement != nil && !secOpts.ToolEnablement.isToolEnabled("whodb_platform_confirm") {
+			return "Writes require approval. The confirmation tool is filtered out. Review enabled_tools and disabled_tools in whodb mcp setup and reconnect before attempting a write."
+		}
 		return "Write tools return confirmation_required, confirmation_token, confirmation_preview, and confirmation_expiry. Call whodb_platform_confirm only after explicit user approval."
 	}
 }
@@ -1626,7 +1708,7 @@ func registerPlatformPrompts(server *mcp.Server) {
 }
 
 func handlePlatformBuildAppWorkflowPrompt(ctx context.Context, req *mcp.GetPromptRequest) (*mcp.GetPromptResult, error) {
-	return platformPromptResult("Design, build, and verify a WhoDB app", `Build the app the user actually described. Treat visual quality and working behavior as equal requirements. Read whodb://platform/app-workflow for the complete hosted MCP and local CLI paths; read whodb://platform/schema for exact hosted write payloads. Check tools/list and filesystem access before choosing a path. Do not claim local file access or in-app builder node tools that are unavailable in this session.
+	return platformPromptResult(ctx, "Design, build, and verify a WhoDB app", `Build the app the user actually described. Treat visual quality and working behavior as equal requirements. Read whodb://platform/app-workflow for the complete hosted MCP and local CLI paths; read whodb://platform/schema for exact hosted write payloads. Check tools/list and filesystem access before choosing a path. Do not claim local file access or in-app builder node tools that are unavailable in this session.
 
 1. Ground the brief. Identify the audience, primary job, most important screen, and any brand or reference image. Preserve the user's stated aesthetic. If the subject is missing, propose one concrete subject and get clarification. Inspect an existing app when redesigning. Inspect real ontology schemas, representative rows, functions, and runtime dependencies before designing data views or actions. Use real field names and domain language, not invented data contracts.
 
@@ -1639,7 +1721,28 @@ func handlePlatformBuildAppWorkflowPrompt(ctx context.Context, req *mcp.GetPromp
 For local CLI previews, align --host, --org, and --project with the intended MCP workspace: local files are overlaid, but ontology and function calls use the hosted project. Choose an isolated workspace for actions. --allow-writes=false blocks ctx.whodb.call() even for reporting functions because execution uses a GraphQL mutation; it also blocks ctx.whodb.action() commands. Use function calls only where execution is permitted. Follow the active MCP write confirmation mode.`)
 }
 
-func platformPromptResult(description, content string) (*mcp.GetPromptResult, error) {
+func platformPromptResult(ctx context.Context, description, content string) (*mcp.GetPromptResult, error) {
+	if enabled, ok := ctx.Value(platformCatalogKey{}).(map[string]platformToolGuideTool); ok {
+		lines := strings.Split(content, "\n")
+		available := lines[:0]
+		omitted := false
+		for _, line := range lines {
+			if guidanceInCatalog(line, enabled) {
+				available = append(available, line)
+			} else {
+				omitted = true
+			}
+		}
+		if omitted {
+			available = append(available, "Some workflow steps require additional tools. Check tools/list for available operations.")
+			if hasPlatformRuntime(ctx) {
+				available = append(available, "Reconnect with the required OAuth scope for authorized writes. Local session switching and screenshot capture require a local MCP connection.")
+			} else {
+				available = append(available, "Review tool_profile, enabled_tools, disabled_tools and write_mode in whodb mcp setup, then reconnect.")
+			}
+		}
+		content = strings.Join(available, "\n")
+	}
 	return &mcp.GetPromptResult{
 		Description: description,
 		Messages: []*mcp.PromptMessage{
@@ -1656,7 +1759,7 @@ func handlePlatformOverviewPrompt(ctx context.Context, req *mcp.GetPromptRequest
 
 WhoDB EE is a hosted data workspace and semantic application platform. Do not treat it as only a data-source browser. Data enters through sources and files, becomes durable datasets, is modeled as ontologies, moves through transforms, gains executable behavior through functions, uses secrets and AI providers at runtime, and is governed by lineage, project scope, and permissions.
 
-Only whodb_platform_* tools are available. Local database tools such as whodb_query and whodb_connections are not exposed in this mode.
+Platform tools use a workspace. Check the active catalog before choosing tools for this task.
 
 Start with whodb_platform_hosts to discover saved hosts. Use whodb_platform_orgs with workspace {host}, then whodb_platform_projects with workspace {host, org}. When the user names a host for the whole conversation (for example UAT or production), call whodb_platform_session_use with workspace {host, org, project} once; later calls that omit workspace use that session default, and it is never saved to disk or shared with other sessions. Pass workspace {host, org, project} on individual calls to target another host or project; one MCP connection supports multiple hosts and projects, including parallel calls. Resolution order for an omitted workspace: session default, then process overrides, then saved CLI defaults. Check returned scope before interpreting results. whodb use only changes saved CLI defaults and affects every session; do not use it to switch hosts for one chat. If a host needs authentication, ask the user to run whodb login --host <host>.
 
@@ -1666,7 +1769,7 @@ For platform-wide understanding and workflow recipes, read whodb://platform/conc
 
 For read tools that accept fields, request only fields needed for the current answer, then request more fields only if needed.`
 
-	return platformPromptResult("WhoDB hosted platform MCP mode guidance", content)
+	return platformPromptResult(ctx, "WhoDB hosted platform MCP mode guidance", content)
 }
 
 func handlePlatformReadWorkflowPrompt(ctx context.Context, req *mcp.GetPromptRequest) (*mcp.GetPromptResult, error) {
@@ -1699,7 +1802,7 @@ func handlePlatformReadWorkflowPrompt(ctx context.Context, req *mcp.GetPromptReq
 8. Use fields to request only what you need. Avoid file contents, function files, source content, and row previews unless the user asks for them or they are required.
 9. Never treat absence of returned data as proof the resource does not exist unless the hosted platform returned a successful response for the selected workspace.`
 
-	return platformPromptResult("WhoDB hosted platform read workflow", content)
+	return platformPromptResult(ctx, "WhoDB hosted platform read workflow", content)
 }
 
 func handlePlatformWriteSafetyPrompt(ctx context.Context, req *mcp.GetPromptRequest) (*mcp.GetPromptResult, error) {
@@ -1714,9 +1817,9 @@ Before confirming:
 4. If the user changes their mind or asks for edits, rerun the write tool to produce a new confirmation token.
 5. Use whodb_platform_pending only to recover pending tokens; do not use it as approval.
 
-In --read-only or --safe-mode, hosted write tools are hidden. In --allow-write, writes execute immediately, so ask for user confirmation before calling the mutating tool itself.`
+In --write-mode read-only or --safe-mode, hosted write tools are hidden. In --write-mode allow, writes execute immediately, so ask for user confirmation before calling the mutating tool itself.`
 
-	return platformPromptResult("WhoDB hosted platform write safety workflow", content)
+	return platformPromptResult(ctx, "WhoDB hosted platform write safety workflow", content)
 }
 
 func handlePlatformSourceWorkflowPrompt(ctx context.Context, req *mcp.GetPromptRequest) (*mcp.GetPromptResult, error) {
@@ -1746,7 +1849,7 @@ For deleting a source:
 2. Call whodb_platform_source_delete.
 3. Explain that deletion is destructive and confirm only after user approval.`
 
-	return platformPromptResult("WhoDB hosted platform source workflow", content)
+	return platformPromptResult(ctx, "WhoDB hosted platform source workflow", content)
 }
 
 func handlePlatformAnalyzeProjectPrompt(ctx context.Context, req *mcp.GetPromptRequest) (*mcp.GetPromptResult, error) {
@@ -1764,7 +1867,7 @@ Think in WhoDB EE lifecycle terms: scope -> ingest -> persist -> model -> automa
 8. Use whodb_platform_resource_graph or whodb_platform_change_impact before recommending updates, deletes, deploys, runs, moves, or promotions.
 9. Only then use per-resource tools, requesting narrow fields first.`
 
-	return platformPromptResult("WhoDB hosted platform project analysis workflow", content)
+	return platformPromptResult(ctx, "WhoDB hosted platform project analysis workflow", content)
 }
 
 func handlePlatformPrepareSafeWritePrompt(ctx context.Context, req *mcp.GetPromptRequest) (*mcp.GetPromptResult, error) {
@@ -1776,7 +1879,7 @@ func handlePlatformPrepareSafeWritePrompt(ctx context.Context, req *mcp.GetPromp
 4. Explain the returned preview, payload_keys, affected resources, warnings, and suggested_reads to the user.
 5. If the user approves, call the real mutating tool. In default mode it returns a confirmation token; do not call whodb_platform_confirm until the user approves that exact confirmation preview.`
 
-	return platformPromptResult("WhoDB hosted platform safe write planning workflow", content)
+	return platformPromptResult(ctx, "WhoDB hosted platform safe write planning workflow", content)
 }
 
 func handlePlatformDebugMissingDataPrompt(ctx context.Context, req *mcp.GetPromptRequest) (*mcp.GetPromptResult, error) {
@@ -1790,7 +1893,7 @@ func handlePlatformDebugMissingDataPrompt(ctx context.Context, req *mcp.GetPromp
 6. For source-backed issues, inspect whodb_platform_sources, whodb_platform_source_objects, whodb_platform_source_columns, and row previews only if needed.
 7. For transform/function issues, inspect whodb_platform_runtime_readiness, transform runs, function deployment status, and change impact.`
 
-	return platformPromptResult("WhoDB hosted platform missing data debugging workflow", content)
+	return platformPromptResult(ctx, "WhoDB hosted platform missing data debugging workflow", content)
 }
 
 func handlePlatformBuildOntologyWorkflowPrompt(ctx context.Context, req *mcp.GetPromptRequest) (*mcp.GetPromptResult, error) {
@@ -1807,7 +1910,7 @@ func handlePlatformBuildOntologyWorkflowPrompt(ctx context.Context, req *mcp.Get
 9. After saving a link, call whodb_platform_ontology_follow_link with a representative source row. A saved definition alone does not prove traversal works.
 10. Keep backend permissions authoritative and use confirmation flow for every write.`
 
-	return platformPromptResult("WhoDB hosted platform ontology workflow", content)
+	return platformPromptResult(ctx, "WhoDB hosted platform ontology workflow", content)
 }
 
 func handlePlatformImportExportWorkflowPrompt(ctx context.Context, req *mcp.GetPromptRequest) (*mcp.GetPromptResult, error) {
@@ -1815,12 +1918,11 @@ func handlePlatformImportExportWorkflowPrompt(ctx context.Context, req *mcp.GetP
 
 1. Call whodb_platform_status and whodb_platform_workspace_summary.
 2. Use whodb_platform_bundle_export to capture current metadata; include file content only when the user explicitly needs it.
-3. Use whodb_platform_bundle_diff before importing into a selected project.
-4. Use whodb_platform_bundle_import_plan to review create/skip actions without writing.
-5. Explain the plan and ask for user approval before whodb_platform_bundle_import.
-6. After import, rerun whodb_platform_workspace_summary and whodb_platform_resource_graph to verify the workspace shape.`
+3. Use whodb_platform_bundle_import_plan to review create/skip actions without writing.
+4. Explain the plan and ask for user approval before whodb_platform_bundle_import.
+5. After import, rerun whodb_platform_workspace_summary and whodb_platform_resource_graph to verify the workspace shape.`
 
-	return platformPromptResult("WhoDB hosted platform import export workflow", content)
+	return platformPromptResult(ctx, "WhoDB hosted platform import export workflow", content)
 }
 
 // handleQueryHelpPrompt returns guidance for writing SQL queries.
@@ -2462,199 +2564,3 @@ const descSuggestions = `Load backend-generated starter queries for a schema or 
 ` + "```" + `
 
 **Returns:** A short list of backend-generated query suggestions derived from the actual storage units in the resolved schema.`
-
-const defaultInstructions = `WhoDB MCP Server - Database Management Tools
-
-Available tools:
-- whodb_query: Execute SQL queries against a database
-- whodb_schemas: List database schemas/namespaces
-- whodb_tables: List tables in a schema
-- whodb_columns: Describe columns in a table
-- whodb_connections: List available database connections
-- whodb_confirm: Confirm pending write operations (enabled by default)
-- whodb_pending: List pending write confirmations awaiting approval
-- whodb_explain: Run EXPLAIN for a SQL query
-- whodb_diff: Compare schema metadata between two connections
-- whodb_erd: Load graph/relationship metadata for a schema
-- whodb_audit: Run data quality checks on one schema or table
-- whodb_suggestions: Load backend-generated starter queries
-
-Available prompts (for guidance):
-- query_help: Get SQL query writing guidance (supports database_type and query_type args)
-- schema_exploration_help: Learn how to explore database structure effectively
-- workflow_help: Get guidance on common database workflows (analysis, debugging, relationships)
-
-SECURITY MODE:
-This server runs with confirm-writes enabled by default. When you execute write operations
-(INSERT, UPDATE, DELETE, etc.), the query will be shown to the user for approval before
-executing. This keeps the user in control while giving you full database functionality.
-
-IMPORTANT: When a write operation requires confirmation, inform the user clearly:
-- Tell them what query you're proposing to run
-- Explain what it will do in plain language
-- Let them know they'll see a confirmation prompt
-
-Read whodb://mcp/configuration for the actual write mode. Use whodb_mcp_setup
-to preview and confirm saved settings changes, then restart the MCP connection.
-
-Connection names reference either:
-1. Environment profiles, for example:
-   - WHODB_POSTGRES='[{"alias":"prod","host":"localhost","user":"user","password":"pass","database":"db","port":"5432"}]'
-   - WHODB_MYSQL_1='{"alias":"staging","host":"localhost","user":"user","password":"pass","database":"db","port":"3306"}'
-2. Saved connections from WhoDB CLI configuration
-Saved connections take precedence when names collide.
-
-Example workflow:
-1. List connections: whodb_connections
-2. Get tables with columns: whodb_tables(connection="mydb", include_columns=true)
-3. Query data: whodb_query(connection="mydb", query="SELECT * FROM users LIMIT 10")
-   → Results include column_types alongside column names
-4. Inspect a plan: whodb_explain(connection="mydb", query="SELECT ...")
-5. Compare environments: whodb_diff(from_connection="staging", to_connection="prod")
-6. Explore relationships: whodb_erd(connection="mydb")
-7. Audit one schema: whodb_audit(connection="mydb")
-8. Get starter queries: whodb_suggestions(connection="mydb")
-9. Write data: whodb_query(connection="mydb", query="INSERT INTO...") -> user confirms -> whodb_confirm(token="...")
-   → Tokens are valid for 5 minutes and retryable. Use whodb_pending to recover lost tokens.
-
-Best practices:
-- Send ONE query at a time (multi-statement queries are blocked for security)
-- Always use LIMIT for exploratory queries
-- Check schema structure before writing queries
-- Prefer specific column selection over SELECT *
-- For writes, explain to the user what will happen before proposing the query
-- Use parameterized queries when incorporating user input: whodb_query(query="SELECT * FROM users WHERE id = $1", parameters=[42])
-  Placeholders: PostgreSQL uses $1, $2; MySQL/SQLite/DuckDB/ClickHouse use ?
-`
-
-const platformInstructions = `WhoDB MCP Server - Hosted Platform Tools
-
-The platform module exposes whodb_platform_* tools
-backed by the current hosted WhoDB login and selected organization/project.
-
-WhoDB EE is a hosted data workspace and semantic application platform, not just
-a source connector. Agents should understand the project lifecycle:
-1. Scope: organizations and projects establish tenancy and workspace context.
-2. Ingest: sources connect external systems, and files are uploaded project assets.
-3. Persist: datasets are durable project data assets.
-4. Model: ontologies define business objects, properties, links, records, and lookups.
-5. Automate: transforms define repeatable pipelines, and functions add executable behavior.
-6. Support runtime: secrets and AI providers support execution without exposing credentials.
-7. Govern change: lineage, resource graphs, change impact, and write plans explain dependencies.
-8. Package: bundles and clone workflows move or reproduce project metadata.
-
-Use whodb://platform/concepts for the machine-readable product model. For app
-building, request the whodb_platform_build_app_workflow prompt and read
-whodb://platform/app-workflow before writing files. The prompt covers visual
-direction, real data, interaction design, and screenshot critique; the resource
-covers hosted MCP and local folder paths. Prefer
-the first-pass project tools before drilling into a single resource unless the
-user already named the exact resource:
-- whodb_platform_workspace_summary for "what exists", "where should we start",
-  and "what can this project support?"
-- whodb_platform_build_plan for "how do we build this app/workflow/data product?"
-- whodb_platform_gap_analysis for "what is missing, blocked, or needed next?"
-
-Use project_health, workspace_map, next_actions, data_model_summary,
-runtime_readiness, and resource_graph as deeper diagnostic tools after the first
-pass or when the task specifically asks for those views.
-
-Start with whodb_platform_setup_status when a session may be fresh or when any
-platform tool reports login/workspace errors. It does not require a valid hosted
-session and returns exact whodb login/use commands for the user.
-
-Read tools return stable metadata such as count, request_id, scope, warnings, and
-truncated where applicable. Most read tools accept an optional fields array to
-project top-level output fields, for example ["id", "name"]. Prefer fields on
-read calls: request only the fields needed for the current answer, then make a
-second read with additional fields only if more detail is required. Heavy fields
-such as function files, file text, tabular rows, or source content should be
-requested only when needed.
-When list tools expose filters such as name, type, status, schema_mode, kind,
-mime_type, or deployed, pass them instead of listing the whole project.
-
-Available tools:
-- whodb_platform_setup_status: Diagnose local hosted MCP setup before auth-dependent tools
-- whodb_platform_hosts: List saved hosts and account metadata
-- whodb_platform_workspace_resolve: Resolve an explicit workspace target without changing defaults
-- whodb_platform_session_use: Set the default host/org/project for this MCP session only (not saved)
-- whodb_platform_session_clear: Clear the session default
-- whodb_platform_status: Show hosted login and selected workspace
-- whodb_platform_orgs: List hosted organizations visible to the user
-- whodb_platform_projects: List hosted projects for an organization
-- whodb_platform_workspace_summary: Compact goal-aware project overview with highlights, gaps, next actions, and recommended tools
-- whodb_platform_build_plan: End-to-end hosted platform build plan for a user goal
-- whodb_platform_gap_analysis: Goal-aware ready areas and missing platform capabilities
-- whodb_platform_workspace_map: Full selected-project resource inventory
-- whodb_platform_resource_graph: Show relationships between hosted resources
-- whodb_platform_next_actions: Suggest deterministic next platform steps
-- whodb_platform_project_health: Summarize project-wide health, checks, warnings, and next steps
-- whodb_platform_data_model_summary: Summarize sources, datasets, ontologies, relationships, and gaps
-- whodb_platform_runtime_readiness: Check transforms, functions, AI providers, and secret metadata readiness
-- whodb_platform_change_impact: Analyze direct graph impact before changing a resource
-- whodb_platform_write_plan: Validate and preview a hosted write without executing it
-- whodb_platform_sources: List hosted sources in the selected project
-- whodb_platform_source_types: List source types available for creation
-- whodb_platform_source_fields: List connection fields for one source type
-- whodb_platform_source_objects: Browse hosted source objects
-- whodb_platform_source_columns: Inspect hosted source object columns
-- whodb_platform_source_rows: Preview hosted source object rows
-- whodb_platform_source_constraints: Inspect editable source field constraints
-- whodb_platform_source_content: Read hosted source content when supported
-- whodb_platform_source_config: Inspect redacted hosted source config
-- whodb_platform_source_test: Test saved or draft hosted source connections
-- whodb_platform_secrets: List secret metadata without secret values
-- whodb_platform_ai_providers: List AI provider metadata without API keys
-- whodb_platform_ai_provider_models: List models for one AI provider
-- whodb_platform_ontologies / whodb_platform_ontology: List or inspect ontologies
-- whodb_platform_ontology_fast_lookups: List saved fast lookups for an ontology
-- whodb_platform_ontology_fast_lookup_suggestions: List suggested fast lookups
-- whodb_platform_ontology_rows: Preview ontology rows
-- whodb_platform_ontology_follow_link: Follow an ontology link from a row
-- whodb_platform_ontology_describe: Describe ontologies, fields and relationships before answering data questions
-- whodb_platform_ontology_query / whodb_platform_ontology_aggregate / whodb_platform_ontology_stats: Filter, group, aggregate and profile ontology records
-- whodb_platform_ontology_similar / whodb_platform_ontology_embedding_jobs: Similarity search and embedding job status
-- Ontology data access: use viewer to view rows and data_editor (Editor (Data)) to grant direct ontology row CRUD to a user, team, or service account. The editor role edits the definition where schema changes are allowed. Managed schemas remain package-controlled. Installed ontologies inherit row access from sharing grants and existing app and function bindings. Grant access only when the user authorizes the change.
-- whodb_platform_ontology_behavior / whodb_platform_ontology_behaviors_validate: Read current rules and revisions, then validate a version 1 manifest without activation. Use ontology action apply_behaviors with explicit expected_revision values for atomic activation. SaveBehavior activates immediately. Keep authoritative business rules in behaviors; UI scripts orchestrate named actions and functions handle integrations. Apps can declare named behaviors in app.json and invoke ctx.whodb.action(ontology, action, recordKey, values, {idempotencyKey, binding}). Bindings grant no resource rights; native rules enforce business roles. Use server-derived values and policy-filtered output projections. Reuse the request key after lost responses; never fall back to a function on an ambiguous direct-command failure. Signed and file/integration processing must retain its server validation.
-- whodb_platform_ontology_record_capabilities / whodb_platform_ontology_action_preview / whodb_platform_ontology_action_executions: Check, preview and audit behavior actions
-- whodb_platform_shared_ontologies / whodb_platform_discover_shared_ontologies / whodb_platform_ontology_references / whodb_platform_ontology_reference_impact: Cross-project ontology sharing
-- whodb_platform_transform_preview: Run a transform graph without saving it; executes its script, AI and function nodes, so it needs write access
-- whodb_platform_service_accounts: List service accounts and key metadata
-- whodb_platform_lineage_providers: List OpenLineage providers
-- whodb_platform_user_owned_resources / whodb_platform_user_resource_access / whodb_platform_share_dependents: Member ownership, access and sharing dependencies
-- whodb_platform_org_package_installations / whodb_platform_app_page_files: Organization package installations and app page files
-- whodb_platform_datasets / whodb_platform_dataset: List or inspect datasets
-- whodb_platform_dataset_rows: Preview dataset rows
-- whodb_platform_lineage / whodb_platform_lineage_neighbors / whodb_platform_project_lineage: Inspect lineage
-- whodb_platform_transforms / whodb_platform_transform_runs: List transforms and runs
-- whodb_platform_functions / whodb_platform_function: List or inspect ontology functions
-- whodb_platform_app_components / whodb_platform_app_component / whodb_platform_app_sdks / whodb_platform_app_sdk: Read exact app component and SDK reference contracts
-- whodb_platform_app_logic_graph: Audit component events, scripts, bindings, navigation, overlays, and function contracts in a hosted draft
-- whodb_platform_function_runs / whodb_platform_function_wait: Inspect or wait for persisted function runs started with the start_run action
-- whodb_platform_files / whodb_platform_file_preview / whodb_platform_file_inspect / whodb_platform_file_search / whodb_platform_tabular_files: Browse project files
-- whodb_platform_storage_usage: Inspect project storage usage
-- whodb_platform_create_dataset / whodb_platform_promote_file_to_dataset: Typed dataset writes
-- whodb_platform_add_ontology_record / whodb_platform_add_ontology_records / whodb_platform_update_ontology_record / whodb_platform_delete_ontology_record: Typed ontology record writes; add_ontology_records takes many rows and an idempotency_key
-- whodb_platform_create_ontology_fast_lookup / whodb_platform_delete_ontology_fast_lookup: Typed ontology fast lookup writes
-- whodb_platform_source_create: Prepare hosted source creation for confirmation
-- whodb_platform_source_update: Prepare hosted source updates for confirmation
-- whodb_platform_source_delete: Prepare hosted source deletion for confirmation
-- whodb_platform_create: Create hosted resources such as secrets, AI providers, ontology, datasets, transforms, folders, functions, and source objects
-- whodb_platform_update: Update hosted resources such as secrets, AI providers, ontology, datasets, transforms, functions, and source objects
-- whodb_platform_delete: Delete hosted resources such as secrets, AI providers, ontology, datasets, transforms, files, folders, functions, and source objects
-- whodb_platform_action: Run hosted actions such as transform run/cancel_run, function deploy/redeploy/start_run/generate_test_input, function_run cancel, file upload/rename/move/promote_to_dataset/restore/purge, ontology add_records/share/unshare/reembed/purge_data, project restore/purge, organization service account and team actions, and package add_changelog/add_media/review
-- whodb_platform_pending: List pending hosted platform confirmations
-- whodb_platform_confirm: Confirm pending hosted platform writes
-
-Setup:
-1. Run whodb login
-2. Discover hosts with whodb_platform_hosts, then either set a session default with whodb_platform_session_use or pass workspace {host, org, project} on tool calls
-3. Start this server with whodb mcp serve
-
-Hosted create, update, delete, and action tools follow the same permission mode
-as local MCP writes. In default confirm-writes mode, they return confirmation
-tokens and do not execute until whodb_platform_confirm is called. The assistant
-must explain confirmation_preview and ask the user before confirming destructive
-or mutating operations. In --read-only or --safe-mode, hosted platform write tools
-are not exposed. In --allow-write, writes execute immediately without confirmation.
-`

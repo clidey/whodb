@@ -76,33 +76,6 @@ func TestVersion_IsSet(t *testing.T) {
 	}
 }
 
-func TestDefaultInstructions_NotEmpty(t *testing.T) {
-	if defaultInstructions == "" {
-		t.Error("defaultInstructions should not be empty")
-	}
-}
-
-func TestDefaultInstructions_ContainsToolNames(t *testing.T) {
-	expectedTools := []string{
-		"whodb_query",
-		"whodb_schemas",
-		"whodb_tables",
-		"whodb_columns",
-		"whodb_connections",
-		"whodb_explain",
-		"whodb_diff",
-		"whodb_erd",
-		"whodb_audit",
-		"whodb_suggestions",
-	}
-
-	for _, tool := range expectedTools {
-		if !strings.Contains(defaultInstructions, tool) {
-			t.Errorf("defaultInstructions should mention %s", tool)
-		}
-	}
-}
-
 // Security options tests
 
 func TestNewServer_SecurityDefaults(t *testing.T) {
@@ -230,20 +203,6 @@ func TestNewServer_WithPlatformEnabled(t *testing.T) {
 	}
 }
 
-func TestPlatformInstructionsExcludeLocalTools(t *testing.T) {
-	if !strings.Contains(platformInstructions, "whodb_platform_status") {
-		t.Fatal("platformInstructions should mention platform tools")
-	}
-	for _, expected := range []string{"semantic application platform", "ontologies define business objects", "whodb://platform/concepts"} {
-		if !strings.Contains(platformInstructions, expected) {
-			t.Fatalf("platformInstructions should mention platform concept %q", expected)
-		}
-	}
-	if strings.Contains(platformInstructions, "whodb_query") || strings.Contains(platformInstructions, "whodb_connections") {
-		t.Fatal("platformInstructions should not advertise local database tools")
-	}
-}
-
 func TestNewServer_PlatformModeListsOnlyPlatformTools(t *testing.T) {
 	result := listServerTools(t, NewServer(&ServerOptions{PlatformEnabled: true}))
 	for _, tool := range result.Tools {
@@ -342,7 +301,7 @@ func TestPlatformPromptContent(t *testing.T) {
 		}
 	}
 	writeSafety := promptText(t, getServerPrompt(t, server, "whodb_platform_write_safety"))
-	for _, expected := range []string{"whodb_platform_confirm", "confirmation_preview", "--allow-write"} {
+	for _, expected := range []string{"whodb_platform_confirm", "confirmation_preview", "--write-mode allow"} {
 		if !strings.Contains(writeSafety, expected) {
 			t.Fatalf("write safety prompt should mention %q", expected)
 		}

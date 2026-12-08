@@ -8,7 +8,7 @@ This plugin supports multiple installation methods. Choose the one that works be
 
 ### Method 1: npm (Recommended - No pre-install needed)
 
-Run `whodb setup` to enable platform tools, database-only tools, or both. Keep one MCP entry at `whodb mcp serve`; agents can guide setup with `whodb setup inspect`, `validate`, `apply`, and `verify`. Sign in to platform hosts through `whodb login --host <url>` and target workspaces per call. Docker examples below use an explicit database-only override; saved setup applies to the configuration directory of the running CLI.
+Run `whodb mcp setup` to enable platform tools, database-only tools, or both. Keep one MCP entry at `whodb mcp serve`; agents can guide setup with `whodb mcp setup inspect`, `validate`, `apply`, and `verify`. Sign in to platform hosts through `whodb login --host <url>` and target workspaces per call. Docker examples below use an explicit database-only override; saved setup applies to the configuration directory of the running CLI.
 
 The default configuration uses npx to auto-download and run the MCP server:
 
@@ -158,8 +158,8 @@ By default, write operations require confirmation before executing (confirm-writ
 |------|-------------|
 | *(default)* | Confirm-writes: all writes require user confirmation |
 | `--safe-mode` | Read-only + strict security (for demos and playgrounds) |
-| `--read-only` | Read-only: SELECT, SHOW, DESCRIBE, EXPLAIN only |
-| `--allow-write` | Full write access without confirmation (use with caution) |
+| `--write-mode read-only` | Read-only: SELECT, SHOW, DESCRIBE, EXPLAIN only |
+| `--write-mode allow` | Full write access without confirmation (use with caution) |
 | `--security=strict` | Blocks dangerous functions (pg_read_file, COPY, LOAD_FILE, etc.) |
 | `--security=standard` | Basic validation (default) |
 | `--security=minimal` | Only blocks DELETE without WHERE (when writes allowed) |
@@ -170,14 +170,14 @@ Additional options:
 |------|-------------|
 | `--timeout=30s` | Query timeout duration |
 | `--max-rows=100` | Limit rows returned per query (0 = unlimited) |
-| `--allow-drop` | Allow DROP/TRUNCATE even with `--allow-write` |
+| `--allow-drop` | Allow DROP/TRUNCATE even with `--write-mode allow` |
 | `--allow-multi-statement` | Allow multiple SQL statements in one query |
 | `--tools=schemas,tables` | Comma-separated list of tools to enable (default: all) |
 | `--disable-tools=query` | Comma-separated list of tools to disable |
 | `--default-connection=prod` | Set default connection (no access restriction) |
 | `--allowed-connections=prod,staging` | Restrict access to listed connections only |
 | `--transport=http` | Run as HTTP service instead of stdio |
-| `--host=localhost` | Bind address (HTTP mode only) |
+| `--listen=localhost` | Bind address (HTTP mode only) |
 | `--port=3000` | Listen port (HTTP mode only) |
 | `--no-analytics` | Disable anonymous usage analytics |
 

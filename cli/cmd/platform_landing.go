@@ -11,6 +11,7 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
@@ -25,7 +26,7 @@ func showPlatformLanding(cmd *cobra.Command) error {
 		return err
 	}
 	host, err := resolvePlatformHost(cfg, "")
-	if err != nil {
+	if err != nil && !errors.Is(err, config.ErrNoActivePlatformHost) {
 		return err
 	}
 	scope := platformapi.SessionScopeFromEnvironment()
@@ -38,9 +39,25 @@ func showPlatformLanding(cmd *cobra.Command) error {
 	}
 	out := cmd.OutOrStdout()
 	fmt.Fprintf(out, "MCP modules: %s\n", strings.Join(settings.Modules, ", "))
-	fmt.Fprintf(out, "WhoDB platform\nHost: %s\n", host)
+	fmt.Fprintln(out, "WhoDB platform")
+	if host != "" {
+		fmt.Fprintln(out, "Host:", host)
+	}
+	for _, row := range savedHostRows(cfg) {
+		fmt.Fprintln(out, "Saved:", row.label())
+	}
+	if scope.Host != "" {
+		fmt.Fprintln(out, "Host selected by shell environment")
+	} else if host != "" && cfg.Platform.DefaultHost != "" {
+		fmt.Fprintln(out, "Host selected by saved default")
+	}
+	if scope.HasWorkspace() {
+		fmt.Fprintln(out, "Workspace selected by shell environment")
+	}
 	entry, ok := cfg.GetPlatformHost(host)
-	if !ok || entry.AccountID == "" {
+	if host == "" {
+		fmt.Fprintln(out, "No active host. Select one with whodb use.")
+	} else if !ok || entry.AccountID == "" {
 		fmt.Fprintf(out, "No saved login. Sign in with: whodb login --host %s\n", host)
 	} else {
 		fmt.Fprintf(out, "Saved account: %s\n", entry.Email)
@@ -61,6 +78,6 @@ func showPlatformLanding(cmd *cobra.Command) error {
 		}
 		fmt.Fprintln(out, "Check live login and permissions: whodb status")
 	}
-	fmt.Fprintln(out, "\nDiscover workspaces: whodb orgs list; whodb projects list --org <org>\nConnect an agent:    whodb mcp serve\nDatabase terminal:  whodb --tui\nConfigure agent:    whodb setup\nInspect setup:      whodb setup inspect")
+	fmt.Fprintln(out, "\nDiscover workspaces: whodb orgs list; whodb projects list --org <org>\nConnect an agent:    whodb mcp serve\nDatabase terminal:  whodb --tui\nConfigure agent:    whodb mcp setup\nInspect setup:      whodb mcp setup inspect")
 	return nil
 }

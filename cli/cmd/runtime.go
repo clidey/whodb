@@ -32,7 +32,10 @@ type commandText struct {
 
 var commandTextStore sync.Map
 
+var catalogOnce sync.Once
+
 func configureRuntime() {
+	catalogOnce.Do(configureCatalog)
 	cfg := identity.Current()
 	configureCommandTree(rootCmd)
 

@@ -20,7 +20,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/posthog/posthog-go"
+	"github.com/posthog/posthog-go/v2"
 
 	"github.com/clidey/whodb/core/src/common/datadir"
 )

@@ -195,7 +195,7 @@ func TestPlatformCLI_ResourceLifecycleAndCapabilities(t *testing.T) {
 	if selected, _ := clearedWorkspace["workspaceSelected"].(bool); selected {
 		t.Fatalf("workspace clear = %#v, want unselected workspace", clearedWorkspace)
 	}
-	_ = runEnvelope(t, "workspace", "switch", "--host", host, "--org", orgSlug, "--project", projectSlug, "--format", "json", "--quiet")
+	_ = runEnvelope(t, "use", "--host", host, "--org", orgSlug, "--project", projectSlug, "--format", "json", "--quiet")
 	doctorReport := runJSONCommand[map[string]any](t, "doctor", "platform", "--host", host, "--format", "json", "--quiet")
 	if ok, _ := doctorReport["ok"].(bool); !ok {
 		t.Fatalf("doctor platform report = %#v, want ok", doctorReport)
@@ -348,8 +348,12 @@ func TestPlatformCLI_ResourceLifecycleAndCapabilities(t *testing.T) {
 		"transforms", "update", transformName,
 		"--description", "updated",
 	}, baseArgs...)...)
-	_ = runMutationID(t, append([]string{"transforms", "run", transformName}, baseArgs...)...)
-	_ = runJSONCommand[[]platform.TransformRun](t, "transforms", "runs", transformName, "--host", host, "--format", "json", "--quiet")
+	runID := runMutationID(t, append([]string{"transforms", "run", transformName}, baseArgs...)...)
+	waited := runJSONCommand[platform.TransformRun](t, "transforms", "runs", "wait", transformID, runID, "--timeout", "30s", "--host", host, "--format", "json", "--quiet")
+	if waited.ID != runID || waited.TransformID != transformID || waited.Status == "" || waited.Status == "running" {
+		t.Fatalf("wait returned %+v for submitted run %s", waited, runID)
+	}
+	_ = runJSONCommand[[]platform.TransformRun](t, "transforms", "runs", "list", transformName, "--host", host, "--format", "json", "--quiet")
 
 	ontologyAPIName := "cli_e2e_ontology_" + suffix
 	ontologyID := runMutationID(t, append([]string{
@@ -369,9 +373,9 @@ func TestPlatformCLI_ResourceLifecycleAndCapabilities(t *testing.T) {
 	if ontology.ID != ontologyID {
 		t.Fatalf("ontologies get by api name returned id %q, want %q", ontology.ID, ontologyID)
 	}
-	ontologyDescribe := runJSONCommand[platform.Ontology](t, "ontologies", "describe", ontologyAPIName, "--host", host, "--format", "json", "--quiet")
-	if ontologyDescribe.ID != ontologyID {
-		t.Fatalf("ontologies describe returned id %q, want %q", ontologyDescribe.ID, ontologyID)
+	ontologyByID := runJSONCommand[platform.Ontology](t, "ontologies", "get", ontologyID, "--host", host, "--format", "json", "--quiet")
+	if ontologyByID.ID != ontologyID {
+		t.Fatalf("ontologies get by id returned id %q, want %q", ontologyByID.ID, ontologyID)
 	}
 	ontologyExportPath := filepath.Join(t.TempDir(), "ontology-export.json")
 	_ = runRawCommand(t, "ontologies", "export", ontologyAPIName, "--host", host, "--out", ontologyExportPath, "--quiet")
@@ -601,7 +605,7 @@ func TestPlatformCLI_ResourceLifecycleAndCapabilities(t *testing.T) {
 	_ = runRawCommand(t, "files", "download", uploadedFile.Name, "--host", host, "--out", downloadPath, "--quiet")
 	testharness.AssertFileContains(t, downloadPath, "Ada")
 	fileBundlePath := filepath.Join(t.TempDir(), "project-bundle-with-files.json")
-	_ = runRawCommand(t, "resources", "export", "--host", host, "--out", fileBundlePath, "--include-files", "--max-file-bytes", "4096", "--quiet")
+	_ = runRawCommand(t, "projects", "export", "--host", host, "--out", fileBundlePath, "--include-files", "--max-file-bytes", "4096", "--quiet")
 	testharness.AssertFileContains(t, fileBundlePath, "Ada")
 	fileBeforePromote := runJSONCommand[platform.ProjectFile](t, "files", "get", fileID, "--host", host, "--format", "json", "--quiet")
 	if fileBeforePromote.ID != fileID {
@@ -628,15 +632,14 @@ func TestPlatformCLI_ResourceLifecycleAndCapabilities(t *testing.T) {
 	_ = runJSONCommand[platform.LineageGraph](t, "lineage", "project", "--host", host, "--format", "json", "--quiet")
 
 	bundlePath := filepath.Join(t.TempDir(), "project-bundle.json")
-	_ = runRawCommand(t, "resources", "export", "--host", host, "--out", bundlePath, "--quiet")
+	_ = runRawCommand(t, "projects", "export", "--host", host, "--out", bundlePath, "--quiet")
 	testharness.AssertFileContains(t, bundlePath, datasetName)
-	diffPlan := runJSONCommand[map[string]any](t, "resources", "diff", "--host", host, "--file", bundlePath, "--format", "json", "--quiet")
-	if actions, _ := diffPlan["actions"].([]any); len(actions) == 0 {
-		t.Fatalf("resources diff plan = %#v, want actions", diffPlan)
+	importPlan := runJSONCommand[map[string]any](t, "projects", "import", "--host", host, "--file", bundlePath, "--dry-run", "--format", "json", "--quiet")
+	if actions, _ := importPlan["actions"].([]any); len(actions) == 0 {
+		t.Fatalf("empty import plan: %#v", importPlan)
 	}
-	importPlan := runJSONCommand[map[string]any](t, "resources", "import", "--host", host, "--file", bundlePath, "--dry-run", "--format", "json", "--quiet")
 	if dryRun, _ := importPlan["dryRun"].(bool); !dryRun {
-		t.Fatalf("resources import --dry-run plan = %#v, want dryRun true", importPlan)
+		t.Fatalf("projects import --dry-run plan = %#v, want dryRun true", importPlan)
 	}
 
 	runMutationOK(t, append([]string{"datasets", "delete", datasetCloneName}, baseArgs...)...)
@@ -712,17 +715,17 @@ func TestPlatformCLI_ResourceLifecycleAndCapabilities(t *testing.T) {
 		t.Fatalf("write executable bundle: %v", err)
 	}
 	targetArgs := []string{"--host", host, "--org", orgSlug, "--project", importProjectRenamedName, "--format", "json", "--quiet"}
-	executedImportPlan := runJSONCommand[map[string]any](t, "resources", "import", "--host", host, "--org", orgSlug, "--project", importProjectRenamedName, "--file", executableBundlePath, "--yes", "--format", "json", "--quiet")
+	executedImportPlan := runJSONCommand[map[string]any](t, "projects", "import", "--host", host, "--org", orgSlug, "--project", importProjectRenamedName, "--file", executableBundlePath, "--yes", "--format", "json", "--quiet")
 	requireImportCreated(t, executedImportPlan, "secret", importSecretName)
 	requireImportCreated(t, executedImportPlan, "dataset", importDatasetName)
 	requireImportCreated(t, executedImportPlan, "ontology", importOntologyAPIName)
 	requireImportCreated(t, executedImportPlan, "transform", importTransformName)
 	requireImportCreated(t, executedImportPlan, "function", importFunctionName)
-	prefixPlan := runJSONCommand[map[string]any](t, "resources", "diff", "--host", host, "--org", orgSlug, "--project", importProjectRenamedName, "--file", executableBundlePath, "--prefix", "copy-", "--format", "json", "--quiet")
+	prefixPlan := runJSONCommand[map[string]any](t, "projects", "import", "--dry-run", "--host", host, "--org", orgSlug, "--project", importProjectRenamedName, "--file", executableBundlePath, "--prefix", "copy-", "--format", "json", "--quiet")
 	requireImportAction(t, prefixPlan, "dataset", "copy-"+importDatasetName, "create")
-	renamePlan := runJSONCommand[map[string]any](t, "resources", "diff", "--host", host, "--org", orgSlug, "--project", importProjectRenamedName, "--file", executableBundlePath, "--rename-conflicts", "--format", "json", "--quiet")
+	renamePlan := runJSONCommand[map[string]any](t, "projects", "import", "--dry-run", "--host", host, "--org", orgSlug, "--project", importProjectRenamedName, "--file", executableBundlePath, "--rename-conflicts", "--format", "json", "--quiet")
 	requireImportActionWithDifferentName(t, renamePlan, "dataset", importDatasetName, "create")
-	overwritePlan := runJSONCommand[map[string]any](t, "resources", "diff", "--host", host, "--org", orgSlug, "--project", importProjectRenamedName, "--file", executableBundlePath, "--overwrite-conflicts", "--format", "json", "--quiet")
+	overwritePlan := runJSONCommand[map[string]any](t, "projects", "import", "--dry-run", "--host", host, "--org", orgSlug, "--project", importProjectRenamedName, "--file", executableBundlePath, "--overwrite-conflicts", "--format", "json", "--quiet")
 	requireImportAction(t, overwritePlan, "dataset", importDatasetName, "update")
 	if got := runJSONCommand[platform.Dataset](t, append([]string{"datasets", "get", importDatasetName}, targetArgs...)...); got.Name != importDatasetName {
 		t.Fatalf("imported dataset = %#v, want %q", got, importDatasetName)

@@ -1,18 +1,15 @@
 package cmd
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
-func TestProjectBundleNamesKeepLegacyAliases(t *testing.T) {
-	for _, test := range []struct {
-		command  string
-		expected string
-	}{{"export-project", "export-project"}, {"backup-project", "export-project"}, {"import-project", "import-project"}, {"restore-project", "import-project"}} {
-		command, _, err := rootCmd.Find([]string{test.command})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if command.Name() != test.expected {
-			t.Errorf("%s resolved to %s, want %s", test.command, command.Name(), test.expected)
+func TestRetiredManagementRoutes(t *testing.T) {
+	configureRuntime()
+	for _, path := range []string{"backup-project", "restore-project", "export-project", "import-project", "clone-project", "resources export", "resources import", "resources diff", "workspace switch", "transforms get-run", "transforms cancel-run", "edge run", "setup", "packages preview-create", "packages preview-install", "packages preview-shared", "secrets describe", "ai-providers describe", "ontologies describe", "folders describe"} {
+		if c, args, err := rootCmd.Find(strings.Fields(path)); err == nil && c.Runnable() && c.ValidateArgs(args) == nil {
+			t.Errorf("retired route %q resolves to %s", path, c.CommandPath())
 		}
 	}
 }

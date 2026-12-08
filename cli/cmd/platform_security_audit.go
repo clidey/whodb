@@ -7,7 +7,7 @@ import (
 
 func newSecurityAuditCommand() *cobra.Command {
 	input := platform.SecurityAuditInput{}
-	cmd := &cobra.Command{Use: "security-audit", Short: "Search the platform security ledger (organization managers)", Args: cobra.NoArgs,
+	cmd := &cobra.Command{Use: "security-audit", Short: "Search the organization security ledger and emit JSON", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			session, err := loadPlatformSession(cmd.Context(), platformHost)
 			if err != nil {

@@ -29,7 +29,7 @@ import (
 	"github.com/clidey/whodb/cli/internal/platform"
 	"github.com/clidey/whodb/cli/pkg/output"
 	"github.com/spf13/cobra"
-	"go.yaml.in/yaml/v3"
+	"go.yaml.in/yaml/v4"
 )
 
 const transformPlanKind = "WhoDBTransformPlan"
@@ -356,6 +356,34 @@ func absoluteCatalogFile(baseDir, path string) string {
 		return path
 	}
 	return filepath.Join(baseDir, path)
+}
+
+func newTransformRunWaitCommand() *cobra.Command {
+	var timeout, poll time.Duration
+	cmd := &cobra.Command{
+		Use:          "wait <transform-id> <run-id>",
+		Short:        "Wait for an existing transform run to finish",
+		Args:         cobra.ExactArgs(2),
+		SilenceUsage: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if timeout <= 0 || poll <= 0 {
+				return fmt.Errorf("--timeout and --poll must be positive")
+			}
+			return runPlatformProjectRead(cmd, func(ctx context.Context, session *platformSession, project *platform.Project) (any, *output.QueryResult, error) {
+				if err := session.Client.RequireOperation("Query", "TransformRun", "transform run lookup"); err != nil {
+					return nil, nil, err
+				}
+				run, err := waitForTransformRun(ctx, session.Client, project.ID, args[0], args[1], timeout, poll)
+				if err != nil {
+					return nil, nil, err
+				}
+				return run, tableResult([]string{"id", "transform_id", "status"}, [][]any{{run.ID, run.TransformID, run.Status}}), nil
+			})
+		},
+	}
+	cmd.Flags().DurationVar(&timeout, "timeout", 10*time.Minute, "maximum time to wait")
+	cmd.Flags().DurationVar(&poll, "poll", 2*time.Second, "interval between status checks")
+	return cmd
 }
 
 func waitForTransformRun(ctx context.Context, client *platform.Client, projectID, transformID, runID string, timeout, pollInterval time.Duration) (platform.TransformRun, error) {

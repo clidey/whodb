@@ -240,8 +240,8 @@ func testPlatformSession(client platformClient) *platformToolSession {
 
 func TestPlatformToolDefinitions(t *testing.T) {
 	tools := platformToolDefinitions()
-	if len(tools) != 185 {
-		t.Fatalf("len(platformToolDefinitions()) = %d, want 185", len(tools))
+	if len(tools) != 184 {
+		t.Fatalf("len(platformToolDefinitions()) = %d, want 184", len(tools))
 	}
 	for _, tool := range tools {
 		if tool.Annotations == nil {

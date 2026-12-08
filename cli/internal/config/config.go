@@ -17,6 +17,7 @@
 package config
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -199,8 +200,9 @@ type CLISection struct {
 
 type Config struct {
 	CLISection
-	useKeyring          bool // Not persisted
-	keyringWarningShown bool // Track if warning was shown
+	useKeyring          bool             // Not persisted
+	keyringWarningShown bool             // Track if warning was shown
+	loadedFields        config.RawConfig // Last local snapshot, before resolving keyring secrets.
 }
 
 func DefaultConfig() *Config {
@@ -313,6 +315,12 @@ func loadConfig(includeSecrets, showWarnings bool) (*Config, error) {
 		return nil, fmt.Errorf("error reading config: %w", err)
 	}
 
+	fields, err := sectionFields(cfg.CLISection)
+	if err != nil {
+		return nil, err
+	}
+	cfg.loadedFields = fields
+
 	// Load secrets only when the caller needs them.
 	if includeSecrets && cfg.useKeyring {
 		for i := range cfg.Connections {
@@ -389,11 +397,51 @@ func (c *Config) Save() error {
 		}
 	}
 
-	opts := getConfigOptions()
-	if err := config.WriteSection(config.SectionCLI, section, opts); err != nil {
+	current, err := sectionFields(section)
+	if err != nil {
+		return err
+	}
+	edits := config.RawConfig{}
+	for key, value := range current {
+		if !bytes.Equal(c.loadedFields[key], value) {
+			edits[key] = value
+		}
+	}
+	for key := range c.loadedFields {
+		if _, ok := current[key]; !ok {
+			edits[key] = nil
+		}
+	}
+	if err := config.PatchSection(config.SectionCLI, edits, getConfigOptions()); err != nil {
 		return fmt.Errorf("error writing config: %w", err)
 	}
+	c.loadedFields = current
+	return nil
+}
 
+func sectionFields(section CLISection) (config.RawConfig, error) {
+	data, err := json.Marshal(section)
+	if err != nil {
+		return nil, err
+	}
+	var fields config.RawConfig
+	err = json.Unmarshal(data, &fields)
+	return fields, err
+}
+
+// SavePlatform writes the platform settings without resolving or rewriting unrelated credentials.
+func (c *Config) SavePlatform() error {
+	data, err := json.Marshal(c.Platform)
+	if err != nil {
+		return err
+	}
+	if err := config.PatchSection(config.SectionCLI, config.RawConfig{"platform": data}, getConfigOptions()); err != nil {
+		return err
+	}
+	if c.loadedFields == nil {
+		c.loadedFields = config.RawConfig{}
+	}
+	c.loadedFields["platform"] = data
 	return nil
 }
 
@@ -431,14 +479,31 @@ func (c *Config) RemovePlatformHost(url string) bool {
 			c.Platform.Hosts = append(c.Platform.Hosts[:i], c.Platform.Hosts[i+1:]...)
 			if c.Platform.DefaultHost == url {
 				c.Platform.DefaultHost = ""
-				if len(c.Platform.Hosts) > 0 {
-					c.Platform.DefaultHost = c.Platform.Hosts[0].URL
-				}
 			}
 			return true
 		}
 	}
 	return false
+}
+
+// ErrNoActivePlatformHost means saved logins exist but the user has not selected one.
+var ErrNoActivePlatformHost = errors.New("no active host; run whodb use or pass --host URL")
+
+// SelectedPlatformHost returns an empty URL for a fresh install. Once logins
+// exist, an unset default requires an explicit choice, even for the public host.
+func (c *Config) SelectedPlatformHost() (string, error) {
+	if c == nil {
+		return "", nil
+	}
+	if c.Platform.DefaultHost != "" {
+		return c.Platform.DefaultHost, nil
+	}
+	for _, h := range c.Platform.Hosts {
+		if h.URL != "" && h.AccountID != "" {
+			return "", ErrNoActivePlatformHost
+		}
+	}
+	return "", nil
 }
 
 // SetDefaultPlatformHost updates the hosted WhoDB host used by default.
@@ -593,6 +658,30 @@ func (c *Config) GetThemeName() string {
 // SetThemeName updates the configured theme name and persists to disk.
 func (c *Config) SetThemeName(name string) {
 	c.Display.Theme = name
+}
+
+// UpdateSavedQueries applies a bookmark change to the current list without loading connection credentials.
+func UpdateSavedQueries(change func(*Config) error) error {
+	return config.EditSectionFields(config.SectionCLI, getConfigOptions(), func(fields config.RawConfig) error {
+		var current Config
+		if data := fields["saved_queries"]; len(data) > 0 {
+			if err := json.Unmarshal(data, &current.SavedQueries); err != nil {
+				return err
+			}
+		}
+		if err := change(&current); err != nil {
+			return err
+		}
+		if len(current.SavedQueries) == 0 {
+			delete(fields, "saved_queries")
+			return nil
+		}
+		data, err := json.Marshal(current.SavedQueries)
+		if err == nil {
+			fields["saved_queries"] = data
+		}
+		return err
+	})
 }
 
 // AddSavedQuery adds a bookmarked query. If a query with the same name

@@ -58,7 +58,7 @@ services:
       - db
 
   e2e_mysql_842:
-    image: mysql:8.4.11
+    image: mysql:8.4.13
     environment:
       MYSQL_USER: user
       MYSQL_PASSWORD: password
@@ -214,7 +214,7 @@ services:
 
   # todo: this version is old, need to look into upgrading to a newer
   e2e_elasticsearch:
-    image: elasticsearch:8.19.25
+    image: elasticsearch:9.5.5
     container_name: e2e_elasticsearch
     platform: linux/amd64
     environment:
@@ -380,7 +380,7 @@ services:
       - db
 
   e2e_opensearch:
-    image: opensearchproject/opensearch:2
+    image: opensearchproject/opensearch:3
     container_name: e2e_opensearch
     environment:
       - discovery.type=single-node
@@ -789,7 +789,7 @@ services:
   # SSL-enabled Elasticsearch for SSL E2E tests
   e2e_elasticsearch_ssl:
     profiles: ["ssl"]
-    image: elasticsearch:8.19.25
+    image: elasticsearch:9.5.5
     container_name: e2e_elasticsearch_ssl
     platform: linux/amd64
     environment:

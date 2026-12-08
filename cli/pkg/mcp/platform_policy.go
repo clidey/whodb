@@ -147,7 +147,10 @@ func checkPlatformPolicy(ctx context.Context, host, org, project string) error {
 	return nil
 }
 
-func platformPolicyMiddleware(p *PlatformPolicy) mcp.Middleware {
+type platformCatalogKey struct{}
+
+func platformPolicyMiddleware(options *SecurityOptions) mcp.Middleware {
+	catalog := platformGuideTools(options)
 	writes := map[string]bool{}
 	for _, tool := range platformToolDefinitions() {
 		writes[tool.Name] = tool.Annotations == nil || !tool.Annotations.ReadOnlyHint
@@ -160,7 +163,8 @@ func platformPolicyMiddleware(p *PlatformPolicy) mcp.Middleware {
 				name = call.Params.Name
 				write = writes[name]
 			}
-			return next(context.WithValue(ctx, platformPolicyKey{}, platformPolicyRequest{policy: p, write: write, tool: name}), method, req)
+			ctx = context.WithValue(ctx, platformCatalogKey{}, catalog)
+			return next(context.WithValue(ctx, platformPolicyKey{}, platformPolicyRequest{policy: options.PlatformPolicy, write: write, tool: name}), method, req)
 		}
 	}
 }
@@ -173,6 +177,9 @@ func ValidatePlatformTools(enabled, disabled []string) error {
 	}
 	for _, list := range [][]string{enabled, disabled} {
 		for _, name := range list {
+			if name == "whodb_platform_bundle_diff" {
+				return fmt.Errorf("retired tool %q: replace it with whodb_platform_bundle_import_plan in the same allowlist or denylist", name)
+			}
 			if !known[name] {
 				return fmt.Errorf("unknown platform tool %q; use full whodb_platform_* names", name)
 			}

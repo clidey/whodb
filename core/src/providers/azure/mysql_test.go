@@ -19,7 +19,7 @@ package azure
 import (
 	"testing"
 
-	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/mysql/armmysqlflexibleservers"
+	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/mysql/armmysqlflexibleservers/v2"
 
 	"github.com/clidey/whodb/core/src/engine"
 	"github.com/clidey/whodb/core/src/providers"
@@ -92,7 +92,7 @@ func TestMySQLServerToConnection_HappyPath(t *testing.T) {
 			Version:                  &version,
 			State:                    &state,
 		},
-		SKU: &armmysqlflexibleservers.SKU{
+		SKU: &armmysqlflexibleservers.MySQLServerSKU{
 			Name: &sku,
 		},
 	}

@@ -298,7 +298,7 @@ whodb query "SQL" [flags]
 
 Flags:
 
-- `--connection, -c`: Connection name to use (optional; if omitted, the first available connection is used)
+- `--connection, -c`: Connection name to use (optional with one connection; specify a name in scripts when several are available)
 - `--format, -f`: Output format: `auto`, `table`, `plain`, `json`, `ndjson`, `csv`
 - `--stream`: Stream result rows incrementally (supported for `plain`, `json`, `ndjson`, and `csv`)
 - `--quiet, -q`: Suppress informational messages
@@ -505,7 +505,7 @@ whodb schemas --connection my-postgres --format json
 ```
 
 Flags:
-- `--connection, -c`: Connection name (optional; if omitted, the first available connection is used)
+- `--connection, -c`: Connection name (optional with one connection; specify a name in scripts when several are available)
 - `--format, -f`: Output format: `auto`, `table`, `plain`, `json`, `csv`
 - `--quiet, -q`: Suppress informational messages
 
@@ -518,7 +518,7 @@ whodb tables --connection my-postgres --schema public --format json
 ```
 
 Flags:
-- `--connection, -c`: Connection name (optional; if omitted, the first available connection is used)
+- `--connection, -c`: Connection name (optional with one connection; specify a name in scripts when several are available)
 - `--schema, -s`: Schema name (default varies by database)
 - `--format, -f`: Output format: `auto`, `table`, `plain`, `json`, `csv`
 - `--quiet, -q`: Suppress informational messages
@@ -532,7 +532,7 @@ whodb columns --connection my-postgres --table users --format json
 ```
 
 Flags:
-- `--connection, -c`: Connection name (optional; if omitted, the first available connection is used)
+- `--connection, -c`: Connection name (optional with one connection; specify a name in scripts when several are available)
 - `--table, -t`: Table name (required)
 - `--schema, -s`: Schema name
 - `--format, -f`: Output format: `auto`, `table`, `plain`, `json`, `csv`
@@ -648,7 +648,7 @@ whodb export --connection my-postgres --query "SELECT * FROM users" --output use
 ```
 
 Flags:
-- `--connection, -c`: Connection name (optional; if omitted, the first available connection is used)
+- `--connection, -c`: Connection name (optional with one connection; specify a name in scripts when several are available)
 - `--table, -t`: Table name (required unless using `--query`)
 - `--query, -Q`: SQL query to export results from (use instead of `--table`)
 - `--schema, -s`: Schema name
@@ -705,9 +705,15 @@ whodb --profile production
 
 Bare `whodb` shows saved platform login/workspace metadata and next commands;
 `whodb status` checks the live login. Use `whodb --tui` for the existing database
-terminal UI. Explicit `connect`, `query`, and `--profile` behavior is unchanged.
+terminal UI. Use `whodb status --all` to list saved accounts offline and
+`whodb use --host URL` to resume one. Bare `whodb logout` prompts in a terminal.
+Scripts must pass `whodb logout --host URL`.
 
-`whodb setup` saves the modules and access settings used by `whodb mcp serve`.
+Direct database commands use the sole connection automatically. With several
+connections, choose one in the terminal or pass `--connection NAME` in scripts.
+Use `whodb --profile NAME` to restore a connection and TUI preferences.
+
+`whodb mcp setup` saves the modules and access settings used by `whodb mcp serve`.
 Platform tools are enabled by default. Enable database-only tools or both modules
 in setup; every configuration uses the same MCP command. `--database` remains an
 advanced override for a database-only process, and `--platform` remains a
@@ -716,7 +722,7 @@ HTTP transports; database-only does not imply that the database is local.
 
 ## Guided MCP setup
 
-Run `whodb setup` once. The wizard lets you choose modules, write access, hosts,
+Run `whodb mcp setup` once. The wizard lets you choose modules, write access, hosts,
 database connections, and optional restrictions. It previews the settings before
 saving, offers browser sign-in for platform hosts, and can verify connections.
 Existing settings are the defaults when you run the wizard again. You can also
@@ -766,11 +772,11 @@ agents can relay the required commands without needing shell access.
 Agents with shell access can also use the non-interactive JSON commands:
 
 ```bash
-whodb setup inspect
-whodb setup validate --file setup.json
+whodb mcp setup inspect
+whodb mcp setup validate --file setup.json
 # After the user approves the proposed settings:
-whodb setup apply --file setup.json --yes
-whodb setup verify
+whodb mcp setup apply --file setup.json --yes
+whodb mcp setup verify
 ```
 
 `inspect` returns current settings, available target metadata, tool choices and a
@@ -836,13 +842,13 @@ For direct database tools, access is limited by the configured database account'
 privileges; platform permissions do not apply to those connections.
 
 - Default (`whodb mcp serve`): reads and confirmed writes.
-- `--read-only`: restrict operations to reads.
+- `--write-mode read-only`: restrict operations to reads.
 - `--safe-mode`: read-only with strict security checks.
-- `--allow-write`: execute writes without the MCP confirmation step, for trusted
+- `--write-mode allow`: execute writes without the MCP confirmation step, for trusted
   automation. Database and platform permissions still apply.
 
 Saved setup settings can select a different default. Inspect them with
-`whodb setup inspect`; restart the MCP connection after changing access modes.
+`whodb mcp setup inspect`; restart the MCP connection after changing access modes.
 
 ### Start the MCP Server
 
@@ -855,7 +861,7 @@ whodb mcp serve --transport=http --port=3000
 ```
 
 The platform module exposes `whodb_platform_*` tools. Enable the database module
-in `whodb setup` to expose the following tools in the same server:
+in `whodb mcp setup` to expose the following tools in the same server:
 
 | Tool | Description |
 |------|-------------|
@@ -914,8 +920,8 @@ Policy workspace entries require canonical organization and project IDs, not
 names or slugs. Tool calls can still resolve names through `workspace`.
 When a policy is configured, include matching `workspace.org` and
 `workspace.project` when using tools with top-level `org` or `project` arguments. Host and workspace allowlists intersect; omitted or
-empty allowlists impose no restriction. Read-only rules override `--allow-write`
-and also apply when confirming an earlier preview. Global `--read-only` remains
+empty allowlists impose no restriction. Read-only rules override `--write-mode allow`
+and also apply when confirming an earlier preview. Global `--write-mode read-only` remains
 stricter than any per-target setting. Discovery lists omit disallowed targets.
 The policy is loaded at startup; restart MCP after changing it.
 
@@ -974,10 +980,10 @@ whodb use --org <org> --project <project>
 whodb mcp serve
 
 # Read-only hosted platform MCP
-whodb mcp serve --read-only
+whodb mcp serve --write-mode read-only
 
 # Hosted writes without confirmation; use only for trusted automation
-whodb mcp serve --allow-write
+whodb mcp serve --write-mode allow
 ```
 
 To capture an actual rendered app with its current data, use the app commands
@@ -1169,7 +1175,7 @@ Recommended MCP client behavior:
 4. For writes in default mode, explain `confirmation_preview` to the user and
    call `whodb_platform_confirm` only after the user approves that exact
    preview.
-5. In `--allow-write`, hosted writes execute immediately, so ask the user before
+5. In `--write-mode allow`, hosted writes execute immediately, so ask the user before
    calling the mutating tool itself.
 
 Most hosted read tools accept a `fields` array. Agents should request only the
@@ -1179,8 +1185,8 @@ what the signed-in user can see or change.
 
 Platform mode uses the same permission modes as local MCP. By default, hosted
 create, update, delete, and action tools return confirmation tokens and do not
-execute until approved with `whodb_platform_confirm`. `--read-only` and
-`--safe-mode` hide hosted write tools entirely. `--allow-write` executes hosted
+execute until approved with `whodb_platform_confirm`. `--write-mode read-only` and
+`--safe-mode` hide hosted write tools entirely. `--write-mode allow` executes hosted
 writes immediately without confirmation.
 
 | Tool | Description |
@@ -1304,7 +1310,7 @@ organization, so it only needs to be passed when targeting another organization.
 
 The same capabilities are available from the CLI: `whodb ontologies
 query|aggregate|stats|explain|similar`, `whodb ontologies records add-many`,
-`whodb functions runs cancel`, `whodb transforms cancel-run`, `whodb projects
+`whodb functions runs cancel`, `whodb transforms runs cancel`, `whodb projects
 restore|purge`, `whodb service-accounts ...`, and generically `whodb resources
 action <resource> <action>` or `whodb resources query <Operation>`.
 
@@ -1398,7 +1404,7 @@ login/workspace requirements, field projection support, platform-only tool
 prefix, platform prompts/resources, and write behavior for confirm, read-only,
 safe, and allow-write modes.
 
-Write operations require confirmation by default. Use `--allow-write` to disable confirmations, or `--read-only` to block writes entirely.
+Write operations require confirmation by default. Use `--write-mode allow` to disable confirmations, or `--write-mode read-only` to block writes entirely.
 
 #### Upload review and confirmation limitations
 
@@ -1421,8 +1427,8 @@ instructed to ask the user first, but an independent approval guarantee requires
 the MCP host or another trusted interaction outside the model's control to
 enforce that approval. Clear previews support informed review; they do not
 prevent a malicious or prompt-injected model from calling available tools.
-Use `--read-only` or `--safe-mode` to hide hosted write tools when writes are not
-needed. `--allow-write` executes uploads without the CLI confirmation step.
+Use `--write-mode read-only` or `--safe-mode` to hide hosted write tools when writes are not
+needed. `--write-mode allow` executes uploads without the CLI confirmation step.
 
 Upload source paths are intentionally visible to the MCP client for review.
 They are excluded from WhoDB upload telemetry; client-side logging and retention
@@ -1463,7 +1469,7 @@ whodb mcp serve
 **HTTP** - For cloud deployments, Docker, Kubernetes, or shared access.
 
 ```bash
-whodb mcp serve --transport=http --host=0.0.0.0 --port=8080
+whodb mcp serve --transport=http --listen=0.0.0.0 --port=8080
 ```
 
 HTTP mode exposes:
@@ -1476,16 +1482,16 @@ HTTP mode exposes:
 |------|------|-------------|
 | Confirm-writes | *(default)* | Write operations require user approval |
 | Safe mode | `--safe-mode` | Read-only + strict security (for demos/playgrounds) |
-| Read-only | `--read-only` | Blocks all write operations |
-| Allow-write | `--allow-write` | Full write access without confirmation |
+| Read-only | `--write-mode read-only` | Blocks all write operations |
+| Allow-write | `--write-mode allow` | Full write access without confirmation |
 
 ### MCP Flags
 
 **Security:**
 - `--safe-mode`: Read-only + strict security (for demos/playgrounds)
-- `--read-only`: Block all write operations
-- `--allow-write`: Allow writes without confirmation (use with caution)
-- `--allow-drop`: Allow DROP/TRUNCATE when running with `--allow-write`
+- `--write-mode read-only`: Block all write operations
+- `--write-mode allow`: Allow writes without confirmation (use with caution)
+- `--allow-drop`: Allow DROP/TRUNCATE when running with `--write-mode allow`
 - `--security`: Validation level (`strict`, `standard`, `minimal`)
 
 **Query Limits:**
@@ -1495,7 +1501,7 @@ HTTP mode exposes:
 
 **Transport:**
 - `--transport`: `stdio` (default) or `http`
-- `--host`: Bind address (default: localhost)
+- `--listen`: Bind address (default: localhost)
 - `--port`: Listen port (default: 3000)
 
 **Connection Scoping:**
@@ -1551,7 +1557,7 @@ If a tool call omits `connection`, the MCP server uses the only available connec
 
 ### MCP Client Configuration (Example)
 
-Example configuration (from `whodb mcp serve --help`):
+Example client entry with a database profile supplied through the environment:
 
 ```json
 {

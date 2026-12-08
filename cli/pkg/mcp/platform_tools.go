@@ -588,7 +588,7 @@ func (o PlatformSourceRowsOutput) MarshalJSON() ([]byte, error) {
 
 func registerPlatformTools(server *mcp.Server, secOpts *SecurityOptions) {
 	for _, tool := range platformToolDefinitions() {
-		if !platformToolEnabledForMode(tool.Name, secOpts) {
+		if !platformDefinitionEnabled(tool, secOpts) {
 			continue
 		}
 		if registerPlatformExtension(server, tool, secOpts) {
@@ -1720,7 +1720,10 @@ func loadHostedPlatformToolSession(ctx context.Context) (*platformToolSession, e
 	}
 	hostURL := scope.Host
 	if hostURL == "" {
-		hostURL = strings.TrimSpace(cfg.Platform.DefaultHost)
+		hostURL, err = cfg.SelectedPlatformHost()
+		if err != nil {
+			return nil, err
+		}
 	}
 	if hostURL == "" {
 		hostURL = platformapi.DefaultHost
@@ -2016,37 +2019,31 @@ func matchPlatformToolProject(org *platformapi.Organization, projects []platform
 	return nil, platformLookupMiss{fmt.Errorf("project %q not found in organization %s", needle, org.Name)}
 }
 
-func updateSavedPlatformProjectAfterMutation(action *PendingPlatformAction, result *platformapi.PlatformMutationResult) {
-	if action == nil || !strings.HasPrefix(action.Operation, "project_") {
+func updateSavedPlatformProjectAfterMutation(ctx context.Context, action *PendingPlatformAction, result *platformapi.PlatformMutationResult) {
+	if action == nil || (action.Operation != "project_rename" && action.Operation != "project_delete") {
 		return
 	}
-	cfg, err := config.LoadConfig()
-	if err != nil {
-		return
-	}
-	host, ok := cfg.GetPlatformHost(action.Host)
-	if !ok {
-		return
-	}
-	switch action.Operation {
-	case "project_rename":
-		if host.DefaultProjectID != action.ProjectID {
-			return
+	_ = config.WithPlatformSettingsLock(ctx, func() error {
+		cfg, err := config.LoadConfigWithoutSecrets()
+		if err != nil {
+			return err
 		}
-		if name := platformMutationResultString(result, "name"); name != "" {
+		host, ok := cfg.GetPlatformHost(action.Host)
+		if !ok || host.AccountID != action.AccountID || host.DefaultProjectID != action.ProjectID {
+			return nil
+		}
+		if action.Operation == "project_delete" {
+			host.DefaultProjectID, host.DefaultProjectName = "", ""
+		} else {
+			name := platformMutationResultString(result, "name")
+			if name == "" {
+				return nil
+			}
 			host.DefaultProjectName = name
-			cfg.UpsertPlatformHost(*host)
-			_ = cfg.Save()
 		}
-	case "project_delete":
-		if host.DefaultProjectID != action.ProjectID {
-			return
-		}
-		host.DefaultProjectID = ""
-		host.DefaultProjectName = ""
 		cfg.UpsertPlatformHost(*host)
-		_ = cfg.Save()
-	}
+		return cfg.SavePlatform()
+	})
 }
 
 func platformMutationResultString(result *platformapi.PlatformMutationResult, key string) string {
@@ -2718,7 +2715,7 @@ func executePendingPlatformAction(ctx context.Context, action *PendingPlatformAc
 			}, nil
 		}
 		if platformRuntimeFromContext(ctx) == nil {
-			updateSavedPlatformProjectAfterMutation(action, result)
+			updateSavedPlatformProjectAfterMutation(ctx, action, result)
 		}
 		resultJSON := ""
 		if result != nil {
