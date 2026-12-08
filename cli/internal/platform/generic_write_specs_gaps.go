@@ -127,7 +127,7 @@ func init() {
 			},
 			Examples: []string{`{"rows":[{"values":[{"Key":"name","Value":"Ada"}]},{"values":[{"Key":"name","Value":"Grace"}]}],"idempotencyKey":"import-2026-10-12"}`},
 		},
-		{Key: "action:purge_data:ontology", Resource: "ontology", Action: "purge_data", Description: "Permanently delete every row of an ontology while keeping its definition. id becomes entityId and projectId is injected. Irreversible."},
+		{Key: "action:purge_data:ontology", Resource: "ontology", Action: "purge_data", Description: "Permanently delete every row of a project-owned ontology while keeping its definition. Requires ontology delete permission. Ontologies with active behaviors cannot be purged. id becomes entityId and projectId is injected. Irreversible."},
 		{
 			Key: "action:reembed:ontology", Resource: "ontology", Action: "reembed", Description: "Start an embedding backfill for an ontology with embeddingEnabled. id becomes entityId and projectId is injected. Track it with whodb_platform_ontology_embedding_jobs.",
 			Fields:   []PayloadField{{Name: "batchSize", Type: "integer", Description: "Rows embedded per batch (default 4)"}},

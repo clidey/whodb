@@ -406,7 +406,7 @@ var PayloadShapes = map[string]PayloadShape{
 			{Name: "resourceType", Type: "string", Required: true, Description: "Resource type"},
 			{Name: "resourceId", Type: "string", Required: true, Description: "Resource id"},
 			{Name: "subject", Type: "string", Required: true, Description: "Authorization subject"},
-			{Name: "relation", Type: "string", Required: true, Description: "Role to grant"},
+			{Name: "relation", Type: "string", Required: true, Description: "Role to grant. For ontology_type, viewer reads rows, data_editor (Editor (Data)) edits rows, and editor edits the definition where allowed. Direct ontology row edits require data_editor."},
 		},
 	},
 	"action:revoke_access:organization": {
