@@ -48,7 +48,7 @@ func (p *MiniMaxProvider) GetSupportedModels(config *ProviderConfig) ([]string, 
 
 	chatModels := make([]string, 0, len(models))
 	for _, model := range models {
-		if strings.HasPrefix(model, "MiniMax-M3") || strings.HasPrefix(model, "MiniMax-M2.7") {
+		if model == "MiniMax-M4" || strings.HasPrefix(model, "MiniMax-M3") || strings.HasPrefix(model, "MiniMax-M2.7") {
 			chatModels = append(chatModels, model)
 		}
 	}

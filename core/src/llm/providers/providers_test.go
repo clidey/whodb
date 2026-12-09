@@ -18,6 +18,7 @@ package providers
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -370,7 +371,8 @@ func TestMiniMaxProvider_GetSupportedModels_DiscoversFromModelsEndpoint(t *testi
 				{"id": "image-01"},
 				{"id": "MiniMax-M2.7"},
 				{"id": "speech-2.8-hd"},
-				{"id": "MiniMax-M3-20260801"}
+				{"id": "MiniMax-M3-20260801"},
+				{"id": "MiniMax-M4"}
 			]
 		}`), nil
 	})
@@ -379,7 +381,7 @@ func TestMiniMaxProvider_GetSupportedModels_DiscoversFromModelsEndpoint(t *testi
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if len(models) != 3 || models[0] != "MiniMax-M3" || models[1] != "MiniMax-M2.7" || models[2] != "MiniMax-M3-20260801" {
+	if !slices.Equal(models, []string{"MiniMax-M3", "MiniMax-M2.7", "MiniMax-M3-20260801", "MiniMax-M4"}) {
 		t.Fatalf("expected MiniMax chat models, got %#v", models)
 	}
 }
