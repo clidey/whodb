@@ -321,10 +321,8 @@ func platformApprovalOutput(answer any) (*mcp.CallToolResult, map[string]any) {
 		if confirm.RequestID != "" {
 			output["request_id"] = confirm.RequestID
 		}
-		if confirm.Error != "" {
-			return &mcp.CallToolResult{IsError: true}, output
-		}
 	}
+	// toolErrorMiddleware marks a failed approval (approval.error) as an error.
 	return nil, output
 }
 

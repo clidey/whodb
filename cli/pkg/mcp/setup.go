@@ -48,7 +48,7 @@ func registerMCPSetupTool(server *mcp.Server, opts *ServerOptions) {
 		out := map[string]any{"guidance": localInstructions(opts), "active": mcpConfiguration(opts)}
 		fail := func(err error) (*mcp.CallToolResult, map[string]any, error) {
 			out["error"] = err.Error()
-			return &mcp.CallToolResult{IsError: true}, out, nil
+			return nil, out, nil // toolErrorMiddleware marks it as an error
 		}
 		if input.Action != "preview" && input.Patch != nil {
 			return fail(fmt.Errorf("patch is accepted only for preview"))

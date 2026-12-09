@@ -264,10 +264,8 @@ func addPlatformTool[In, Out any](server *mcp.Server, tool *mcp.Tool, handler mc
 		if message, ok := output["error"].(string); ok && message != "" {
 			normalizePlatformErrorOutput(output, message)
 			filterPlatformRecovery(ctx, output)
-			if result == nil {
-				result = &mcp.CallToolResult{}
-			}
-			result.IsError = true
+			// toolErrorMiddleware sets IsError from the output: go-sdk drops
+			// the structured output of a result the handler marks as an error.
 		}
 		// A capable client is asked for approval directly instead of the
 		// assistant being told to send the user to the page.
