@@ -73,7 +73,7 @@ func init() {
 	}
 	writes := []write{
 		{"edge_function", "run", "StartEdgeFunctionRun", "functionId", "$projectId: ID!, $functionId: ID!, $runnerId: ID!, $input: String!", "projectId: $projectId, functionId: $functionId, runnerId: $runnerId, input: $input", edgeRunFields, true, []PayloadField{{Name: "runnerId", Type: "string", Required: true, Description: "Assigned runner id; requires execution access and a promoted asynchronous Python function or live Python service"}, {Name: "input", Type: "string", Required: true, Description: "JSON object input"}}},
-		{"edge_schedule", "create", "CreateEdgeSchedule", "", "$projectId: ID!, $functionId: ID!, $runnerId: ID!, $input: String!, $intervalSeconds: Int!", "projectId: $projectId, functionId: $functionId, runnerId: $runnerId, input: $input, intervalSeconds: $intervalSeconds", edgeScheduleFields, true, []PayloadField{{Name: "functionId", Type: "string", Required: true, Description: "Promoted asynchronous Python function or live Python service id"}, {Name: "runnerId", Type: "string", Required: true, Description: "Assigned edge runner id; caller needs device execution access"}, {Name: "input", Type: "string", Required: true, Description: "JSON object input"}, {Name: "intervalSeconds", Type: "integer", Required: true, Description: "Interval in seconds, from 10 through 3600"}}},
+		{"edge_schedule", "create", "CreateEdgeSchedule", "", "$projectId: ID!, $functionId: ID!, $runnerId: ID!, $input: String!, $intervalSeconds: Int!", "projectId: $projectId, functionId: $functionId, runnerId: $runnerId, input: $input, intervalSeconds: $intervalSeconds", edgeScheduleFields, true, []PayloadField{{Name: "functionId", Type: "string", Required: true, Description: "Promoted asynchronous Python function or live Python service id"}, {Name: "runnerId", Type: "string", Required: true, Description: "Assigned edge runner id; caller needs device execution access"}, {Name: "input", Type: "string", Required: true, Description: "JSON object input"}, {Name: "intervalSeconds", Type: "integer", Required: true, Description: "Interval in seconds, from 10 through 3600"}, {Name: "offline", Type: "boolean", Description: "Keep running on the device while it cannot reach the platform (up to 24 hours) and report the runs afterwards; needs a platform and device that support offline schedules"}}},
 		{"edge_schedule", "stop", "StopEdgeSchedule", "id", "$projectId: ID!, $id: ID!", "projectId: $projectId, id: $id", edgeScheduleFields, true, nil},
 		{"agent_session", "cancel", "CancelAgentSession", "sessionId", "$sessionId: ID!", "sessionId: $sessionId", statusResponseFields, false, nil},
 	}
@@ -86,6 +86,29 @@ func init() {
 		PayloadShapes[key] = PayloadShape{Key: key, Resource: w.resource, Action: w.action, Description: w.mutation + " through the platform's authorized operation; requires confirmation.", Fields: w.shape}
 		platformMutationSpecs[w.mutation] = mutationSpecWithDirect(w.mutation, w.args, w.params, w.fields)
 	}
+}
+
+// edgeOfflineScheduleMutation creates a schedule the device keeps running while it
+// cannot reach the platform. It is a separate document so that a schedule created
+// without the option still works against a platform that predates it.
+var edgeOfflineScheduleMutation = mutationSpecWithDirect("CreateEdgeSchedule",
+	"$projectId: ID!, $functionId: ID!, $runnerId: ID!, $input: String!, $intervalSeconds: Int!, $offline: Boolean",
+	"projectId: $projectId, functionId: $functionId, runnerId: $runnerId, input: $input, intervalSeconds: $intervalSeconds, offline: $offline",
+	edgeScheduleFields+" offline")
+
+// edgeScheduleRequest picks the document for a new schedule and drops the offline
+// option from the variables when it is not set.
+func edgeScheduleRequest(spec platformMutationSpec, variables map[string]any) (platformMutationSpec, map[string]any) {
+	if offline, _ := variables["offline"].(bool); offline {
+		return edgeOfflineScheduleMutation, variables
+	}
+	rest := make(map[string]any, len(variables))
+	for name, value := range variables {
+		if name != "offline" {
+			rest[name] = value
+		}
+	}
+	return spec, rest
 }
 
 // OrganizationScoped reports reads whose authority does not require a project.

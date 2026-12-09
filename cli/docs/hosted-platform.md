@@ -232,6 +232,7 @@ whodb edge start <function-id> --runner-id <runner-id> --input '{"task":"refresh
 whodb edge runs list <function-id>
 whodb edge runs get <run-id> --format json
 whodb edge schedule --function-id <function-id> --runner-id <runner-id> --interval-seconds 60
+whodb edge schedule --function-id <function-id> --runner-id <runner-id> --interval-seconds 60 --offline
 whodb edge schedules <function-id>
 whodb edge stop-schedule <schedule-id>
 whodb apps access <app-id> --search alice --limit 20 --offset 0
@@ -263,6 +264,9 @@ MCP exposes the corresponding `whodb_platform_edge_*`, `app_access`,
 MCP writes reuse the confirmed generic tools: `action` with resource
 `edge_function`/action `run`, `create` with resource `edge_schedule`, and `action`
 with resource `edge_schedule`/action `stop` or `agent_session`/action `cancel`.
+`--offline` (payload `offline: true` in MCP) makes the device keep running the
+schedule for up to 24 hours while it cannot reach the platform and report those
+runs afterwards; the host and the device must both support offline schedules.
 Read `whodb://platform/schema` for payloads. Preserve `idempotency_key` across
 MCP retries. All tools accept per-call workspace targeting; task profiles filter
 discovery without granting permissions.

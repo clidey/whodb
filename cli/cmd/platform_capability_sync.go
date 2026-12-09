@@ -54,6 +54,7 @@ func init() {
 	sessions.AddCommand(cancel)
 	var runner, input, function string
 	var interval int
+	var offline bool
 	run := typedResourceWriteCommand("start <function-id>", "Queue a promoted function on its assigned edge device", "action", "edge_function", "run", func(*cobra.Command) (map[string]any, error) {
 		return map[string]any{"runnerId": runner, "input": input}, nil
 	})
@@ -62,8 +63,13 @@ func init() {
 	run.Flags().BoolVarP(&platformWriteYes, "yes", "y", false, "approve this execution")
 	edgeCmd.AddCommand(run)
 	schedule := typedResourceWriteCommand("schedule", "Create an interval schedule pinned to the promoted function version", "create", "edge_schedule", "", func(*cobra.Command) (map[string]any, error) {
-		return map[string]any{"functionId": function, "runnerId": runner, "input": input, "intervalSeconds": interval}, nil
+		payload := map[string]any{"functionId": function, "runnerId": runner, "input": input, "intervalSeconds": interval}
+		if offline {
+			payload["offline"] = true
+		}
+		return payload, nil
 	})
+	schedule.Flags().BoolVar(&offline, "offline", false, "keep running on the device while it cannot reach the platform, for up to 24 hours")
 	schedule.Flags().StringVar(&function, "function-id", "", "function id")
 	schedule.Flags().StringVar(&runner, "runner-id", "", "assigned runner id")
 	schedule.Flags().StringVar(&input, "input", "{}", "JSON object input")

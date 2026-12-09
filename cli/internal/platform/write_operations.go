@@ -457,6 +457,9 @@ func (c *Client) PlatformMutation(ctx context.Context, operation string, variabl
 	if err := ValidatePlatformMutationCapability(c.manifest, operation); err != nil {
 		return nil, err
 	}
+	if operation == "CreateEdgeSchedule" {
+		spec, variables = edgeScheduleRequest(spec, variables)
+	}
 	if operation == "CreateOAuthSecret" {
 		var err error
 		variables, err = oauthSecretCreateVariables(variables)
