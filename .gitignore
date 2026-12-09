@@ -77,7 +77,6 @@ frontend/.pi-lens
 core/.pi-lens
 .medusa
 .deepsec
-.impeccable
 inspection_results
 branding
 ee/research-sources/__pycache__/
