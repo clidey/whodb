@@ -711,9 +711,11 @@ func registerResources(server *mcp.Server, secOpts *SecurityOptions, opts *Serve
 			name := strings.TrimPrefix(tool.Name, "whodb_")
 			switch {
 			case strings.HasPrefix(name, "platform_"):
-				if _, ok := catalog[tool.Name]; !opts.PlatformEnabled || !ok {
+				active, ok := catalog[tool.Name]
+				if !opts.PlatformEnabled || !ok {
 					continue
 				}
+				tool.ReadOnly = active.ReadOnly
 			case name == "mcp_setup":
 				if opts.SetupHandler == nil || !filters.isToolEnabled(tool.Name) {
 					continue
@@ -765,7 +767,8 @@ func registerPlatformResources(server *mcp.Server, secOpts *SecurityOptions) {
 		tools := make([]agentmanifest.MCPTool, 0)
 		catalog := platformGuideTools(secOpts)
 		for _, tool := range manifest.MCPTools {
-			if _, ok := catalog[tool.Name]; ok {
+			if active, ok := catalog[tool.Name]; ok {
+				tool.ReadOnly = active.ReadOnly
 				tools = append(tools, tool)
 			}
 		}
@@ -782,7 +785,7 @@ func registerPlatformResources(server *mcp.Server, secOpts *SecurityOptions) {
 			Resources:         manifest.PlatformMCP.Resources,
 			ResourceTemplates: manifest.PlatformMCP.ResourceTemplates,
 			Prompts:           manifest.PlatformMCP.Prompts,
-			WriteSpecs:        buildPlatformWriteSpecResources(),
+			WriteSpecs:        buildPlatformWriteSpecResources(catalog),
 			PayloadShapes:     buildPlatformPayloadShapeResources(),
 		})
 	})
@@ -961,6 +964,7 @@ type platformWorkflowRecipeStep struct {
 }
 
 type platformWriteSpecResource struct {
+	Tool            string `json:"tool,omitempty"`
 	Key             string `json:"key"`
 	Resource        string `json:"resource"`
 	Action          string `json:"action"`
@@ -987,7 +991,14 @@ type platformPayloadFieldResource struct {
 	Description string `json:"description"`
 }
 
-func buildPlatformWriteSpecResources() []platformWriteSpecResource {
+func buildPlatformWriteSpecResources(catalog map[string]platformToolGuideTool) []platformWriteSpecResource {
+	names := map[string]string{}
+	for _, w := range platformapi.NamedWrites() {
+		if _, ok := catalog[w.Name]; ok {
+			names[w.Key] = w.Name
+		}
+	}
+
 	keys := make([]string, 0, len(platformapi.GenericWriteSpecs))
 	for key := range platformapi.GenericWriteSpecs {
 		keys = append(keys, key)
@@ -997,6 +1008,7 @@ func buildPlatformWriteSpecResources() []platformWriteSpecResource {
 	for _, key := range keys {
 		spec := platformapi.GenericWriteSpecs[key]
 		specs = append(specs, platformWriteSpecResource{
+			Tool:            names[key],
 			Key:             key,
 			Resource:        spec.Resource,
 			Action:          spec.Action,
@@ -1302,7 +1314,7 @@ func platformGuideTools(secOpts *SecurityOptions) map[string]platformToolGuideTo
 		}
 		readOnly := true
 		if tool.Annotations != nil {
-			readOnly = tool.Annotations.ReadOnlyHint
+			readOnly = tool.Annotations.ReadOnlyHint || (secOpts != nil && secOpts.ReadOnly && tool.Name == "whodb_platform_source_test")
 		}
 		toolByName[tool.Name] = platformToolGuideTool{
 			Name:        tool.Name,
@@ -1563,13 +1575,16 @@ func platformDefinitionEnabled(tool *mcp.Tool, secOpts *SecurityOptions) bool {
 	if secOpts == nil {
 		secOpts = &SecurityOptions{ConfirmWrites: true}
 	}
+	if w, ok := namedWriteByName()[name]; ok && namedWriteFamilyDisabled(w, secOpts.ToolEnablement) {
+		return false
+	}
 	if secOpts.ToolEnablement != nil && !secOpts.ToolEnablement.isToolEnabled(name) {
 		return false
 	}
 	if name == "whodb_platform_pending" || name == "whodb_platform_confirm" {
 		return secOpts.ConfirmWrites && !secOpts.ReadOnly
 	}
-	return !secOpts.ReadOnly || tool.Annotations != nil && tool.Annotations.ReadOnlyHint
+	return name == "whodb_platform_source_test" || !secOpts.ReadOnly || tool.Annotations != nil && tool.Annotations.ReadOnlyHint
 }
 
 func platformResourceMode(secOpts *SecurityOptions) string {

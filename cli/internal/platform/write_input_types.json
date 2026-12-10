@@ -1,0 +1,660 @@
+{
+  "Fields": {
+    "action:add_changelog:package": {
+      "body": "String",
+      "title": "String!",
+      "version": "String!"
+    },
+    "action:add_media:package": {
+      "caption": "String",
+      "kind": "String!",
+      "url": "String!"
+    },
+    "action:add_team_member:organization": {
+      "teamId": "ID!",
+      "userId": "ID!"
+    },
+    "action:apply_behaviors:ontology": {
+      "manifest": "JSON!"
+    },
+    "action:cancel_run:transform": {
+      "runId": "ID"
+    },
+    "action:claim_orphan:resource": {
+      "resourceId": "ID!",
+      "resourceType": "String!"
+    },
+    "action:clone:app": {
+      "appId": "ID!",
+      "dryRun": "Boolean",
+      "files": "[AppFileInput!]",
+      "name": "String!",
+      "overwrite": "Boolean",
+      "targetOrgId": "ID",
+      "targetProjectId": "ID!"
+    },
+    "action:create_service_account:organization": {
+      "description": "String",
+      "name": "String!",
+      "orgId": "ID"
+    },
+    "action:create_service_account_key:organization": {
+      "expiresAt": "String",
+      "orgId": "ID"
+    },
+    "action:create_share:package": {
+      "packageId": "ID!",
+      "sourceProjectId": "ID!"
+    },
+    "action:create_sso:organization": {
+      "displayName": "String!",
+      "enabled": "Boolean",
+      "isDefault": "Boolean",
+      "orgId": "ID",
+      "providerAlias": "String!",
+      "providerType": "String!"
+    },
+    "action:create_team:organization": {
+      "name": "String!",
+      "orgId": "ID"
+    },
+    "action:delete:organization": {
+      "confirmDeletion": "Boolean",
+      "orgId": "ID"
+    },
+    "action:delete_file:app": {
+      "appId": "ID!",
+      "path": "String!"
+    },
+    "action:delete_service_account:organization": {
+      "orgId": "ID"
+    },
+    "action:execute:function": {
+      "functionId": "ID!",
+      "input": "String!",
+      "inputFileIds": "[ID!]"
+    },
+    "action:execute:script": {
+      "dependencies": "[String!]!",
+      "language": "String!",
+      "sampleData": "String",
+      "script": "String!"
+    },
+    "action:execute_behavior:ontology": {
+      "action": "String!",
+      "binding": "String",
+      "env": "String",
+      "expectedVersion": "Int",
+      "idempotencyKey": "String",
+      "recordKey": "String",
+      "values": "JSON!"
+    },
+    "action:generate:app": {
+      "appId": "ID!",
+      "model": "String!",
+      "modelType": "String!",
+      "prompt": "String!",
+      "providerId": "String",
+      "token": "String"
+    },
+    "action:generate_test_input:function": {
+      "Model": "String!",
+      "ModelType": "String!",
+      "ProviderId": "String",
+      "Token": "String"
+    },
+    "action:grant_access:organization": {
+      "relation": "String!",
+      "resourceId": "ID!",
+      "resourceType": "String!",
+      "subject": "String!"
+    },
+    "action:import:package": {
+      "bindings": "[PackageRequirementBindingInput!]",
+      "packageId": "ID!",
+      "targetProjectId": "ID!"
+    },
+    "action:import_shared:package": {
+      "bindings": "[PackageRequirementBindingInput!]",
+      "shareToken": "String!",
+      "sourceScopeProjectId": "ID",
+      "targetProjectId": "ID!"
+    },
+    "action:install:package": {
+      "bindings": "[PackageRequirementBindingInput!]",
+      "packageId": "ID!",
+      "sourceScopeProjectId": "ID",
+      "targetProjectId": "ID!"
+    },
+    "action:install_shared:package": {
+      "bindings": "[PackageRequirementBindingInput!]",
+      "shareToken": "String!",
+      "sourceScopeProjectId": "ID",
+      "targetProjectId": "ID!"
+    },
+    "action:invite_user:organization": {
+      "email": "String!",
+      "firstName": "String",
+      "grants": "[ShareDependentInput!]",
+      "lastName": "String",
+      "orgId": "ID",
+      "relation": "String!"
+    },
+    "action:move:file": {
+      "newFolderId": "ID"
+    },
+    "action:move:folder": {
+      "newParentId": "ID"
+    },
+    "action:preview:function": {
+      "dependencies": "[String!]",
+      "entryPoint": "String!",
+      "files": "[FunctionFileInput!]!",
+      "input": "String!",
+      "language": "String!"
+    },
+    "action:promote:object": {
+      "message": "String",
+      "objectId": "ID!",
+      "objectType": "VersionableObjectType!"
+    },
+    "action:purge:project": {
+      "orgId": "ID"
+    },
+    "action:reembed:ontology": {
+      "batchSize": "Int"
+    },
+    "action:reinvite_user:organization": {
+      "orgId": "ID",
+      "userId": "ID!"
+    },
+    "action:remove_team_member:organization": {
+      "teamId": "ID!",
+      "userId": "ID!"
+    },
+    "action:remove_user:organization": {
+      "force": "Boolean",
+      "orgId": "ID",
+      "userId": "ID!"
+    },
+    "action:rename:file": {
+      "name": "String!"
+    },
+    "action:rename:folder": {
+      "name": "String!"
+    },
+    "action:rename:organization": {
+      "name": "String!",
+      "orgId": "ID",
+      "slug": "String"
+    },
+    "action:rename_team:organization": {
+      "name": "String!"
+    },
+    "action:restore:project": {
+      "orgId": "ID"
+    },
+    "action:restore_version_to_draft:app": {
+      "appId": "ID!",
+      "version": "Int!"
+    },
+    "action:restore_version_to_draft:dataset": {
+      "datasetId": "ID!",
+      "version": "Int!"
+    },
+    "action:restore_version_to_draft:ontology": {
+      "ontologyId": "ID!",
+      "version": "Int!"
+    },
+    "action:restore_version_to_draft:transform": {
+      "transformId": "ID!",
+      "version": "Int!"
+    },
+    "action:review:package": {
+      "body": "String",
+      "rating": "Int!"
+    },
+    "action:revoke_access:organization": {
+      "relation": "String!",
+      "resourceId": "ID!",
+      "resourceType": "String!",
+      "subject": "String!"
+    },
+    "action:revoke_service_account_key:organization": {
+      "orgId": "ID"
+    },
+    "action:rollback:object": {
+      "objectId": "ID!",
+      "objectType": "VersionableObjectType!",
+      "version": "Int!"
+    },
+    "action:run:edge_function": {
+      "input": "String!",
+      "runnerId": "ID!"
+    },
+    "action:save_behavior:ontology": {
+      "document": "JSON!",
+      "expectedRevision": "Int!"
+    },
+    "action:share:ontology": {
+      "allowedProjectIds": "[ID!]",
+      "visibility": "SharedOntologyVisibility!"
+    },
+    "action:share_by_email:resource": {
+      "dependents": "[ShareDependentInput!]",
+      "emails": "[String!]!",
+      "expiresIn": "String",
+      "resourceId": "ID!",
+      "resourceType": "String!",
+      "role": "String!"
+    },
+    "action:start_run:function": {
+      "functionId": "ID!",
+      "input": "String!",
+      "useActiveVersion": "Boolean"
+    },
+    "action:test:function": {
+      "files": "[FunctionFileInput!]",
+      "functionId": "ID!",
+      "input": "String!",
+      "inputFileIds": "[ID!]"
+    },
+    "action:transfer_ownership:resource": {
+      "newOwnerId": "ID!",
+      "resourceId": "ID!",
+      "resourceType": "String!"
+    },
+    "action:transfer_ownership_by_email:resource": {
+      "email": "String!",
+      "resourceId": "ID!",
+      "resourceType": "String!"
+    },
+    "action:uninstall:package": {
+      "deleteObjects": "Boolean",
+      "installationId": "ID!",
+      "targetProjectId": "ID!"
+    },
+    "action:update_installation:package": {
+      "bindings": "[PackageRequirementBindingInput!]",
+      "installationId": "ID!",
+      "packageId": "ID",
+      "pruneRemoved": "Boolean",
+      "targetProjectId": "ID!"
+    },
+    "action:update_sso:organization": {
+      "displayName": "String",
+      "enabled": "Boolean",
+      "isDefault": "Boolean",
+      "providerAlias": "String",
+      "providerType": "String"
+    },
+    "action:upsert_domain:organization": {
+      "domain": "String!",
+      "isPrimary": "Boolean",
+      "orgId": "ID"
+    },
+    "action:upsert_file:app": {
+      "appId": "ID!",
+      "content": "String!",
+      "path": "String!"
+    },
+    "create:ai_provider": {
+      "apiKey": "String!",
+      "endpoint": "String!",
+      "models": "[String!]",
+      "name": "String!",
+      "providerType": "String!"
+    },
+    "create:app": {
+      "description": "String!",
+      "functionIds": "[ID!]",
+      "name": "String!",
+      "ontologyIds": "[ID!]!",
+      "readOnlyOntologyIds": "[ID!]"
+    },
+    "create:edge_schedule": {
+      "functionId": "ID!",
+      "input": "String!",
+      "intervalSeconds": "Int!",
+      "offline": "Boolean",
+      "runnerId": "ID!"
+    },
+    "create:folder": {
+      "name": "String!",
+      "parentId": "ID"
+    },
+    "create:function": {
+      "cpu": "String",
+      "defaultMaxTokens": "Int",
+      "defaultTemperature": "Float",
+      "dependencies": "[FunctionDependencyInput!]!",
+      "description": "String!",
+      "edgeRunnerId": "ID",
+      "entryPoint": "String!",
+      "executionMode": "FunctionExecutionMode",
+      "files": "[FunctionFileInput!]!",
+      "language": "String!",
+      "liveBehavior": "FunctionLiveBehavior",
+      "memory": "String",
+      "name": "String!",
+      "ontologyIds": "[ID!]",
+      "providerConfigs": "[FunctionProviderConfigInput!]",
+      "providerIds": "[ID!]",
+      "readOnlyOntologyIds": "[ID!]",
+      "secretBindings": "[FunctionSecretBindingInput!]",
+      "timeoutSeconds": "Int"
+    },
+    "create:lineage_provider": {
+      "apiKey": "String",
+      "authType": "String!",
+      "enabled": "Boolean!",
+      "endpoint": "String!",
+      "name": "String!",
+      "namespace": "String!",
+      "readEndpoint": "String!"
+    },
+    "create:ontology": {
+      "apiName": "String!",
+      "color": "String!",
+      "description": "String!",
+      "displayName": "String!",
+      "embeddingEnabled": "Boolean",
+      "embeddingProperties": "[String!]",
+      "icon": "String!",
+      "links": "[OntologyLinkInput!]!",
+      "pluralDisplayName": "String!",
+      "primaryKey": "String!",
+      "properties": "[OntologyPropertyInput!]!",
+      "schemaName": "String",
+      "sourceId": "ID",
+      "storageMode": "OntologyStorageMode!",
+      "tableName": "String!"
+    },
+    "create:ontology_reference": {
+      "alias": "String!",
+      "ontologyId": "ID!",
+      "ownerProjectId": "ID!"
+    },
+    "create:package": {
+      "channel": "String",
+      "description": "String",
+      "importable": "Boolean",
+      "includeDependencies": "Boolean",
+      "installable": "Boolean",
+      "items": "[PackageItemInput!]!",
+      "name": "String!",
+      "teamIds": "[ID!]",
+      "version": "String",
+      "visibility": "String"
+    },
+    "create:secret": {
+      "description": "String",
+      "name": "String!",
+      "value": "String!"
+    },
+    "create:source_object": {
+      "fields": "[RecordInput!]!",
+      "name": "String!",
+      "parent": "SourceObjectRefInput",
+      "sourceId": "ID!"
+    },
+    "create:transform": {
+      "description": "String!",
+      "graphJson": "String!",
+      "name": "String!",
+      "scheduleCron": "String!",
+      "triggerMode": "String!"
+    },
+    "delete:source_object": {
+      "ref": "SourceObjectRefInput!",
+      "sourceId": "ID!",
+      "values": "[RecordInput!]!"
+    },
+    "update:ai_provider": {
+      "apiKey": "String",
+      "endpoint": "String",
+      "models": "[String!]",
+      "name": "String"
+    },
+    "update:app": {
+      "conversation": "String",
+      "description": "String",
+      "functionIds": "[ID!]",
+      "html": "String",
+      "name": "String",
+      "ontologyIds": "[ID!]",
+      "readOnlyOntologyIds": "[ID!]",
+      "thumbnailUrl": "String",
+      "useCases": "[String!]"
+    },
+    "update:dataset": {
+      "columns": "[ColumnDefInput!]",
+      "description": "String",
+      "name": "String",
+      "schemaMode": "String"
+    },
+    "update:function": {
+      "cpu": "String",
+      "defaultMaxTokens": "Int",
+      "defaultTemperature": "Float",
+      "dependencies": "[FunctionDependencyInput!]",
+      "description": "String",
+      "edgeRunnerId": "ID",
+      "entryPoint": "String",
+      "files": "[FunctionFileInput!]",
+      "language": "String",
+      "memory": "String",
+      "name": "String",
+      "ontologyIds": "[ID!]",
+      "providerConfigs": "[FunctionProviderConfigInput!]",
+      "providerIds": "[ID!]",
+      "readOnlyOntologyIds": "[ID!]",
+      "scheduleCron": "String",
+      "scheduleInput": "String",
+      "secretBindings": "[FunctionSecretBindingInput!]",
+      "timeoutSeconds": "Int"
+    },
+    "update:lineage_provider": {
+      "apiKey": "String",
+      "authType": "String!",
+      "enabled": "Boolean!",
+      "endpoint": "String!",
+      "name": "String!",
+      "namespace": "String!",
+      "readEndpoint": "String!"
+    },
+    "update:ontology": {
+      "color": "String!",
+      "description": "String!",
+      "displayName": "String!",
+      "embeddingEnabled": "Boolean!",
+      "embeddingProperties": "[String!]!",
+      "icon": "String!",
+      "links": "[OntologyLinkInput!]!",
+      "pluralDisplayName": "String!",
+      "primaryKey": "String!",
+      "properties": "[OntologyPropertyInput!]!",
+      "schemaName": "String",
+      "sourceId": "ID",
+      "status": "OntologyStatus!",
+      "tableName": "String!"
+    },
+    "update:secret": {
+      "description": "String",
+      "name": "String",
+      "value": "String"
+    },
+    "update:source_object": {
+      "ref": "SourceObjectRefInput!",
+      "sourceId": "ID!",
+      "updatedColumns": "[String!]!",
+      "values": "[RecordInput!]!"
+    },
+    "update:transform": {
+      "description": "String!",
+      "graphJson": "String!",
+      "name": "String!",
+      "scheduleCron": "String!",
+      "triggerMode": "String!"
+    }
+  },
+  "Objects": {
+    "AppFileInput": {
+      "content": "String!",
+      "path": "String!"
+    },
+    "ColumnDefInput": {
+      "isNullable": "Boolean",
+      "isPrimary": "Boolean",
+      "name": "String!",
+      "type": "String!"
+    },
+    "FunctionDependencyInput": {
+      "name": "String!",
+      "version": "String"
+    },
+    "FunctionFileInput": {
+      "content": "String!",
+      "path": "String!"
+    },
+    "FunctionProviderConfigInput": {
+      "model": "String!",
+      "providerId": "ID!"
+    },
+    "FunctionSecretBindingInput": {
+      "name": "String!",
+      "secretId": "ID!",
+      "target": "SecretBindingTarget!"
+    },
+    "OntologyLinkInput": {
+      "apiName": "String!",
+      "cardinality": "OntologyLinkCardinality!",
+      "displayName": "String!",
+      "foreignKeyProperty": "String!",
+      "joinTable": "String!",
+      "pluralDisplayName": "String!",
+      "reverseDisplayName": "String!",
+      "sourceColumnInJoinTable": "String!",
+      "targetColumnInJoinTable": "String!",
+      "targetForeignKeyProperty": "String!",
+      "targetKind": "String",
+      "targetOntologyApiName": "String!",
+      "targetReferenceId": "ID"
+    },
+    "OntologyPropertyInput": {
+      "apiName": "String!",
+      "arrayElementType": "String",
+      "columnName": "String!",
+      "dataType": "OntologyDataType!",
+      "description": "String!",
+      "displayName": "String!",
+      "isEditOnly": "Boolean!",
+      "isRequired": "Boolean!",
+      "isSearchable": "Boolean!",
+      "isSortable": "Boolean!",
+      "visibility": "OntologyVisibility!"
+    },
+    "PackageItemInput": {
+      "importable": "Boolean",
+      "message": "String",
+      "objectId": "ID!",
+      "objectType": "VersionableObjectType!",
+      "role": "String",
+      "sourceProjectId": "ID!",
+      "version": "Int",
+      "visibility": "String"
+    },
+    "PackageRequirementBindingInput": {
+      "key": "String!",
+      "targetId": "ID",
+      "value": "String"
+    },
+    "RecordInput": {
+      "Extra": "[RecordInput!]",
+      "Key": "String!",
+      "Value": "String!"
+    },
+    "ShareDependentInput": {
+      "resourceId": "ID!",
+      "resourceType": "String!",
+      "role": "String!"
+    },
+    "SourceObjectRefInput": {
+      "Kind": "SourceObjectKind!",
+      "Locator": "String",
+      "Path": "[String!]!"
+    }
+  },
+  "Enums": {
+    "FunctionExecutionMode": [
+      "SYNC",
+      "ASYNC",
+      "LIVE"
+    ],
+    "FunctionLiveBehavior": [
+      "REQUEST",
+      "SERVICE"
+    ],
+    "OntologyDataType": [
+      "String",
+      "Integer",
+      "Long",
+      "Double",
+      "Float",
+      "Boolean",
+      "Date",
+      "Timestamp",
+      "Array",
+      "Struct",
+      "UUID"
+    ],
+    "OntologyLinkCardinality": [
+      "ONE_TO_ONE",
+      "ONE_TO_MANY",
+      "MANY_TO_ONE",
+      "MANY_TO_MANY"
+    ],
+    "OntologyStatus": [
+      "active",
+      "experimental",
+      "deprecated"
+    ],
+    "OntologyStorageMode": [
+      "operational",
+      "analytical"
+    ],
+    "OntologyVisibility": [
+      "prominent",
+      "normal",
+      "hidden"
+    ],
+    "SecretBindingTarget": [
+      "ENV"
+    ],
+    "SharedOntologyVisibility": [
+      "organization",
+      "allowlist"
+    ],
+    "SourceObjectKind": [
+      "Database",
+      "Schema",
+      "Table",
+      "View",
+      "Collection",
+      "Index",
+      "Key",
+      "Item",
+      "Function",
+      "Procedure",
+      "Trigger",
+      "Sequence"
+    ],
+    "VersionableObjectType": [
+      "app",
+      "function",
+      "transform",
+      "dataset",
+      "ontology"
+    ]
+  }
+}

@@ -57,6 +57,31 @@ func TestEmbeddedPlatformCatalogMatchesCLI(t *testing.T) {
 	}
 }
 
+func TestHostedToolAnnotationBooleans(t *testing.T) {
+	client := runtimeTestClient(t, NewPlatformServer(false, "annotation-test"))
+	for tool, err := range client.Tools(t.Context(), nil) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := json.Marshal(tool.Annotations)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var hints map[string]any
+		if err := json.Unmarshal(data, &hints); err != nil {
+			t.Fatal(err)
+		}
+		for _, key := range []string{"readOnlyHint", "destructiveHint", "openWorldHint"} {
+			if _, ok := hints[key].(bool); !ok {
+				t.Errorf("%s is missing boolean %s: %s", tool.Name, key, data)
+			}
+		}
+	}
+	if !PlatformToolRequiresWrite("whodb_platform_workflow_plan") {
+		t.Error("persisting a workflow plan must require write access")
+	}
+}
+
 func TestEmbeddedStateIsolationAndPersistence(t *testing.T) {
 	a, b := NewPlatformState(), NewPlatformState()
 	ctxA := WithPlatformRuntime(context.Background(), &PlatformRuntime{State: a})

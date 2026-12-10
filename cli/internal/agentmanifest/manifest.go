@@ -349,7 +349,7 @@ func buildMCPTools() []MCPTool {
 		{Name: "whodb_platform_source_constraints", Description: "Inspect editable hosted source field constraints in default platform MCP mode.", ReadOnly: true},
 		{Name: "whodb_platform_source_content", Description: "Read hosted source object content when supported in platform MCP mode; request content fields only when needed.", ReadOnly: true},
 		{Name: "whodb_platform_source_config", Description: "Inspect redacted hosted source config in default platform MCP mode; secrets are masked.", ReadOnly: true},
-		{Name: "whodb_platform_source_test", Description: "Test saved or draft hosted source connections in default platform MCP mode.", ReadOnly: true},
+		{Name: "whodb_platform_source_test", Description: "Probe a saved source or request approval to test a draft connection in hosted MCP.", ReadOnly: false},
 		{Name: "whodb_platform_secrets", Description: "List hosted secret metadata without secret values in default platform MCP mode; accepts fields for projection.", ReadOnly: true},
 		{Name: "whodb_platform_ai_providers", Description: "List hosted AI provider metadata without API keys in default platform MCP mode; accepts fields for projection.", ReadOnly: true},
 		{Name: "whodb_platform_ai_provider_models", Description: "List models for one hosted AI provider in default platform MCP mode.", ReadOnly: true},
@@ -400,7 +400,7 @@ func buildMCPTools() []MCPTool {
 		{Name: "whodb_platform_bundle_export", Description: "Export selected hosted project metadata as a portable bundle without secret values; uploaded file content is opt-in and capped.", ReadOnly: true},
 		{Name: "whodb_platform_bundle_import_plan", Description: "Plan a bundle import into the selected hosted project without executing writes.", ReadOnly: true},
 		{Name: "whodb_platform_bundle_import", Description: "Import a project bundle into the selected hosted project; returns a confirmation token by default and is hidden in --write-mode read-only and --safe-mode.", ReadOnly: false},
-		{Name: "whodb_platform_workflow_plan", Description: "Validate and persist a multi-step hosted platform workflow without executing writes.", ReadOnly: true},
+		{Name: "whodb_platform_workflow_plan", Description: "Validate and persist a multi-step hosted platform workflow without executing its steps.", ReadOnly: false},
 		{Name: "whodb_platform_workflow_recipe", Description: "Return a goal-oriented read-first recipe for ETL, ontology, application, or general platform workflows.", ReadOnly: true},
 		{Name: "whodb_platform_workflow_get", Description: "Read one persisted hosted platform workflow plan and step status without payload values.", ReadOnly: true},
 		{Name: "whodb_platform_workflow_list", Description: "List persisted hosted platform workflow plans for the selected workspace.", ReadOnly: true},
@@ -454,6 +454,11 @@ func buildMCPTools() []MCPTool {
 		MCPTool{Name: "whodb_platform_teams", Description: "List organization teams.", ReadOnly: true},
 		MCPTool{Name: "whodb_platform_team_members", Description: "List members of one organization team.", ReadOnly: true},
 	)
+	for _, w := range platformapi.NamedWrites() {
+		if !w.Existing {
+			tools = append(tools, MCPTool{Name: w.Name, Description: w.Description})
+		}
+	}
 	for _, capability := range platformapi.CapabilityReads {
 		tools = append(tools, MCPTool{Name: "whodb_platform_" + capability.Tool, Description: capability.Description, ReadOnly: true})
 	}

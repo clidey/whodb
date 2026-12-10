@@ -170,6 +170,9 @@ func platformApprovalRequest(ctx context.Context, req *mcp.CallToolRequest, toke
 	if action == nil {
 		return nil
 	}
+	if action.ApprovalTool != "" && action.ApprovalTool != req.Params.Name {
+		return nil
+	}
 	if form && platformDialogAllowed(ctx, action) {
 		state := platformStateFor(ctx)
 		state.mu.Lock()
@@ -262,6 +265,9 @@ func platformApprovalAnswer(ctx context.Context, req *mcp.CallToolRequest) (hand
 	action := pendingOwnedAction(ctx, token)
 	if action == nil {
 		return true, nil, ConfirmOutput{Error: "this write is no longer pending: it expired, was rejected or withdrawn, or already ran"}, nil
+	}
+	if (action.ApprovalTool != "" && req.Params.Name != action.ApprovalTool) || !matchesNamedWrite(req.Params.Name, action) {
+		return true, nil, ConfirmOutput{Error: "confirmation token belongs to another operation"}, nil
 	}
 	confirm := func() (bool, *mcp.CallToolResult, any, error) {
 		// The retried call's workspace argument is the write's own, already

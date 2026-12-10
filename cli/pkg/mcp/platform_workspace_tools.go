@@ -286,6 +286,7 @@ type PlatformChangeImpact struct {
 
 // PlatformWritePlan validates and summarizes a hosted write without executing it.
 type PlatformWritePlan struct {
+	Tool                 string                      `json:"tool,omitempty"`
 	Operation            string                      `json:"operation"`
 	Resource             string                      `json:"resource"`
 	Action               string                      `json:"action,omitempty"`
@@ -495,6 +496,15 @@ func HandlePlatformWritePlan(ctx context.Context, req *mcp.CallToolRequest, inpu
 			return nil, 0, false, err
 		}
 		plan := buildPlatformWritePlan(snapshot, session, spec, payload, input.ID)
+		catalog, filtered := ctx.Value(platformCatalogKey{}).(map[string]platformToolGuideTool)
+		for _, w := range platformapi.NamedWrites() {
+			if w.Spec == spec {
+				if _, enabled := catalog[w.Name]; !filtered || enabled {
+					plan.Tool = w.Name
+				}
+				break
+			}
+		}
 		plan.Preflight = platformWritePreflight(ctx, session, spec, payload, input.ID)
 		return plan, len(plan.Affected), false, nil
 	})

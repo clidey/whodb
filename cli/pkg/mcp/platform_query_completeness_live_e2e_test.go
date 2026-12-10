@@ -62,6 +62,7 @@ func TestPlatformMCP_RealQueryCompleteness(t *testing.T) {
 		}),
 	})
 	defer liveBestEffortGenericDelete(ctx, "ontology", entityID)
+	liveGrantOntologyRowEdits(t, ctx, entityID)
 	rows := []map[string]string{
 		{"id": "22222222-2222-4222-8222-000000000001", "target_id": "t-1"},
 		{"id": "22222222-2222-4222-8222-000000000002", "target_id": "t-2"},

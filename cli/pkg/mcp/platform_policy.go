@@ -151,17 +151,13 @@ type platformCatalogKey struct{}
 
 func platformPolicyMiddleware(options *SecurityOptions) mcp.Middleware {
 	catalog := platformGuideTools(options)
-	writes := map[string]bool{}
-	for _, tool := range platformToolDefinitions() {
-		writes[tool.Name] = tool.Annotations == nil || !tool.Annotations.ReadOnlyHint
-	}
 	return func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
 			write := false
 			name := ""
 			if call, ok := req.(*mcp.CallToolRequest); ok {
 				name = call.Params.Name
-				write = writes[name]
+				write = PlatformToolCallRequiresWrite(name, call.Params.Arguments, call.Params.RequestState)
 			}
 			ctx = context.WithValue(ctx, platformCatalogKey{}, catalog)
 			return next(context.WithValue(ctx, platformPolicyKey{}, platformPolicyRequest{policy: options.PlatformPolicy, write: write, tool: name}), method, req)

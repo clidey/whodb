@@ -41,8 +41,9 @@ var (
 // PlatformWorkflowStepInput describes one validated generic platform write in a workflow.
 type PlatformWorkflowStepInput struct {
 	ID             string         `json:"id" jsonschema:"Stable step id used for dependencies and retries."`
-	Operation      string         `json:"operation" jsonschema:"create, update, delete, or action"`
-	Resource       string         `json:"resource" jsonschema:"Platform resource such as dataset, transform, function, or app"`
+	Tool           string         `json:"tool,omitempty" jsonschema:"Individually advertised platform write tool for this step. Use the workflow payload format and target_id. Omit operation, resource and action when using tool."`
+	Operation      string         `json:"operation,omitempty" jsonschema:"Compatibility selector: create, update, delete, or action"`
+	Resource       string         `json:"resource,omitempty" jsonschema:"Platform resource such as dataset, transform, function, or app"`
 	Action         string         `json:"action,omitempty" jsonschema:"Action name when operation is action"`
 	TargetID       string         `json:"target_id,omitempty" jsonschema:"Existing resource id for update, delete, or action"`
 	TargetFromStep string         `json:"target_from_step,omitempty" jsonschema:"Use the result ID of this earlier create step as target_id."`
@@ -372,6 +373,20 @@ func validatePlatformWorkflowInput(input PlatformWorkflowPlanInput, session *pla
 			return platformWorkflowPlan{}, fmt.Errorf("duplicate workflow step id %q", id)
 		}
 		ids[id] = struct{}{}
+		if stepInput.Tool != "" {
+			if stepInput.Operation != "" || stepInput.Resource != "" || stepInput.Action != "" {
+				return platformWorkflowPlan{}, fmt.Errorf("step %q: supply tool alone as the operation selector", id)
+			}
+			index := slices.IndexFunc(platformapi.NamedWrites(), func(w platformapi.NamedWrite) bool { return w.Name == stepInput.Tool })
+			if index < 0 {
+				return platformWorkflowPlan{}, fmt.Errorf("step %q: unsupported workflow tool %q", id, stepInput.Tool)
+			}
+			write := platformapi.NamedWrites()[index]
+			stepInput.Operation, stepInput.Resource = write.Kind, write.Spec.Resource
+			if write.Kind == "action" {
+				stepInput.Action = write.Spec.Action
+			}
+		}
 		operation := normalizePlatformWriteToken(stepInput.Operation)
 		if operation != "create" && operation != "update" && operation != "delete" && operation != "action" {
 			return platformWorkflowPlan{}, fmt.Errorf("step %q has unsupported operation %q", id, stepInput.Operation)
@@ -536,6 +551,12 @@ func workflowOutputPlan(plan platformWorkflowPlan) map[string]any {
 	steps := make([]map[string]any, 0, len(plan.Steps))
 	for _, step := range plan.Steps {
 		entry := map[string]any{"id": step.ID, "operation": step.Operation, "resource": step.Resource, "status": step.Status, "changes": step.Changes}
+		for _, w := range platformapi.NamedWrites() {
+			if w.Kind == step.Operation && w.Spec.Resource == step.Resource && (step.Operation != "action" || w.Spec.Action == step.Action) {
+				entry["tool"] = w.Name
+				break
+			}
+		}
 		if step.Review != "" {
 			entry["review"] = step.Review
 		}
@@ -625,6 +646,13 @@ func HandlePlatformWorkflowPlan(ctx context.Context, req *mcp.CallToolRequest, i
 	session, err := loadPlatformWorkspace(ctx)
 	if err != nil {
 		return nil, PlatformWorkflowOutput{PlatformSetupGuidance: platformSetupGuidanceForCurrentConfig(ctx, requestID), Error: err.Error(), RequestID: requestID}, nil
+	}
+	if catalog, ok := ctx.Value(platformCatalogKey{}).(map[string]platformToolGuideTool); ok {
+		for _, step := range input.Steps {
+			if _, available := catalog[step.Tool]; step.Tool != "" && !available {
+				return nil, platformWorkflowError(fmt.Errorf("workflow tool %q is unavailable", step.Tool), requestID), nil
+			}
+		}
 	}
 	plan, err := validatePlatformWorkflowInput(input, session)
 	if err != nil {
@@ -953,9 +981,9 @@ func findWorkflowStep(steps []platformWorkflowStep, id string) *platformWorkflow
 
 func platformWorkflowToolDefinitions() []*mcp.Tool {
 	return []*mcp.Tool{
-		{Name: "whodb_platform_workflow_plan", Description: "Validate and persist a multi-step hosted WhoDB workflow without executing writes. Batch related writes for one review. Use target_from_step or payload objects like {\"$step_id\":\"create-app\"} for prior create results. Plans with staged file contents expire after one hour.", Annotations: platformReadOnlyAnnotations("Plan Hosted Platform Workflow")},
+		{Name: "whodb_platform_workflow_plan", Description: "Create a saved plan in WhoDB. Each step describes an individually available platform write. Planning saves step data and executes zero steps. Batch related writes for one review. Use target_from_step or payload objects like {\"$step_id\":\"create-app\"} for prior create results. Plans with staged file contents expire after one hour.", Annotations: &mcp.ToolAnnotations{Title: "Plan Hosted Platform Workflow", ReadOnlyHint: false, DestructiveHint: new(false), OpenWorldHint: new(true)}},
 		{Name: "whodb_platform_workflow_get", Description: "Read one hosted WhoDB workflow plan and its step status without returning payload values.", Annotations: platformReadOnlyAnnotations("Get Hosted Workflow Plan")},
 		{Name: "whodb_platform_workflow_list", Description: "List persisted hosted WhoDB workflow plans for the selected workspace.", Annotations: platformReadOnlyAnnotations("List Hosted Workflow Plans")},
-		{Name: "whodb_platform_workflow_apply", Description: "Request confirmation to apply or resume a hosted WhoDB workflow plan. Completed steps are skipped on retry.", Annotations: platformDestructiveAnnotations("Apply Hosted Platform Workflow")},
+		{Name: "whodb_platform_workflow_apply", Description: "Request approval to execute the specific named operations already recorded in a saved WhoDB plan. Completed steps are skipped on retry.", Annotations: platformDestructiveAnnotations("Apply Hosted Platform Workflow")},
 	}
 }

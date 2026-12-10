@@ -369,6 +369,18 @@ func TestPlatformCLI_ResourceLifecycleAndCapabilities(t *testing.T) {
 		"--property-json", `{"apiName":"label","displayName":"Label","description":"Label","columnName":"label","dataType":"String","isRequired":false,"visibility":"normal","isSearchable":true,"isSortable":true,"isEditOnly":false}`,
 	}, baseArgs...)...)
 	defer func() { bestEffortCLIResourceDelete(t, host, "ontology", ontologyID) }()
+	status := runJSONCommand[struct {
+		UserID string `json:"userId"`
+	}](t, "status", "--host", host, "--format", "json", "--quiet")
+	if status.UserID == "" {
+		t.Fatal("missing fixture owner ID")
+	}
+	grant, err := json.Marshal(map[string]string{"resourceType": "ontology_type", "resourceId": ontologyID, "subject": "user:" + status.UserID, "relation": "data_editor"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runMutationOK(t, append([]string{"resources", "action", "organization", "grant_access", "--payload-json", string(grant)}, baseArgs...)...)
+
 	ontology := runJSONCommand[platform.Ontology](t, "ontologies", "get", ontologyAPIName, "--host", host, "--format", "json", "--quiet")
 	if ontology.ID != ontologyID {
 		t.Fatalf("ontologies get by api name returned id %q, want %q", ontology.ID, ontologyID)

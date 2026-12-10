@@ -2,9 +2,11 @@ package mcp
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -200,15 +202,31 @@ func NewPlatformServer(readOnly bool, applicationVersion string) *mcp.Server {
 // PlatformToolRequiresWrite reports whether a platform tool needs write scope.
 // Unknown names fail closed so newly added tools cannot bypass hosted scope checks.
 func PlatformToolRequiresWrite(name string) bool {
-	if name == "whodb_platform_pending" || name == "whodb_platform_confirm" {
+	return !platformReadTools()[name]
+}
+
+var platformReadTools = sync.OnceValue(func() map[string]bool {
+	reads := map[string]bool{}
+	for _, tool := range platformToolDefinitions() {
+		reads[tool.Name] = tool.Annotations != nil && tool.Annotations.ReadOnlyHint
+	}
+	delete(reads, "whodb_platform_pending")
+	return reads
+})
+
+// PlatformToolCallRequiresWrite accounts for saved-source probes and approval
+// responses. Missing or malformed arguments never authorize a draft probe.
+func PlatformToolCallRequiresWrite(name string, arguments json.RawMessage, requestState string) bool {
+	if requestState != "" {
 		return true
 	}
-	for _, tool := range platformToolDefinitions() {
-		if tool.Name == name {
-			return tool.Annotations == nil || !tool.Annotations.ReadOnlyHint
-		}
+	if name != "whodb_platform_source_test" {
+		return PlatformToolRequiresWrite(name)
 	}
-	return true
+	var input struct {
+		Source string `json:"source"`
+	}
+	return json.Unmarshal(arguments, &input) != nil || strings.TrimSpace(input.Source) == ""
 }
 
 // PlatformToolRequiresState reports whether a tool reads or changes durable MCP

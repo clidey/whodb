@@ -174,6 +174,7 @@ var GenericWriteSpecs = map[string]GenericWriteSpec{
 
 // PayloadShapes describes payload_json shapes for common hosted platform writes.
 var PayloadShapes = map[string]PayloadShape{
+	"action:apply_behaviors:ontology": {Key: "action:apply_behaviors:ontology", Resource: "ontology", Action: "apply_behaviors", Description: "Apply a behavior manifest to ontologies in the selected project.", Fields: []PayloadField{{Name: "manifest", Type: "JSON", Required: true, Description: "Ontology behavior manifest to apply."}}},
 	"action:authorize:oauth_secret": {
 		Key: "action:authorize:oauth_secret", Resource: "oauth_secret", Action: "authorize",
 		Description: "Start consent for an existing OAuth secret. After confirmation, open the one-time authorization_url in a browser signed in as the same WhoDB user.",

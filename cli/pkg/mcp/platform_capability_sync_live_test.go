@@ -165,6 +165,7 @@ func TestPlatformCapabilities_RealStack(t *testing.T) {
 		"properties": []any{map[string]any{"apiName": "id", "displayName": "ID", "description": "ID", "columnName": "id", "dataType": "String", "isRequired": true, "visibility": "normal", "isSearchable": true, "isSortable": true, "isEditOnly": false}}, "links": []any{},
 	}})
 	defer liveBestEffortGenericDelete(ctx, "ontology", ontology)
+	liveGrantOntologyRowEdits(t, ctx, ontology)
 	for _, value := range []string{uuid.NewString(), uuid.NewString(), uuid.NewString()} {
 		liveMustGenericWrite(t, ctx, "platform_action", "action", PlatformGenericWriteInput{Resource: "ontology", Action: "add_record", ID: ontology, Payload: map[string]any{"values": []any{map[string]any{"Key": "id", "Value": value}}}})
 	}
