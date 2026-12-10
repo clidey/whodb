@@ -24,3 +24,11 @@ minimumReleaseAgeExclude:
   - '@clidey/ux'
   - '@clidey/deptrust'
   - '@clidey/connparse'
+
+# nyc, test-exclude and graphql-config are at their newest releases and still
+# ask for glob 13 and minimatch 10, which have no release with the fixes for
+# GHSA-c6wh-w8c3-cv3g, GHSA-qxr8-q827-836c, GHSA-g3hv-75wg-m249 and
+# GHSA-c859-jr93-m5j4. Drop these when the parents move on.
+overrides:
+  'glob@13': ^14.0.6
+  'minimatch@10': ^11.0.8

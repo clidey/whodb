@@ -6,3 +6,8 @@ allowBuilds:
 
 minimumReleaseAgeExclude:
   - '@clidey/dory@1.19.0'
+
+# css-select 5, the newest that node-html-parser accepts, still asks for
+# css-what 6, which has no release with the fix for GHSA-4x64-245j-54h4.
+overrides:
+  'css-what@6': ^8.1.0
