@@ -3,6 +3,10 @@ minimumReleaseAge: 10080
 blockExoticSubdeps: true
 
 trustPolicy: "no-downgrade"
+# chromium-bidi moved into the Chromium tree in September 2026 and is published
+# from Chromium's build system, which cannot attach npm provenance.
+trustPolicyExclude:
+  - chromium-bidi
 
 strictDepBuilds: true
 
