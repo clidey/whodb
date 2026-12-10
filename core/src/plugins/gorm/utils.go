@@ -28,7 +28,7 @@ import (
 	"strings"
 	"time"
 
-	mapset "github.com/deckarep/golang-set/v2"
+	mapset "github.com/deckarep/golang-set/v3"
 	"github.com/dromara/carbon/v2"
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
@@ -111,10 +111,10 @@ func (p *GormPlugin) GetPrimaryKeyColumns(db *gorm.DB, schema string, tableName 
 
 // GetColumnTypes uses GORM's Migrator when possible, falls back to raw SQL
 func (p *GormPlugin) GetColumnTypes(db *gorm.DB, schema, tableName string) (map[string]ColumnTypeInfo, error) {
-	migrator := NewMigratorHelper(db, p.GormPluginFunctions)
+	migrator := NewMigratorHelper(p.GormPluginFunctions)
 
-	fullTableName := p.FormTableName(schema, tableName)
-	return migrator.GetColumnTypes(fullTableName)
+	builder := p.GormPluginFunctions.CreateSQLBuilder(db)
+	return migrator.GetColumnTypes(builder.GetTableQuery(schema, tableName), schema, tableName)
 }
 
 // typeConverter defines how to handle null values and value conversion for a type category.
@@ -328,8 +328,8 @@ func convertDate(p *GormPlugin, value, _, _ string, isNullable bool) (any, error
 }
 
 func convertDateTime(p *GormPlugin, value, baseType, _ string, isNullable bool) (any, error) {
-	// TIME-only and YEAR types pass through as strings
-	if baseType == "TIME" || baseType == "TIME WITH TIME ZONE" || baseType == "YEAR" {
+	// TIME-only, YEAR and INTERVAL types pass through as strings
+	if baseType == "TIME" || baseType == "TIME WITH TIME ZONE" || baseType == "YEAR" || strings.HasPrefix(baseType, "INTERVAL") {
 		if isNullable {
 			return sql.NullString{String: value, Valid: true}, nil
 		}

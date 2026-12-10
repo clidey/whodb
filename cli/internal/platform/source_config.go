@@ -120,8 +120,15 @@ func SourceConfigFieldSecret(key string, sourceType *SourceType) bool {
 			}
 		}
 	}
+	return secretSourceKeyName(key)
+}
+
+// secretSourceKeyName reports whether a field name describes secret material.
+// It backs up the declared field kind for advanced keys the source type does
+// not declare, such as TLS client keys and service-account credentials.
+func secretSourceKeyName(key string) bool {
 	normalized := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(key), "_", " "))
-	for _, part := range []string{"password", "secret", "token", "private key"} {
+	for _, part := range []string{"password", "secret", "token", "private key", "privatekey", "client key", "key content", "api key", "apikey", "access key", "accesskey", "credential"} {
 		if strings.Contains(normalized, part) {
 			return true
 		}
@@ -134,11 +141,5 @@ func SourceFieldSecret(field SourceConnectionField) bool {
 	if strings.EqualFold(field.Kind, "Password") {
 		return true
 	}
-	normalized := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(field.Key), "_", " "))
-	for _, part := range []string{"password", "secret", "token", "private key"} {
-		if strings.Contains(normalized, part) {
-			return true
-		}
-	}
-	return false
+	return secretSourceKeyName(field.Key)
 }

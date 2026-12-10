@@ -139,15 +139,6 @@ test.describe("Accessibility (axe-core)", () => {
       await runAxeScan(page, testInfo, "explore");
     });
 
-    test("search intellisense dropdown has no critical violations", async ({ whodb, page }, testInfo) => {
-      await whodb.data(db.testTable.name);
-      await page.locator('[data-testid="table-search"]').click();
-      await page.locator('[data-testid="table-search"]').fill("id ");
-      await page.locator('[data-testid="search-intellisense-dropdown"]').waitFor({ timeout: 15_000 });
-      await runAxeScan(page, testInfo, "search-intellisense");
-      await page.keyboard.press("Escape");
-    });
-
     test("context menu has no critical violations", async ({ whodb, page }, testInfo) => {
       await whodb.data(db.testTable.name);
       await whodb.openContextMenu(0);
@@ -283,54 +274,6 @@ test.describe("Accessibility (axe-core)", () => {
       await runAxeScan(page, testInfo, "settings");
     });
 
-    test("settings cloud providers section has no critical violations", async ({ whodb, page }, testInfo) => {
-      const enableCloudProviders = async (route) => {
-        let postData;
-        try {
-          postData = route.request().postDataJSON();
-        } catch {
-          return route.fallback();
-        }
-
-        const op = postData?.operationName;
-        if (op === "SettingsConfig") {
-          return route.fulfill({
-            contentType: "application/json",
-            body: JSON.stringify({
-              data: {
-                SettingsConfig: {
-                  MetricsEnabled: "false",
-                  CloudProvidersEnabled: true,
-                  AWSProviderEnabled: true,
-                  AzureProviderEnabled: true,
-                  GCPProviderEnabled: true,
-                  DisableCredentialForm: false,
-                  EnableNewUI: true,
-                  MaxPageSize: 10000,
-                  __typename: "SettingsConfig",
-                },
-              },
-            }),
-          });
-        }
-        if (op === "GetCloudProviders") {
-          return route.fulfill({
-            contentType: "application/json",
-            body: JSON.stringify({ data: { CloudProviders: [] } }),
-          });
-        }
-
-        return route.fallback();
-      };
-
-      await page.route("**/api/query", enableCloudProviders);
-      await whodb.goto("settings");
-      await page.waitForURL(/\/settings/, { timeout: 15_000 });
-      await page.locator('[data-testid="add-first-aws-provider"]').waitFor({ timeout: 15_000 });
-      await runAxeScan(page, testInfo, "settings-cloud-providers");
-      await page.unroute("**/api/query", enableCloudProviders);
-    });
-
     test("contact-us page has no critical violations", async ({ whodb, page }, testInfo) => {
       await whodb.goto("contact-us");
       await page.waitForURL(/\/contact-us/, { timeout: 15_000 });
@@ -405,7 +348,7 @@ test.describe("Accessibility (axe-core)", () => {
       await page.route("**/api/query", handleHealth);
 
       await page.goto(whodb.url("/storage-unit"));
-      await page.getByRole("heading", { name: "Server Unavailable" }).waitFor({ timeout: 15_000 });
+      await page.getByRole("heading", { name: "We're having trouble connecting" }).waitFor({ timeout: 15_000 });
       await runAxeScan(page, testInfo, "server-down-overlay");
       await page.unroute("**/api/query", handleHealth);
     });

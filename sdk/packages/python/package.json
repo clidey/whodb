@@ -1,0 +1,10 @@
+{
+  "name": "@clidey/whodb-python-harness",
+  "private": true,
+  "version": "0.0.0",
+  "description": "pnpm harness for the whodb Python package — real metadata lives in pyproject.toml",
+  "scripts": {
+    "lint": "bash scripts/with-venv.sh ruff check .",
+    "test": "bash scripts/with-venv.sh python -m unittest discover tests"
+  }
+}

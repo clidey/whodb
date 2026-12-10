@@ -21,6 +21,7 @@ import (
 
 	"github.com/clidey/whodb/core/src/engine"
 	"github.com/clidey/whodb/core/src/log"
+	"github.com/clidey/whodb/core/src/sqlident"
 )
 
 // YugabyteDBPlugin reuses the PostgreSQL runtime while using YugabyteDB-safe
@@ -58,23 +59,28 @@ func (p *YugabyteDBPlugin) GetTableNameAndAttributes(rows *sql.Rows) (string, []
 	}
 }
 
-// GetPrimaryKeyColQuery returns primary key columns through information_schema.
+// GetPrimaryKeyColQuery returns primary key columns in key order from
+// pg_constraint. information_schema.table_constraints lists a constraint only
+// to the table owner and to roles holding more than SELECT, so a read-only
+// user would see no primary key.
 func (p *YugabyteDBPlugin) GetPrimaryKeyColQuery() string {
 	return `
 		SELECT
-			kcu.column_name
-		FROM
-			information_schema.table_constraints tc
-		JOIN information_schema.key_column_usage kcu
-			ON tc.constraint_name = kcu.constraint_name
-			AND tc.table_schema = kcu.table_schema
-			AND tc.table_name = kcu.table_name
+			att.attname
+		FROM pg_constraint con
+		JOIN pg_class tbl
+			ON tbl.oid = con.conrelid
+		JOIN pg_namespace ns
+			ON ns.oid = tbl.relnamespace
+		CROSS JOIN generate_series(1, 32) AS key_position(n)
+		JOIN pg_attribute att
+			ON att.attrelid = tbl.oid AND att.attnum = con.conkey[key_position.n]
 		WHERE
-			tc.constraint_type = 'PRIMARY KEY'
-			AND tc.table_schema = ?
-			AND tc.table_name = ?
+			con.contype = 'p'
+			AND ns.nspname = ?
+			AND tbl.relname = ?
 		ORDER BY
-			kcu.ordinal_position;
+			key_position.n;
 	`
 }
 
@@ -82,6 +88,7 @@ func (p *YugabyteDBPlugin) GetPrimaryKeyColQuery() string {
 // connection and query runtime with YugabyteDB-specific metadata hooks.
 func NewYugabyteDBPlugin() *engine.Plugin {
 	yugabyteDBPlugin := &YugabyteDBPlugin{}
+	yugabyteDBPlugin.ConfigureIdentifierQuoting(sqlident.DoubleQuote)
 	yugabyteDBPlugin.Type = engine.DatabaseType_YugabyteDB
 	yugabyteDBPlugin.PluginFunctions = yugabyteDBPlugin
 	yugabyteDBPlugin.GormPluginFunctions = yugabyteDBPlugin

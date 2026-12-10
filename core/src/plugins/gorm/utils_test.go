@@ -126,6 +126,28 @@ func TestConvertStringValue_NullableCaseInsensitive(t *testing.T) {
 	}
 }
 
+func TestConvertStringValue_IntervalPassesThroughAsString(t *testing.T) {
+	p := newTestPlugin()
+
+	for _, columnType := range []string{"INTERVAL", "interval", "INTERVAL DAY TO SECOND"} {
+		val, err := p.ConvertStringValue("1 day", columnType, false)
+		if err != nil {
+			t.Fatalf("%s: unexpected error: %v", columnType, err)
+		}
+		if val != "1 day" {
+			t.Fatalf("%s: expected the interval text unchanged, got %#v", columnType, val)
+		}
+	}
+
+	val, err := p.ConvertStringValue("1 day", "INTERVAL", true)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if ns, ok := val.(sql.NullString); !ok || !ns.Valid || ns.String != "1 day" {
+		t.Fatalf("expected a valid NullString, got %#v", val)
+	}
+}
+
 func TestConvertArrayValue_NoInfiniteRecursion(t *testing.T) {
 	p := newTestPlugin()
 

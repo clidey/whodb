@@ -16,20 +16,36 @@
 
 package common
 
-// EscapeFormula escapes values that could be interpreted as formulas in spreadsheet applications
+import "github.com/clidey/whodb/core/src/source"
+
+// EscapeFormula prefixes a value with a single quote when a spreadsheet would
+// otherwise read it as a formula. CSV writers call it for free-text cells only:
+// numbers, dates and other typed values keep their leading sign.
 func EscapeFormula(value string) string {
 	if len(value) == 0 {
 		return value
 	}
 
-	// Check if the first character is a formula indicator
-	firstChar := value[0]
-	if firstChar == '=' || firstChar == '+' || firstChar == '-' || firstChar == '@' || firstChar == '\t' || firstChar == '\r' {
-		// Prefix with single quote to prevent formula execution
+	switch value[0] {
+	case '=', '+', '-', '@', '\t', '\r':
 		return "'" + value
 	}
-
 	return value
+}
+
+// EscapeFormulaRow returns a CSV row with its free-text cells guarded by
+// EscapeFormula. kinds says what each cell holds; a nil kinds slice marks
+// every cell as free text.
+func EscapeFormulaRow(row []string, kinds []source.CellKind) []string {
+	escaped := make([]string, len(row))
+	for i, value := range row {
+		if kinds == nil || kinds[i].FreeText() {
+			escaped[i] = EscapeFormula(value)
+		} else {
+			escaped[i] = value
+		}
+	}
+	return escaped
 }
 
 // FormatCSVHeader creates a header with the column name.

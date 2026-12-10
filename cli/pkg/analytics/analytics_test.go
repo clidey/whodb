@@ -102,6 +102,84 @@ func TestMergeProps_NilInput(t *testing.T) {
 	}
 }
 
+func TestOperationPropertiesDistinguishFailureConfirmationAndUnknownSizes(t *testing.T) {
+	t.Run("query failure", func(t *testing.T) {
+		props := mergeProps(map[string]any{
+			"success": false, "duration_ms": int64(3500), "execution_mode": "tui",
+			"row_count": 0, "error_code": "timeout",
+		})
+		if props["outcome"] != "failure" || props["client_type"] != "cli" || props["execution_mode"] != "tui" {
+			t.Fatalf("incorrect failure attribution: %#v", props)
+		}
+		if props["duration_bucket"] != "3s_10s" || props["slow"] != true || props["row_count_bucket"] != "zero" {
+			t.Fatalf("incorrect workload buckets: %#v", props)
+		}
+	})
+	t.Run("write awaiting confirmation", func(t *testing.T) {
+		props := mergeProps(map[string]any{
+			"client_type": "mcp", "execution_mode": "mcp", "success": true,
+			"confirmation_required": true, "duration_ms": int64(0),
+		})
+		if props["outcome"] != "confirmation_required" || props["client_type"] != "mcp" || props["slow"] != false {
+			t.Fatalf("confirmation was classified as an executed operation: %#v", props)
+		}
+	})
+	t.Run("unknown export size", func(t *testing.T) {
+		props := mergeProps(map[string]any{"row_count": -1})
+		if _, exists := props["row_count_bucket"]; exists {
+			t.Fatal("unknown result size must not become a zero-row result")
+		}
+		if _, exists := props["outcome"]; exists {
+			t.Fatal("an event without an outcome must remain unclassified")
+		}
+	})
+}
+
+func TestMCPToolCallPropertiesClassifyFailuresWithoutRawErrors(t *testing.T) {
+	tests := []struct {
+		name    string
+		success bool
+		props   map[string]any
+		code    string
+		denied  bool
+	}{
+		{name: "query execution failure", props: map[string]any{"error_type": "execution"}, code: "execution"},
+		{name: "platform session failure", props: map[string]any{"error_type": "platform_session"}, code: "platform_session"},
+		{name: "blocked SQL", props: map[string]any{"error_type": "security"}, code: "security", denied: true},
+		{name: "disallowed connection", props: map[string]any{"error_type": "connection_not_allowed"}, code: "connection_not_allowed", denied: true},
+		{name: "unrecognized failure", props: map[string]any{"error_type": "connection string with secrets"}, code: "internal_error"},
+		{name: "failure without type", code: "internal_error"},
+		{name: "successful tool response", success: true, props: map[string]any{"confirmation_required": true}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			props := mcpToolCallProperties("query", "request-1", tt.success, 42, tt.props)
+			if props["client_type"] != "mcp" || props["execution_mode"] != "mcp" {
+				t.Fatalf("missing MCP attribution: %#v", props)
+			}
+			if tt.success {
+				if _, exists := props["error_code"]; exists {
+					t.Fatalf("successful tool call must not have an error code: %#v", props)
+				}
+				if props["outcome"] != "confirmation_required" {
+					t.Fatalf("confirmation preview was misclassified: %#v", props)
+				}
+				return
+			}
+			outcome := "failure"
+			if tt.denied {
+				outcome = "denied"
+			}
+			if props["error_code"] != tt.code || props["error_type"] != tt.code || props["outcome"] != outcome {
+				t.Fatalf("failure classification = %#v, want code %q", props, tt.code)
+			}
+			if got := props["denied"] == true; got != tt.denied {
+				t.Fatalf("denied = %t, want %t: %#v", got, tt.denied, props)
+			}
+		})
+	}
+}
+
 // Test that tracking functions don't panic when analytics is not initialized
 func TestTrackFunctions_NoPanicWhenUninitialized(t *testing.T) {
 	ctx := context.Background()

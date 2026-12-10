@@ -41,9 +41,10 @@ var (
 	platformBundleToProject    string
 )
 
-var resourcesExportCmd = &cobra.Command{
+var projectsExportCmd = &cobra.Command{
 	Use:           "export",
-	Short:         "Export hosted WhoDB project metadata as a portable bundle",
+	Short:         "Export the selected hosted WhoDB project's metadata as a portable bundle",
+	Long:          "Export project metadata for migration. Secret values and provider keys are omitted; uploaded file bytes require --include-files.",
 	SilenceUsage:  true,
 	SilenceErrors: true,
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -51,19 +52,10 @@ var resourcesExportCmd = &cobra.Command{
 	},
 }
 
-var resourcesDiffCmd = &cobra.Command{
-	Use:           "diff",
-	Short:         "Show what a hosted WhoDB project bundle import would change",
-	SilenceUsage:  true,
-	SilenceErrors: true,
-	RunE: func(cmd *cobra.Command, args []string) error {
-		return runPlatformBundlePlan(cmd, true)
-	},
-}
-
-var resourcesImportCmd = &cobra.Command{
+var projectsImportCmd = &cobra.Command{
 	Use:           "import",
-	Short:         "Import hosted WhoDB project metadata from a portable bundle",
+	Short:         "Import a portable metadata bundle into the selected hosted WhoDB project",
+	Long:          "Import a project export into the selected project.",
 	SilenceUsage:  true,
 	SilenceErrors: true,
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -71,28 +63,8 @@ var resourcesImportCmd = &cobra.Command{
 	},
 }
 
-var backupProjectCmd = &cobra.Command{
-	Use:           "backup-project",
-	Short:         "Back up the selected hosted WhoDB project as a portable bundle",
-	SilenceUsage:  true,
-	SilenceErrors: true,
-	RunE: func(cmd *cobra.Command, args []string) error {
-		return runPlatformBundleExport(cmd)
-	},
-}
-
-var restoreProjectCmd = &cobra.Command{
-	Use:           "restore-project",
-	Short:         "Restore a hosted WhoDB project from a portable bundle",
-	SilenceUsage:  true,
-	SilenceErrors: true,
-	RunE: func(cmd *cobra.Command, args []string) error {
-		return runPlatformBundlePlan(cmd, platformImportDryRun)
-	},
-}
-
-var cloneProjectCmd = &cobra.Command{
-	Use:           "clone-project",
+var projectsCloneCmd = &cobra.Command{
+	Use:           "clone",
 	Short:         "Clone the selected hosted WhoDB project bundle into an existing target project",
 	SilenceUsage:  true,
 	SilenceErrors: true,
@@ -186,7 +158,7 @@ func runPlatformBundlePlan(cmd *cobra.Command, dryRun bool) error {
 		return err
 	}
 	if !dryRun && !platformWriteYes {
-		return fmt.Errorf("import requires --yes; run resources diff --file %s first to review the plan", platformBundlePath)
+		return fmt.Errorf("import requires --yes; run projects import --dry-run --file %s first to review the plan", platformBundlePath)
 	}
 	if !dryRun {
 		executePlatformBundlePlanCLI(ctx, session, project.ID, plan)
@@ -292,7 +264,7 @@ func executePlatformBundlePlanCLI(ctx context.Context, session *platformSession,
 			action.Action = "created"
 			continue
 		}
-		spec, variables, err := buildGenericResourceVariables(projectID, genericResourceWriteInput{Resource: action.Resource, Action: action.Action, ID: action.TargetID}, platform.BundleMutationPayload(action))
+		spec, variables, err := buildGenericResourceVariables(session.Host.DefaultOrgID, projectID, genericResourceWriteInput{Resource: action.Resource, Action: action.Action, ID: action.TargetID}, platform.BundleMutationPayload(action))
 		if err != nil {
 			action.Action = "failed"
 			action.Reason = err.Error()

@@ -41,7 +41,11 @@ type GenericWriteSpec struct {
 	Mutation        string
 	Mode            GenericWriteMode
 	NeedsID         bool
+	IdentityField   string
 	InjectProjectID bool
+	// InjectOrgID fills orgId from the selected organization when the payload
+	// does not provide one.
+	InjectOrgID bool
 }
 
 // PayloadShape describes the payload_json object expected for one generic write.
@@ -65,6 +69,8 @@ type PayloadField struct {
 
 // GenericWriteSpecs maps operation/resource tokens to hosted platform mutations.
 var GenericWriteSpecs = map[string]GenericWriteSpec{
+	"action:authorize:oauth_secret":               {Resource: "oauth_secret", Action: "authorize", Mutation: "AuthorizeOAuthSecret", Mode: GenericWriteModeDirect, NeedsID: true, InjectProjectID: true},
+	"create:oauth_secret":                         {Resource: "oauth_secret", Action: "create", Mutation: "CreateOAuthSecret", Mode: GenericWriteModeInput, InjectProjectID: true},
 	"create:secret":                               {Resource: "secret", Action: "create", Mutation: "CreateSecret", Mode: GenericWriteModeInput, InjectProjectID: true},
 	"update:secret":                               {Resource: "secret", Action: "update", Mutation: "UpdateSecret", Mode: GenericWriteModeInput, NeedsID: true, InjectProjectID: true},
 	"delete:secret":                               {Resource: "secret", Action: "delete", Mutation: "DeleteSecret", Mode: GenericWriteModeProjectID, NeedsID: true},
@@ -79,6 +85,9 @@ var GenericWriteSpecs = map[string]GenericWriteSpec{
 	"action:add_record:ontology":                  {Resource: "ontology", Action: "add_record", Mutation: "OntologyAddRow", Mode: GenericWriteModeDirect, NeedsID: true, InjectProjectID: true},
 	"action:update_record:ontology":               {Resource: "ontology", Action: "update_record", Mutation: "OntologyUpdateRow", Mode: GenericWriteModeDirect, NeedsID: true, InjectProjectID: true},
 	"action:delete_record:ontology":               {Resource: "ontology", Action: "delete_record", Mutation: "OntologyDeleteRow", Mode: GenericWriteModeDirect, NeedsID: true, InjectProjectID: true},
+	"action:apply_behaviors:ontology":             {Resource: "ontology", Action: "apply_behaviors", Mutation: "ApplyOntologyBehaviors", Mode: GenericWriteModeDirect, InjectProjectID: true},
+	"action:save_behavior:ontology":               {Resource: "ontology", Action: "save_behavior", Mutation: "SaveBehavior", Mode: GenericWriteModeInput, NeedsID: true, IdentityField: "ontologyId", InjectProjectID: true},
+	"action:execute_behavior:ontology":            {Resource: "ontology", Action: "execute_behavior", Mutation: "ExecuteOntologyAction", Mode: GenericWriteModeInput, NeedsID: true, IdentityField: "ontologyId", InjectProjectID: true},
 	"create:dataset":                              {Resource: "dataset", Action: "create", Mutation: "CreateDataset", Mode: GenericWriteModeInput, InjectProjectID: true},
 	"update:dataset":                              {Resource: "dataset", Action: "update", Mutation: "UpdateDataset", Mode: GenericWriteModeInput, NeedsID: true, InjectProjectID: true},
 	"delete:dataset":                              {Resource: "dataset", Action: "delete", Mutation: "DeleteDataset", Mode: GenericWriteModeProjectID, NeedsID: true},
@@ -109,6 +118,7 @@ var GenericWriteSpecs = map[string]GenericWriteSpec{
 	"action:restore:app":                          {Resource: "app", Action: "restore", Mutation: "RestoreApp", Mode: GenericWriteModeProjectID, NeedsID: true},
 	"action:purge:app":                            {Resource: "app", Action: "purge", Mutation: "PurgeApp", Mode: GenericWriteModeProjectID, NeedsID: true},
 	"action:generate:app":                         {Resource: "app", Action: "generate", Mutation: "GenerateApp", Mode: GenericWriteModeInput, InjectProjectID: true},
+	"action:clone:app":                            {Resource: "app", Action: "clone", Mutation: "CloneApp", Mode: GenericWriteModeDirect, InjectProjectID: true},
 	"action:upsert_file:app":                      {Resource: "app", Action: "upsert_file", Mutation: "UpsertAppFile", Mode: GenericWriteModeDirect, InjectProjectID: true},
 	"action:delete_file:app":                      {Resource: "app", Action: "delete_file", Mutation: "DeleteAppFile", Mode: GenericWriteModeDirect, InjectProjectID: true},
 	"action:restore_version_to_draft:app":         {Resource: "app", Action: "restore_version_to_draft", Mutation: "RestoreAppVersionToDraft", Mode: GenericWriteModeDirect, InjectProjectID: true},
@@ -125,7 +135,7 @@ var GenericWriteSpecs = map[string]GenericWriteSpec{
 	"action:restore_version_to_draft:ontology":    {Resource: "ontology", Action: "restore_version_to_draft", Mutation: "RestoreOntologyVersionToDraft", Mode: GenericWriteModeDirect, InjectProjectID: true},
 	"action:restore_version_to_draft:dataset":     {Resource: "dataset", Action: "restore_version_to_draft", Mutation: "RestoreDatasetVersionToDraft", Mode: GenericWriteModeDirect, InjectProjectID: true},
 	"action:restore_version_to_draft:transform":   {Resource: "transform", Action: "restore_version_to_draft", Mutation: "RestoreTransformVersionToDraft", Mode: GenericWriteModeDirect, InjectProjectID: true},
-	"create:package":                              {Resource: "package", Action: "create", Mutation: "CreatePackage", Mode: GenericWriteModeInput, InjectProjectID: true},
+	"create:package":                              {Resource: "package", Action: "create", Mutation: "CreatePackage", Mode: GenericWriteModeInput},
 	"action:install:package":                      {Resource: "package", Action: "install", Mutation: "InstallPackage", Mode: GenericWriteModeInput},
 	"action:install_shared:package":               {Resource: "package", Action: "install_shared", Mutation: "InstallSharedPackage", Mode: GenericWriteModeInput},
 	"action:update_installation:package":          {Resource: "package", Action: "update_installation", Mutation: "UpdatePackageInstallation", Mode: GenericWriteModeInput},
@@ -133,23 +143,23 @@ var GenericWriteSpecs = map[string]GenericWriteSpec{
 	"action:import:package":                       {Resource: "package", Action: "import", Mutation: "ImportPackage", Mode: GenericWriteModeInput},
 	"action:import_shared:package":                {Resource: "package", Action: "import_shared", Mutation: "ImportSharedPackage", Mode: GenericWriteModeInput},
 	"action:create_share:package":                 {Resource: "package", Action: "create_share", Mutation: "CreatePackageShare", Mode: GenericWriteModeInput},
-	"action:rename:organization":                  {Resource: "organization", Action: "rename", Mutation: "RenameOrganization", Mode: GenericWriteModeDirect},
-	"action:delete:organization":                  {Resource: "organization", Action: "delete", Mutation: "DeleteOrganization", Mode: GenericWriteModeDirect},
-	"action:upsert_domain:organization":           {Resource: "organization", Action: "upsert_domain", Mutation: "UpsertOrganizationDomain", Mode: GenericWriteModeDirect},
+	"action:rename:organization":                  {Resource: "organization", Action: "rename", Mutation: "RenameOrganization", Mode: GenericWriteModeDirect, InjectOrgID: true},
+	"action:delete:organization":                  {Resource: "organization", Action: "delete", Mutation: "DeleteOrganization", Mode: GenericWriteModeDirect, InjectOrgID: true},
+	"action:upsert_domain:organization":           {Resource: "organization", Action: "upsert_domain", Mutation: "UpsertOrganizationDomain", Mode: GenericWriteModeDirect, InjectOrgID: true},
 	"action:delete_domain:organization":           {Resource: "organization", Action: "delete_domain", Mutation: "DeleteOrganizationDomain", Mode: GenericWriteModeID, NeedsID: true},
-	"action:create_sso:organization":              {Resource: "organization", Action: "create_sso", Mutation: "CreateOrganizationSSOProvider", Mode: GenericWriteModeDirect},
+	"action:create_sso:organization":              {Resource: "organization", Action: "create_sso", Mutation: "CreateOrganizationSSOProvider", Mode: GenericWriteModeDirect, InjectOrgID: true},
 	"action:update_sso:organization":              {Resource: "organization", Action: "update_sso", Mutation: "UpdateOrganizationSSOProvider", Mode: GenericWriteModeDirect, NeedsID: true},
 	"action:delete_sso:organization":              {Resource: "organization", Action: "delete_sso", Mutation: "DeleteOrganizationSSOProvider", Mode: GenericWriteModeID, NeedsID: true},
-	"action:invite_user:organization":             {Resource: "organization", Action: "invite_user", Mutation: "InviteUser", Mode: GenericWriteModeInput},
-	"action:reinvite_user:organization":           {Resource: "organization", Action: "reinvite_user", Mutation: "ReinviteUser", Mode: GenericWriteModeDirect},
-	"action:remove_user:organization":             {Resource: "organization", Action: "remove_user", Mutation: "RemoveUser", Mode: GenericWriteModeDirect},
+	"action:invite_user:organization":             {Resource: "organization", Action: "invite_user", Mutation: "InviteUser", Mode: GenericWriteModeInput, InjectOrgID: true},
+	"action:reinvite_user:organization":           {Resource: "organization", Action: "reinvite_user", Mutation: "ReinviteUser", Mode: GenericWriteModeDirect, InjectOrgID: true},
+	"action:remove_user:organization":             {Resource: "organization", Action: "remove_user", Mutation: "RemoveUser", Mode: GenericWriteModeDirect, InjectOrgID: true},
 	"action:grant_access:organization":            {Resource: "organization", Action: "grant_access", Mutation: "GrantAccess", Mode: GenericWriteModeInput},
 	"action:revoke_access:organization":           {Resource: "organization", Action: "revoke_access", Mutation: "RevokeAccess", Mode: GenericWriteModeInput},
 	"action:share_by_email:resource":              {Resource: "resource", Action: "share_by_email", Mutation: "ShareByEmail", Mode: GenericWriteModeDirect},
 	"action:transfer_ownership_by_email:resource": {Resource: "resource", Action: "transfer_ownership_by_email", Mutation: "TransferOwnershipByEmail", Mode: GenericWriteModeDirect},
 	"action:transfer_ownership:resource":          {Resource: "resource", Action: "transfer_ownership", Mutation: "TransferOwnership", Mode: GenericWriteModeDirect},
 	"action:claim_orphan:resource":                {Resource: "resource", Action: "claim_orphan", Mutation: "ClaimOrphan", Mode: GenericWriteModeDirect},
-	"action:create_team:organization":             {Resource: "organization", Action: "create_team", Mutation: "CreateTeam", Mode: GenericWriteModeDirect},
+	"action:create_team:organization":             {Resource: "organization", Action: "create_team", Mutation: "CreateTeam", Mode: GenericWriteModeDirect, InjectOrgID: true},
 	"action:delete_team:organization":             {Resource: "organization", Action: "delete_team", Mutation: "DeleteTeam", Mode: GenericWriteModeID, NeedsID: true},
 	"action:add_team_member:organization":         {Resource: "organization", Action: "add_team_member", Mutation: "AddTeamMember", Mode: GenericWriteModeDirect},
 	"action:remove_team_member:organization":      {Resource: "organization", Action: "remove_team_member", Mutation: "RemoveTeamMember", Mode: GenericWriteModeDirect},
@@ -159,10 +169,27 @@ var GenericWriteSpecs = map[string]GenericWriteSpec{
 	"action:test:function":                        {Resource: "function", Action: "test", Mutation: "TestFunction", Mode: GenericWriteModeInput, InjectProjectID: true},
 	"action:preview:function":                     {Resource: "function", Action: "preview", Mutation: "PreviewFunction", Mode: GenericWriteModeInput, InjectProjectID: true},
 	"action:execute:function":                     {Resource: "function", Action: "execute", Mutation: "ExecuteFunction", Mode: GenericWriteModeDirect, InjectProjectID: true},
+	"action:start_run:function":                   {Resource: "function", Action: "start_run", Mutation: "StartFunctionRun", Mode: GenericWriteModeDirect, InjectProjectID: true},
 }
 
 // PayloadShapes describes payload_json shapes for common hosted platform writes.
 var PayloadShapes = map[string]PayloadShape{
+	"action:authorize:oauth_secret": {
+		Key: "action:authorize:oauth_secret", Resource: "oauth_secret", Action: "authorize",
+		Description: "Start consent for an existing OAuth secret. After confirmation, open the one-time authorization_url in a browser signed in as the same WhoDB user.",
+	},
+	"create:oauth_secret": {
+		Key: "create:oauth_secret", Resource: "oauth_secret", Action: "create",
+		Description: "Create a managed OAuth Secret using WHODB_OAUTH_CLIENT_SECRET from the local process environment. Complete consent in the hosted Secrets page.",
+		Fields: []PayloadField{
+			{Name: "name", Type: "string", Required: true, Description: "Secret name"},
+			{Name: "description", Type: "string", Description: "Optional Secret description"},
+			{Name: "provider", Type: "string", Required: true, Description: "Provider ID from the hosted OAuth provider catalog"},
+			{Name: "clientId", Type: "string", Required: true, Description: "Provider application client ID"},
+			{Name: "scopes", Type: "array", Required: true, Description: "Approved provider scope strings"},
+		},
+		Examples: []string{`{"name":"SOCIAL_LINKEDIN_ACCESS_TOKEN","provider":"linkedin","clientId":"YOUR_CLIENT_ID","scopes":["w_organization_social"]}`},
+	},
 	"create:secret": {
 		Key: "create:secret", Resource: "secret", Action: "create", Description: "Create secret metadata and value. projectId is injected from the selected workspace.",
 		Fields: []PayloadField{
@@ -212,7 +239,7 @@ var PayloadShapes = map[string]PayloadShape{
 			{Name: "columns", Type: "[ColumnDefInput]", Description: "Manual schema columns"},
 			{Name: "schemaMode", Type: "string", Description: "Schema mode such as manual"},
 		},
-		Examples: []string{`{"name":"Customers","schemaMode":"manual","columns":[{"name":"id","type":"text","isNullable":false,"isPrimary":true}]}`},
+		Examples: []string{`{"name":"Customers","description":"","schemaMode":"manual","columns":[{"name":"id","type":"text","isNullable":false,"isPrimary":true}]}`},
 	},
 	"update:dataset": {
 		Key: "update:dataset", Resource: "dataset", Action: "update", Description: "Update a dataset. id and projectId are injected.",
@@ -223,6 +250,47 @@ var PayloadShapes = map[string]PayloadShape{
 			{Name: "schemaMode", Type: "string", Description: "New schema mode"},
 		},
 		Examples: []string{`{"description":"Customer import","schemaMode":"manual"}`},
+	},
+	"create:ontology": {
+		Key: "create:ontology", Resource: "ontology", Action: "create", Description: "Create an ontology. projectId is injected from the selected workspace. Property defaults match the platform: normal visibility, false searchable/sortable/edit-only flags; primary-key and link foreign-key properties are searchable and sortable. Operational ontologies store a property whose column is \"id\" as a UUID; give it another columnName (for example \"source_id\") to keep non-UUID keys.",
+		Fields: []PayloadField{
+			{Name: "apiName", Type: "string", Required: true, Description: "Stable ontology API name"},
+			{Name: "displayName", Type: "string", Required: true, Description: "Ontology display name"},
+			{Name: "pluralDisplayName", Type: "string", Required: true, Description: "Plural display name"},
+			{Name: "description", Type: "string", Required: true, Description: "Ontology description"},
+			{Name: "primaryKey", Type: "string", Required: true, Description: "Primary property API name"},
+			{Name: "sourceId", Type: "string", Description: "Backing source id for source-backed ontologies"},
+			{Name: "embeddingEnabled", Type: "boolean", Description: "Enable embeddings for this ontology"},
+			{Name: "embeddingProperties", Type: "[String!]", Description: "Properties included in embeddings"},
+			{Name: "tableName", Type: "string", Required: true, Description: "Backing table name"},
+			{Name: "schemaName", Type: "string", Description: "Source schema name; only used with sourceId, defaults to empty"},
+			{Name: "storageMode", Type: "OntologyStorageMode", Required: true, Description: "Immutable storage mode: operational or analytical"},
+			{Name: "icon", Type: "string", Required: true, Description: "Ontology icon"},
+			{Name: "color", Type: "string", Required: true, Description: "Ontology color"},
+			{Name: "properties", Type: "[OntologyPropertyInput!]", Required: true, Description: "Properties; visibility is prominent, normal, or hidden"},
+			{Name: "links", Type: "[OntologyLinkInput!]", Required: true, Description: "Ontology links. For a cross-project target, first create an ontology_reference; set targetKind=reference, targetReferenceId to its returned id, and targetOntologyApiName to the OWNER ontology apiName (not the local reference alias). Follow the link after saving to verify it."},
+		},
+		Examples: []string{`{"apiName":"customer","displayName":"Customer","pluralDisplayName":"Customers","description":"","primaryKey":"id","tableName":"customers","storageMode":"operational","icon":"table","color":"#3366ff","properties":[{"apiName":"id","displayName":"ID","description":"","columnName":"id","dataType":"String","isRequired":true,"visibility":"normal","isSearchable":true,"isSortable":true,"isEditOnly":false}],"links":[]}`},
+	},
+	"update:ontology": {
+		Key: "update:ontology", Resource: "ontology", Action: "update", Description: "Replace an ontology definition. id and projectId are injected. Every field below except sourceId and schemaName is sent as a whole, so read the ontology first and send it back with your changes. apiName and storageMode cannot change.",
+		Fields: []PayloadField{
+			{Name: "displayName", Type: "string", Required: true, Description: "Ontology display name"},
+			{Name: "pluralDisplayName", Type: "string", Required: true, Description: "Plural display name"},
+			{Name: "description", Type: "string", Required: true, Description: "Ontology description"},
+			{Name: "primaryKey", Type: "string", Required: true, Description: "Primary property API name"},
+			{Name: "sourceId", Type: "string", Description: "Backing source id for source-backed ontologies"},
+			{Name: "tableName", Type: "string", Required: true, Description: "Backing table name"},
+			{Name: "schemaName", Type: "string", Description: "Source schema name; only used with sourceId, defaults to empty"},
+			{Name: "status", Type: "OntologyStatus", Required: true, Description: "Ontology status"},
+			{Name: "embeddingEnabled", Type: "boolean", Required: true, Description: "Whether rows are embedded for similarity search"},
+			{Name: "embeddingProperties", Type: "[string]", Required: true, Description: "Properties included in the embedding text"},
+			{Name: "icon", Type: "string", Required: true, Description: "Ontology icon"},
+			{Name: "color", Type: "string", Required: true, Description: "Ontology color"},
+			{Name: "properties", Type: "[OntologyPropertyInput!]", Required: true, Description: "Full replacement property list"},
+			{Name: "links", Type: "[OntologyLinkInput!]", Required: true, Description: "Full replacement link list. Cross-project links require targetKind=reference, targetReferenceId=<ontology reference id>, and targetOntologyApiName=<owner ontology apiName>, never the local alias. Preserve existing links when updating and verify with ontology_follow_link."},
+		},
+		Examples: []string{`{"displayName":"Customer","pluralDisplayName":"Customers","description":"","primaryKey":"id","tableName":"customers","status":"active","embeddingEnabled":false,"embeddingProperties":[],"icon":"table","color":"#3366ff","properties":[{"apiName":"id","displayName":"ID","description":"","columnName":"id","dataType":"String","isRequired":true,"visibility":"normal","isSearchable":true,"isSortable":true,"isEditOnly":false}],"links":[]}`},
 	},
 	"create:ontology_fast_lookup": {
 		Key: "create:ontology_fast_lookup", Resource: "ontology_fast_lookup", Action: "create", Description: "Create an ontology fast lookup. projectId is injected from the selected workspace.",
@@ -238,7 +306,7 @@ var PayloadShapes = map[string]PayloadShape{
 		Fields: []PayloadField{
 			{Name: "values", Type: "[RecordInput]", Required: true, Description: "Record values as key/value entries"},
 		},
-		Examples: []string{`{"values":[{"key":"id","value":"1"},{"key":"name","value":"Ada"}]}`},
+		Examples: []string{`{"values":[{"Key":"id","Value":"1"},{"Key":"name","Value":"Ada"}]}`},
 	},
 	"action:update_record:ontology": {
 		Key: "action:update_record:ontology", Resource: "ontology", Action: "update_record", Description: "Update an ontology row. id becomes entityId and projectId is injected.",
@@ -246,14 +314,33 @@ var PayloadShapes = map[string]PayloadShape{
 			{Name: "values", Type: "[RecordInput]", Required: true, Description: "Matcher and replacement values as key/value entries"},
 			{Name: "updatedColumns", Type: "[string]", Required: true, Description: "Ontology properties to update"},
 		},
-		Examples: []string{`{"values":[{"key":"id","value":"1"},{"key":"name","value":"Grace"}],"updatedColumns":["name"]}`},
+		Examples: []string{`{"values":[{"Key":"id","Value":"1"},{"Key":"name","Value":"Grace"}],"updatedColumns":["name"]}`},
 	},
 	"action:delete_record:ontology": {
 		Key: "action:delete_record:ontology", Resource: "ontology", Action: "delete_record", Description: "Delete an ontology row. id becomes entityId and projectId is injected.",
 		Fields: []PayloadField{
 			{Name: "values", Type: "[RecordInput]", Required: true, Description: "Matcher values, usually primary key values"},
 		},
-		Examples: []string{`{"values":[{"key":"id","value":"1"}]}`},
+		Examples: []string{`{"values":[{"Key":"id","Value":"1"}]}`},
+	},
+	"action:save_behavior:ontology": {
+		Key: "action:save_behavior:ontology", Resource: "ontology", Action: "save_behavior", Description: "Save and activate an ontology behavior. Validation, tests, versioning, and activation happen internally; ontologyId and projectId are injected.",
+		Fields: []PayloadField{
+			{Name: "document", Type: "JSON", Required: true, Description: "Canonical behavior document"},
+			{Name: "expectedRevision", Type: "integer", Required: true, Description: "Current revision used for optimistic concurrency"},
+		},
+		Examples: []string{`{"document":{"api_name":"order","ontology_id":"ontology_123","actions":{}},"expectedRevision":0}`},
+	},
+	"action:execute_behavior:ontology": {
+		Key: "action:execute_behavior:ontology", Resource: "ontology", Action: "execute_behavior", Description: "Execute an active ontology behavior action. ontologyId and projectId are injected.",
+		Fields: []PayloadField{
+			{Name: "recordKey", Type: "string", Description: "Primary record key; omit for create actions"},
+			{Name: "action", Type: "string", Required: true, Description: "Behavior action API name"},
+			{Name: "values", Type: "JSON", Required: true, Description: "Action input values"},
+			{Name: "expectedVersion", Type: "integer", Description: "Expected record version for optimistic concurrency"},
+			{Name: "idempotencyKey", Type: "string", Description: "Idempotency key for idempotent actions"},
+		},
+		Examples: []string{`{"recordKey":"order-1","action":"approve","values":{},"expectedVersion":1}`},
 	},
 	"action:run:transform": {
 		Key: "action:run:transform", Resource: "transform", Action: "run", Description: "Run an existing transform. id and projectId are injected.",
@@ -291,5 +378,56 @@ var PayloadShapes = map[string]PayloadShape{
 	},
 	"action:redeploy:function": {
 		Key: "action:redeploy:function", Resource: "function", Action: "redeploy", Description: "Redeploy an existing function. id and projectId are injected.",
+	},
+	"action:start_run:function": {
+		Key: "action:start_run:function", Resource: "function", Action: "start_run", Description: "Start a persisted function run and return its run record immediately; poll it with whodb_platform_function_wait. Use instead of execute for work that may outlast one request. projectId is injected.",
+		Fields: []PayloadField{
+			{Name: "functionId", Type: "string", Required: true, Description: "Function id"},
+			{Name: "input", Type: "string", Required: true, Description: "JSON input encoded as a string"},
+			{Name: "useActiveVersion", Type: "bool", Description: "Run the promoted production version instead of the draft"},
+		},
+		Examples: []string{`{"functionId":"fn_123","input":"{\"count\":100}"}`},
+	},
+	"action:invite_user:organization": {
+		Key: "action:invite_user:organization", Resource: "organization", Action: "invite_user", Description: "Invite a user to one organization. Resource grants must be provided explicitly and are not inferred from organization membership.",
+		Fields: []PayloadField{
+			{Name: "orgId", Type: "string", Description: "Organization id; defaults to the selected organization"},
+			{Name: "email", Type: "string", Required: true, Description: "Email address to invite"},
+			{Name: "firstName", Type: "string", Description: "Optional first name"},
+			{Name: "lastName", Type: "string", Description: "Optional last name"},
+			{Name: "relation", Type: "string", Required: true, Description: "Organization relation, normally member"},
+			{Name: "grants", Type: "array", Description: "Optional explicit resource grants"},
+		},
+		Examples: []string{`{"orgId":"org_123","email":"user@example.com","relation":"member"}`},
+	},
+	"action:grant_access:organization": {
+		Key: "action:grant_access:organization", Resource: "organization", Action: "grant_access", Description: "Grant a subject an explicit role on one resource.",
+		Fields: []PayloadField{
+			{Name: "resourceType", Type: "string", Required: true, Description: "Resource type"},
+			{Name: "resourceId", Type: "string", Required: true, Description: "Resource id"},
+			{Name: "subject", Type: "string", Required: true, Description: "Authorization subject"},
+			{Name: "relation", Type: "string", Required: true, Description: "Role to grant. For ontology_type, viewer reads rows, data_editor (Editor (Data)) edits rows, and editor edits the definition where allowed. Direct ontology row edits require data_editor."},
+		},
+	},
+	"action:revoke_access:organization": {
+		Key: "action:revoke_access:organization", Resource: "organization", Action: "revoke_access", Description: "Revoke a subject's explicit role on one resource.",
+		Fields: []PayloadField{
+			{Name: "resourceType", Type: "string", Required: true, Description: "Resource type"},
+			{Name: "resourceId", Type: "string", Required: true, Description: "Resource id"},
+			{Name: "subject", Type: "string", Required: true, Description: "Authorization subject"},
+			{Name: "relation", Type: "string", Required: true, Description: "Role to revoke"},
+		},
+	},
+	"action:share_by_email:resource": {
+		Key: "action:share_by_email:resource", Resource: "resource", Action: "share_by_email", Description: "Share one resource and any explicitly listed dependent resources by email.",
+		Fields: []PayloadField{
+			{Name: "emails", Type: "array", Required: true, Description: "Recipient email addresses"},
+			{Name: "role", Type: "string", Required: true, Description: "Role on the primary resource"},
+			{Name: "resourceType", Type: "string", Required: true, Description: "Primary resource type"},
+			{Name: "resourceId", Type: "string", Required: true, Description: "Primary resource id"},
+			{Name: "expiresIn", Type: "string", Description: "Optional Go duration"},
+			{Name: "dependents", Type: "array", Description: "Explicit dependent resource grants"},
+		},
+		Examples: []string{`{"emails":["user@example.com"],"role":"viewer","resourceType":"project","resourceId":"project_123","dependents":[{"resourceType":"transform","resourceId":"transform_123","role":"viewer"}]}`},
 	},
 }

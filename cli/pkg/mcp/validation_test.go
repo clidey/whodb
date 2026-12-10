@@ -125,7 +125,7 @@ func TestValidateSQLStatement_MultiStatement(t *testing.T) {
 		{"trailing semicolon ok", "SELECT * FROM users;", false, false},
 		{"multi blocked", "SELECT 1; DROP TABLE users", false, true},
 		{"multi allowed", "SELECT 1; SELECT 2", true, false},
-		{"semicolon in string blocked", "SELECT 'a;b' FROM users", false, true},
+		{"semicolon in string allowed", "SELECT 'a;b' FROM users", false, false},
 	}
 
 	for _, tc := range cases {
@@ -207,6 +207,7 @@ func TestValidateSQLStatement_BypassRegression(t *testing.T) {
 		expectErr bool
 	}{
 		{"writable CTE blocked in read-only", "WITH d AS (DELETE FROM users RETURNING *) SELECT count(*) FROM d", true},
+		{"punctuation-adjacent writable CTE blocked", "WITH d AS(DELETE FROM users RETURNING *) SELECT count(*) FROM d", true},
 		{"read-only CTE allowed", "WITH d AS (SELECT id FROM users) SELECT count(*) FROM d", false},
 		{"tab-separated DROP blocked", "DROP\tTABLE users", true},
 		{"newline-separated DROP blocked", "DROP\nTABLE users", true},
@@ -216,7 +217,9 @@ func TestValidateSQLStatement_BypassRegression(t *testing.T) {
 		{"CALL blocked in read-only", "CALL do_something()", true},
 		{"GRANT blocked in read-only", "GRANT ALL ON users TO bob", true},
 		{"EXPLAIN ANALYZE write blocked", "EXPLAIN ANALYZE UPDATE users SET admin=true", true},
-		{"plain EXPLAIN write allowed", "EXPLAIN UPDATE users SET admin=true", false},
+		{"parenthesized EXPLAIN ANALYZE write blocked", "EXPLAIN (ANALYZE,BUFFERS) DELETE FROM users", true},
+		{"quoted EXPLAIN ANALYZE write blocked", `EXPLAIN ("analyze" true) INSERT INTO users VALUES (1)`, true},
+		{"plain EXPLAIN write fails closed", "EXPLAIN UPDATE users SET admin=true", true},
 		{"identifier containing keyword allowed", "SELECT backdrop FROM stages", false},
 	}
 
@@ -596,4 +599,17 @@ func containsSubstring(s, substr string) bool {
 		}
 	}
 	return false
+}
+
+func TestSQLMarkersInsideLiterals(t *testing.T) {
+	for _, query := range []string{"SELECT 'a--b'", "SELECT 'a;b'", "SELECT '/*text*/'", "SELECT 'it''s;--text'", "SELECT $$a;--b/*c*/$$", "SELECT $tag$a;--b$tag$", "SELECT 1 AS `a;--b`", `SELECT 1 AS "a;--b"`} {
+		if err := ValidateSQLStatement(query, true, SecurityLevelStandard, false, false); err != nil {
+			t.Errorf("%s: %v", query, err)
+		}
+	}
+	for _, query := range []string{"SELECT 1 --comment", "SELECT 1 /*comment*/", "SELECT 1 # comment", "SELECT 'a;b'; DELETE FROM t"} {
+		if err := ValidateSQLStatement(query, true, SecurityLevelStandard, false, false); err == nil {
+			t.Errorf("accepted %s", query)
+		}
+	}
 }

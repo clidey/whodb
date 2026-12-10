@@ -20,16 +20,21 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
+	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/99designs/gqlgen/graphql"
+	"github.com/vektah/gqlparser/v2/gqlerror"
 
 	"github.com/clidey/whodb/core/graph/model"
 	"github.com/clidey/whodb/core/src/analytics"
 	"github.com/clidey/whodb/core/src/audit"
 	"github.com/clidey/whodb/core/src/auth"
+	"github.com/clidey/whodb/core/src/common"
 	"github.com/clidey/whodb/core/src/env"
 	"github.com/clidey/whodb/core/src/importer"
 	"github.com/clidey/whodb/core/src/log"
@@ -37,6 +42,43 @@ import (
 	"github.com/clidey/whodb/core/src/source"
 	"github.com/clidey/whodb/core/src/sourcecatalog"
 )
+
+var errManualCredentialsDisabled = errors.New("login with credentials is disabled; use preconfigured connections")
+var errConnectionAttemptLimited = errors.New("too many connection attempts; try again later")
+var errConnectionTestFailed = errors.New("unable to connect: check your credentials and that the database is running")
+
+var connectionAttempts = struct {
+	sync.Mutex
+	windowStart time.Time
+	total       int
+	byIP        map[string]int
+}{byIP: make(map[string]int)}
+
+func allowConnectionAttempt(ctx context.Context) bool {
+	r, ok := ctx.Value(common.RouterKey_Request).(*http.Request)
+	if !ok {
+		return true
+	}
+	ip, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil || net.ParseIP(ip) == nil {
+		ip = r.RemoteAddr
+	}
+
+	connectionAttempts.Lock()
+	defer connectionAttempts.Unlock()
+	now := time.Now()
+	if now.Sub(connectionAttempts.windowStart) >= time.Minute {
+		connectionAttempts.windowStart = now
+		connectionAttempts.total = 0
+		connectionAttempts.byIP = make(map[string]int)
+	}
+	if connectionAttempts.total >= 180 || connectionAttempts.byIP[ip] >= 30 {
+		return false
+	}
+	connectionAttempts.total++
+	connectionAttempts.byIP[ip]++
+	return true
+}
 
 func performSourceLogin(ctx context.Context, credentials *source.Credentials, profileSource string) (*model.StatusResponse, error) {
 	start := time.Now()
@@ -71,9 +113,12 @@ func performSourceLogin(ctx context.Context, credentials *source.Credentials, pr
 	// still be allowed, otherwise enabling the flag makes login impossible.
 	if env.DisableCredentialForm && profileSource == "" {
 		log.WithField("sourceType", credentials.SourceType).Error("Login with credentials is disabled; use preconfigured connections")
-		err := errors.New("login with credentials is disabled; use preconfigured connections")
+		err := errManualCredentialsDisabled
 		recordAudit(err)
 		return nil, err
+	}
+	if profileSource == "" && !allowConnectionAttempt(ctx) {
+		return nil, errConnectionAttemptLimited
 	}
 
 	spec, ok := sourcecatalog.Find(credentials.SourceType)
@@ -85,7 +130,7 @@ func performSourceLogin(ctx context.Context, credentials *source.Credentials, pr
 	session, err := source.Open(ctx, spec, credentials)
 	if err != nil {
 		recordAudit(err)
-		return nil, err
+		return nil, errConnectionTestFailed
 	}
 	availability, ok := source.AsAvailabilityChecker(source.AuditScopeFromCredentials(spec, credentials), session)
 	if !ok {
@@ -180,13 +225,68 @@ func loginAuditOutcome(err error) audit.Outcome {
 	}
 }
 
+// Connection options are open-ended. Only known connection details can leave
+// the session without consent; arbitrary driver options can contain credentials.
+func exportableWithoutSecrets(key string) bool {
+	switch key {
+	case "Hostname", "Username", "Database", "Port", "Search Path", "SSL Mode", "SSL Server Name",
+		"Parse Time", "Loc", "DNS Enabled", "HTTP Protocol", "Readonly", "Debug":
+		return true
+	default:
+		return false
+	}
+}
+
+func exportSourceConnection(ctx context.Context, id string, includeSecrets bool) ([]*model.Record, error) {
+	credentials := auth.GetAuthenticatedSourceCredentials(ctx)
+	if credentials == nil {
+		return nil, errors.New("authenticated source session required")
+	}
+	if env.DisableCredentialForm {
+		return nil, errors.New("exporting source connections is disabled")
+	}
+	sessionID := "session:" + credentials.SourceType
+	if credentials.ID != nil {
+		sessionID = *credentials.ID
+	}
+	if id != sessionID {
+		return nil, errors.New("source session changed; reconnect before exporting")
+	}
+	if !credentials.UserSupplied {
+		return nil, &gqlerror.Error{
+			Message:    "export requires a connection opened with your own credentials",
+			Extensions: map[string]any{"code": "FORBIDDEN"},
+		}
+	}
+	if w, ok := ctx.Value(common.RouterKey_ResponseWriter).(http.ResponseWriter); ok {
+		w.Header().Set("Cache-Control", "no-store")
+	}
+	values := credentials.CloneValues()
+	if !includeSecrets {
+		spec, _ := sourcecatalog.Find(credentials.SourceType)
+		for key := range values {
+			field, _ := spec.ConnectionFieldByKey(key)
+			if !exportableWithoutSecrets(key) || field.Kind == source.ConnectionFieldKindPassword {
+				values[key] = ""
+			}
+		}
+	}
+	return recordsToModel(values), nil
+}
+
 func testSourceConnection(ctx context.Context, credentials *source.Credentials) (*model.StatusResponse, error) {
+	if env.DisableCredentialForm {
+		return nil, errManualCredentialsDisabled
+	}
+	if !allowConnectionAttempt(ctx) {
+		return nil, errConnectionAttemptLimited
+	}
 	spec, ok := sourcecatalog.Find(credentials.SourceType)
 	if !ok {
 		return nil, errors.New("unsupported source type")
 	}
 
-	testCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	testCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 
 	// Invalidate any cached connection so we get a fresh one for the test.
@@ -196,7 +296,7 @@ func testSourceConnection(ctx context.Context, credentials *source.Credentials) 
 
 	session, err := source.Open(testCtx, spec, credentials)
 	if err != nil {
-		return nil, err
+		return nil, errConnectionTestFailed
 	}
 
 	availability, ok := source.AsAvailabilityChecker(source.AuditScopeFromCredentials(spec, credentials), session)
@@ -205,7 +305,7 @@ func testSourceConnection(ctx context.Context, credentials *source.Credentials) 
 	}
 
 	if !availability.IsAvailable(testCtx) {
-		return nil, errors.New("unable to connect: check your credentials and that the database is running")
+		return nil, errConnectionTestFailed
 	}
 
 	return &model.StatusResponse{Status: true}, nil

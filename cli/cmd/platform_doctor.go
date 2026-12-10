@@ -106,14 +106,14 @@ func runPlatformDoctor(ctx context.Context) platformDoctorReport {
 	if err != nil {
 		add("workspace", "fail", err.Error())
 	} else if session.Host.DefaultOrgID == "" || session.Host.DefaultProjectID == "" {
-		add("workspace", "fail", "no selected organization/project; run whodb-cli use --org <org> --project <project>")
+		add("workspace", "fail", "no selected organization/project; run whodb use --org <org> --project <project>")
 	} else {
 		add("workspace", "ok", session.Host.DefaultOrgName+" / "+session.Host.DefaultProjectName)
 	}
 
 	manifest := manifestFromCache(session.Host.Manifest)
 	if manifest == nil {
-		manifest, err = refreshPlatformManifest(ctx, session.Config, &session.Host, session.Client)
+		manifest, err = refreshPlatformManifest(ctx, &session.Host, session.Client)
 		if err != nil {
 			add("manifest", "fail", err.Error())
 		} else {

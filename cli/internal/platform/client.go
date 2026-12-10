@@ -24,11 +24,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
+
+	coreaudit "github.com/clidey/whodb/core/src/audit"
 )
 
 const (
@@ -44,6 +47,7 @@ const (
 type Client struct {
 	host               string
 	accessToken        string
+	tokenSource        AccessTokenSource
 	httpClient         *http.Client
 	manifest           *PlatformManifest
 	manifestRefresher  ManifestRefresher
@@ -56,7 +60,16 @@ type ManifestRefresher func(context.Context, *Client) (*PlatformManifest, error)
 
 // AuthConfig is the public auth configuration advertised by a WhoDB platform host.
 type AuthConfig struct {
-	MothergateURL string `json:"mothergateUrl"`
+	Version  int             `json:"version"`
+	Issuer   string          `json:"issuer"`
+	ClientID string          `json:"clientId"`
+	Flows    AuthConfigFlows `json:"flows"`
+}
+
+// AuthConfigFlows lists the OIDC grants supported for the CLI client.
+type AuthConfigFlows struct {
+	AuthorizationCodePKCE bool `json:"authorizationCodePkce"`
+	DeviceAuthorization   bool `json:"deviceAuthorization"`
 }
 
 // NormalizeHost canonicalizes hosted WhoDB URLs for config and requests.
@@ -99,44 +112,62 @@ func isLoopbackHostname(hostname string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-// ResolveAuthHost returns the Mothergate base URL advertised by the WhoDB host.
-func ResolveAuthHost(ctx context.Context, host string) (string, error) {
+// FetchAuthConfig returns and strictly validates the v2 OIDC configuration advertised by the WhoDB host.
+func FetchAuthConfig(ctx context.Context, host string) (*AuthConfig, error) {
 	normalized, err := NormalizeHost(host)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, normalized+"/api/auth-config", nil)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	req.Header.Set("Accept", "application/json")
 
 	resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(req)
 	if err != nil {
-		return "", fmt.Errorf("fetch auth config: %w", err)
+		return nil, fmt.Errorf("fetch auth config: %w", err)
 	}
 	defer resp.Body.Close()
 
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return "", fmt.Errorf("auth config request failed: %s: %s", resp.Status, strings.TrimSpace(string(raw)))
+		return nil, fmt.Errorf("auth config request failed: %s: %s", resp.Status, strings.TrimSpace(string(raw)))
 	}
 
 	var cfg AuthConfig
 	if err := json.Unmarshal(raw, &cfg); err != nil {
-		return "", fmt.Errorf("decode auth config: %w", err)
+		return nil, fmt.Errorf("decode auth config: %w", err)
 	}
-	if strings.TrimSpace(cfg.MothergateURL) == "" {
-		return "", fmt.Errorf("auth config did not include mothergateUrl")
+	if cfg.Version != 2 {
+		return nil, fmt.Errorf("unsupported auth config version %d", cfg.Version)
 	}
-	authHost, err := NormalizeHost(cfg.MothergateURL)
+	if strings.TrimSpace(cfg.ClientID) == "" {
+		return nil, fmt.Errorf("auth config did not include clientId")
+	}
+	issuer, err := normalizeOIDCURL(cfg.Issuer)
 	if err != nil {
-		return "", fmt.Errorf("invalid mothergateUrl in auth config: %w", err)
+		return nil, fmt.Errorf("invalid issuer in auth config: %w", err)
 	}
-	return authHost, nil
+	cfg.Issuer = issuer
+	return &cfg, nil
+}
+
+func normalizeOIDCURL(raw string) (string, error) {
+	parsed, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || parsed.Host == "" {
+		return "", fmt.Errorf("invalid absolute URL %q", raw)
+	}
+	if parsed.Scheme != "https" && (parsed.Scheme != "http" || !isLoopbackHostname(parsed.Hostname())) {
+		return "", fmt.Errorf("URL must use https, except for loopback development")
+	}
+	if parsed.RawQuery != "" || parsed.Fragment != "" || strings.Trim(parsed.Path, "/") == "" {
+		return "", fmt.Errorf("URL must include a path and omit query and fragment")
+	}
+	return strings.TrimRight(parsed.String(), "/"), nil
 }
 
 // NewClient creates a hosted WhoDB platform client.
@@ -150,6 +181,73 @@ func NewClient(host, accessToken string) (*Client, error) {
 		accessToken: accessToken,
 		httpClient:  &http.Client{Timeout: 30 * time.Second},
 	}, nil
+}
+
+// NewAuthenticatedClient creates a hosted platform client backed by an OIDC
+// access-token source. The source is consulted for each request and refreshed
+// once after an authentication failure.
+func NewAuthenticatedClient(host string, source AccessTokenSource) (*Client, error) {
+	if source == nil {
+		return nil, errors.New("access token source is required")
+	}
+	normalized, err := NormalizeHost(host)
+	if err != nil {
+		return nil, err
+	}
+	return &Client{
+		host:        normalized,
+		tokenSource: source,
+		httpClient:  &http.Client{Timeout: 30 * time.Second},
+	}, nil
+}
+
+// SetHTTPClient supplies the transport used for platform operations.
+func (c *Client) SetHTTPClient(client *http.Client) { c.httpClient = client }
+
+// ExecuteGraphQL sends a caller-owned document through this authenticated client.
+func (c *Client) ExecuteGraphQL(ctx context.Context, document string, variables, target any) error {
+	return c.graphQL(ctx, document, variables, target)
+}
+
+// DoAuthenticated sends a request only to this client's configured host.
+// Callers own and must close the response body.
+func (c *Client) DoAuthenticated(request *http.Request) (*http.Response, error) {
+	if request == nil || request.URL == nil || request.URL.Scheme+"://"+request.URL.Host != c.host || request.URL.User != nil {
+		return nil, errors.New("request must target the authenticated host")
+	}
+	accessToken := c.accessToken
+	if c.tokenSource != nil {
+		var err error
+		accessToken, err = c.tokenSource.Token(request.Context())
+		if err != nil {
+			return nil, err
+		}
+	}
+	request = request.Clone(request.Context())
+	request.Header.Set("Authorization", "Bearer "+accessToken)
+	request.Header.Set(coreaudit.ClientHeader, clientName())
+	if c.workspaceOrgID != "" {
+		request.Header.Set(workspaceOrgHeader, c.workspaceOrgID)
+	}
+	if c.workspaceProjectID != "" {
+		request.Header.Set(workspaceProjectHeader, c.workspaceProjectID)
+	}
+	httpClient := *c.httpClient
+	httpClient.Timeout = 0 // Streaming callers are bounded by their request context.
+	previousRedirect := httpClient.CheckRedirect
+	httpClient.CheckRedirect = func(next *http.Request, via []*http.Request) error {
+		if next.URL.Scheme+"://"+next.URL.Host != c.host {
+			return errors.New("authenticated request cannot redirect to another host")
+		}
+		if previousRedirect != nil {
+			return previousRedirect(next, via)
+		}
+		if len(via) >= 10 {
+			return errors.New("too many redirects")
+		}
+		return nil
+	}
+	return httpClient.Do(request)
 }
 
 // Host returns the canonical hosted WhoDB platform URL.
@@ -463,7 +561,7 @@ func (c *Client) SourceRows(ctx context.Context, orgID, projectID, sourceID stri
 }
 
 func (c *Client) graphQL(ctx context.Context, query string, variables any, target any) error {
-	return c.graphQLWithRetry(ctx, func() string { return query }, variables, target)
+	return c.graphQLWithRetry(ctx, func() string { return c.platformReadDocument("", query) }, variables, target)
 }
 
 func (c *Client) graphQLWithRetry(ctx context.Context, query func() string, variables any, target any) error {
@@ -478,6 +576,47 @@ func (c *Client) graphQLWithRetry(ctx context.Context, query func() string, vari
 }
 
 func (c *Client) graphQLOnce(ctx context.Context, query string, variables any, target any) error {
+	accessToken := c.accessToken
+	if c.tokenSource != nil {
+		var err error
+		accessToken, err = c.tokenSource.Token(ctx)
+		if err != nil {
+			return err
+		}
+	}
+	err := c.graphQLRequest(ctx, query, variables, target, accessToken)
+	if !isUnauthorizedError(err) || c.tokenSource == nil {
+		return err
+	}
+	c.tokenSource.Invalidate()
+	accessToken, refreshErr := c.tokenSource.Token(ctx)
+	if refreshErr != nil {
+		return refreshErr
+	}
+	return c.graphQLRequest(ctx, query, variables, target, accessToken)
+}
+
+// maxGraphQLResponseBytes bounds one platform response body. Responses that carry whole function
+// bundles or file previews can approach it; a body over the cap is reported as such instead of
+// surfacing as a JSON decode error on a truncated read.
+const maxGraphQLResponseBytes = 4 << 20
+
+// graphQLOperationName extracts the operation name from a query document for error messages.
+func graphQLOperationName(query string) string {
+	fields := strings.Fields(query)
+	for i, field := range fields {
+		if (field == "query" || field == "mutation") && i+1 < len(fields) {
+			name := fields[i+1]
+			if cut := strings.IndexAny(name, "({"); cut > 0 {
+				name = name[:cut]
+			}
+			return name
+		}
+	}
+	return "platform request"
+}
+
+func (c *Client) graphQLRequest(ctx context.Context, query string, variables any, target any, accessToken string) error {
 	body, err := json.Marshal(map[string]any{
 		"query":     query,
 		"variables": variables,
@@ -485,16 +624,42 @@ func (c *Client) graphQLOnce(ctx context.Context, query string, variables any, t
 	if err != nil {
 		return err
 	}
+	operation := graphQLOperationName(query)
+
+	// The API bounds ordinary JSON requests at 1 MiB. Its existing GraphQL
+	// multipart transport also accepts operations with no files. Select it
+	// before sending so a large mutation is still exactly one request.
+	contentType := "application/json"
+	if len(body) > 1<<20 {
+		var encoded bytes.Buffer
+		form := multipart.NewWriter(&encoded)
+		operations, err := form.CreateFormField("operations")
+		if err != nil {
+			return err
+		}
+		if _, err := operations.Write(body); err != nil {
+			return err
+		}
+		if err := form.WriteField("map", "{}"); err != nil {
+			return err
+		}
+		if err := form.Close(); err != nil {
+			return err
+		}
+		body = encoded.Bytes()
+		contentType = form.FormDataContentType()
+	}
 
 	endpoint := c.host + defaultPath
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Content-Type", contentType)
 	req.Header.Set("Accept", "application/json")
-	if c.accessToken != "" {
-		req.Header.Set("Authorization", "Bearer "+c.accessToken)
+	req.Header.Set(coreaudit.ClientHeader, clientName())
+	if accessToken != "" {
+		req.Header.Set("Authorization", "Bearer "+accessToken)
 	}
 	if c.workspaceOrgID != "" {
 		req.Header.Set(workspaceOrgHeader, c.workspaceOrgID)
@@ -503,18 +668,29 @@ func (c *Client) graphQLOnce(ctx context.Context, query string, variables any, t
 		req.Header.Set(workspaceProjectHeader, c.workspaceProjectID)
 	}
 
-	resp, err := c.httpClient.Do(req)
+	// The client's fixed timeout is the default for callers that pass no deadline; a context deadline
+	// (for example `functions run --timeout`) takes over, so long synchronous operations can wait.
+	httpClient := c.httpClient
+	if _, hasDeadline := ctx.Deadline(); hasDeadline && httpClient.Timeout > 0 {
+		unbounded := *httpClient
+		unbounded.Timeout = 0
+		httpClient = &unbounded
+	}
+	resp, err := httpClient.Do(req)
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
 
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxGraphQLResponseBytes+1))
 	if err != nil {
 		return err
 	}
+	if len(raw) > maxGraphQLResponseBytes {
+		return fmt.Errorf("%s: platform response exceeded %d MiB; fetch fewer items per request", operation, maxGraphQLResponseBytes>>20)
+	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("platform request failed: %s: %s", resp.Status, strings.TrimSpace(string(raw)))
+		return PlatformHTTPError{StatusCode: resp.StatusCode, Status: resp.Status, Body: strings.TrimSpace(string(raw))}
 	}
 
 	var envelope struct {
@@ -527,7 +703,7 @@ func (c *Client) graphQLOnce(ctx context.Context, query string, variables any, t
 		} `json:"errors"`
 	}
 	if err := json.Unmarshal(raw, &envelope); err != nil {
-		return err
+		return fmt.Errorf("%s: decode platform response (HTTP %d, %d bytes): %w", operation, resp.StatusCode, len(raw), err)
 	}
 	if len(envelope.Errors) > 0 {
 		first := envelope.Errors[0]
@@ -537,6 +713,31 @@ func (c *Client) graphQLOnce(ctx context.Context, query string, variables any, t
 		return fmt.Errorf("platform returned no data")
 	}
 	return json.Unmarshal(envelope.Data, target)
+}
+
+// PlatformHTTPError describes a non-successful hosted platform response.
+type PlatformHTTPError struct {
+	StatusCode int
+	Status     string
+	Body       string
+}
+
+func (e PlatformHTTPError) Error() string {
+	return fmt.Sprintf("platform request failed: %s: %s", e.Status, e.Body)
+}
+
+func isUnauthorizedError(err error) bool {
+	var httpErr PlatformHTTPError
+	if errors.As(err, &httpErr) {
+		return httpErr.StatusCode == http.StatusUnauthorized
+	}
+	var graphErr GraphQLError
+	if errors.As(err, &graphErr) {
+		code := strings.ToUpper(graphErr.Code)
+		message := strings.ToLower(graphErr.Message)
+		return code == "UNAUTHENTICATED" || code == "UNAUTHORIZED" || strings.Contains(message, "unauthorized") || strings.Contains(message, "authentication")
+	}
+	return false
 }
 
 // GraphQLError is a GraphQL response error from the hosted platform.

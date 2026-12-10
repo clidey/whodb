@@ -27,7 +27,14 @@ import (
 
 func TestPlatformOperationsMatchEESchema(t *testing.T) {
 	schema := loadPlatformSchema(t)
-	for name, operation := range platformOperations {
+	operations := make(map[string]string)
+	for name, document := range platformOperations {
+		operations[name] = document
+	}
+	for name, document := range platformQuerySpecs {
+		operations[name] = document
+	}
+	for name, operation := range operations {
 		t.Run(name, func(t *testing.T) {
 			if _, err := gqlparser.LoadQuery(schema, operation); err != nil {
 				t.Fatalf("operation no longer matches platform schema: %v", err)
@@ -38,6 +45,10 @@ func TestPlatformOperationsMatchEESchema(t *testing.T) {
 
 func loadPlatformSchema(t *testing.T) *ast.Schema {
 	t.Helper()
+	// The EE schema lives in a private submodule that CE CI does not check out.
+	if _, err := os.Stat(filepath.Join("..", "..", "..", "ee", "core", "graph", "schema.extension.graphqls")); os.IsNotExist(err) {
+		t.Skip("ee submodule not present; skipping platform schema check")
+	}
 	sources := []*ast.Source{
 		readSchemaSource(t, "core/graph/schema.graphqls"),
 		readSchemaSource(t, "ee/core/graph/schema.extension.graphqls"),

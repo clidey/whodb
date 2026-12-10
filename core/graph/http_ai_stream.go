@@ -20,16 +20,21 @@ package graph
 
 import (
 	stdctx "context"
+	"encoding/json"
 	"net/http"
+	"strings"
+	"time"
 
 	"github.com/clidey/whodb/core/baml_client"
-	"github.com/clidey/whodb/core/baml_client/stream_types"
 	"github.com/clidey/whodb/core/baml_client/types"
 	"github.com/clidey/whodb/core/graph/model"
 	"github.com/clidey/whodb/core/src/bamlconfig"
+	"github.com/clidey/whodb/core/src/env"
 	"github.com/clidey/whodb/core/src/envconfig"
+	"github.com/clidey/whodb/core/src/llm"
 	"github.com/clidey/whodb/core/src/log"
 	"github.com/clidey/whodb/core/src/source"
+	"github.com/clidey/whodb/core/src/sqlguard"
 )
 
 func init() {
@@ -55,19 +60,6 @@ func ceAIChatStreamHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	spec, session, err := getSourceSessionForContext(r.Context())
-	if err != nil {
-		log.Debugf("AI Chat Stream: Failed to create source session: %v", err)
-		SendSSEError(w, flusher, "No source session available")
-		return
-	}
-	auditScope := sourceAuditScopeFromContext(r.Context(), spec)
-	queryRunner, ok := source.AsQueryRunner(auditScope, session)
-	if !ok {
-		SendSSEError(w, flusher, "Source queries are not supported")
-		return
-	}
-
 	// Build ExternalModel, resolving credentials from environment if providerId is set
 	creds := envconfig.ResolveProviderCredentials(req.ProviderId, req.Token, req.Endpoint, req.ModelType)
 	modelConfig := &source.ExternalModel{
@@ -76,17 +68,48 @@ func ceAIChatStreamHandler(w http.ResponseWriter, r *http.Request) {
 		Model:    req.Model,
 		Endpoint: creds.Endpoint,
 	}
+	var decisionModel string
+	if req.Mode == chatModeDecisions {
+		if env.DisableAIDecisions {
+			SendSSEError(w, flusher, "Decisions are turned off on this server")
+			return
+		}
+		decisionModels := llm.DecisionModels(creds.ModelType)
+		if len(decisionModels) == 0 {
+			SendSSEError(w, flusher, "Decisions are not available for this AI provider")
+			return
+		}
+		decisionModel = decisionModels[0]
+	}
 
+	chatContext, cancel := stdctx.WithTimeout(r.Context(), 90*time.Second)
+	defer cancel()
+
+	spec, session, err := getSourceSessionForContext(chatContext)
+	if err != nil {
+		log.Debugf("AI Chat Stream: Failed to create source session: %v", err)
+		SendSSEError(w, flusher, "No source session available")
+		return
+	}
+	auditScope := sourceAuditScopeFromContext(r.Context(), spec)
+	queryRunner, ok := source.AsReadOnlyQueryRunner(auditScope, session)
+	if !ok {
+		SendSSEError(w, flusher, "Source queries are not supported")
+		return
+	}
+
+	SendSSEProgress(w, flusher, "schema", "started")
 	// Build object details for the selected chat scope.
 	log.Debugf("AI Chat Stream: Building object details for ref=%+v", req.Ref)
 	resolvedRef := sourceRefFromInput(req.Ref)
-	tableDetails, err := BuildObjectDetails(r.Context(), auditScope, session, resolvedRef, spec.Contract.DefaultObjectKind)
+	tableDetails, err := BuildObjectDetails(chatContext, auditScope, session, resolvedRef, spec.Contract.DefaultObjectKind)
 	if err != nil {
 		log.Debugf("AI Chat Stream: BuildObjectDetails failed: %v", err)
 		SendSSEError(w, flusher, "Failed to get table info: "+err.Error())
 		return
 	}
 	log.Debugf("AI Chat Stream: Table details built, length=%d", len(tableDetails))
+	SendSSEProgress(w, flusher, "schema", "completed")
 
 	scope := sourceScopeForChat(spec, resolvedRef)
 
@@ -99,115 +122,168 @@ func ceAIChatStreamHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	log.Debugf("AI Chat Stream: BAML context created")
 
-	// Create BAML stream
-	log.Debugf("AI Chat Stream: Setting up AI client...")
 	callOpts := bamlconfig.SetupAIClient(modelConfig)
-	log.Debugf("AI Chat Stream: Starting BAML GenerateSQLQuery stream...")
-	stream, err := baml_client.Stream.GenerateSQLQuery(stdctx.Background(), dbContext, req.Input.Query, callOpts...)
-	if err != nil {
-		log.Debugf("AI Chat Stream: GenerateSQLQuery failed: %v", err)
-		SendSSEError(w, flusher, "Failed to start stream: "+err.Error())
+	if req.Mode == chatModeDecisions {
+		runDecisionPlan(chatContext, w, flusher, dbContext, req.Input.Query, callOpts, queryRunner, decisionModel)
 		return
 	}
-	log.Debugf("AI Chat Stream: BAML stream created successfully")
-
-	// Process stream
-	log.Debugf("AI Chat Stream: Starting to process stream...")
-	processStream(r.Context(), w, flusher, stream, queryRunner)
-	log.Debugf("AI Chat Stream: Stream processing completed")
+	runChatLoop(chatContext, w, flusher, dbContext, req.Input.Query, callOpts, queryRunner)
 }
 
-func processStream(
+func runChatLoop(
 	ctx stdctx.Context,
 	w http.ResponseWriter,
 	flusher http.Flusher,
-	stream <-chan baml_client.StreamValue[[]stream_types.ChatResponse, []types.ChatResponse],
-	queryRunner source.QueryRunner,
+	dbContext types.DatabaseContext,
+	userQuery string,
+	callOpts []baml_client.CallOptionFunc,
+	queryRunner source.ReadOnlyQueryRunner,
 ) {
-	for chunk := range stream {
-		if chunk.IsError {
-			SendSSEError(w, flusher, chunk.Error.Error())
+	request := userQuery
+	var lastFailedSQL, lastQueryError string
+	for attempt := range 2 {
+		SendSSEProgress(w, flusher, "plan", "started")
+		stream, err := baml_client.Stream.GenerateSQLQuery(ctx, dbContext, request, callOpts...)
+		if err != nil {
+			sendModelError(w, flusher, err.Error())
 			return
 		}
-
-		if chunk.IsFinal {
-			processFinalChunk(ctx, w, flusher, chunk.Final(), queryRunner)
-			SendSSEDone(w, flusher)
-			return
-		}
-
-		if chunk.Stream() != nil {
-			for _, bamlResp := range *chunk.Stream() {
-				SendSSEChunk(w, flusher, convertStreamResponse(&bamlResp))
+		var responses *[]types.ChatResponse
+		for chunk := range stream {
+			if chunk.IsError {
+				sendModelError(w, flusher, chunk.Error.Error())
+				return
+			}
+			if chunk.IsFinal {
+				responses = chunk.Final()
+				break
 			}
 		}
-	}
-}
+		if err := ctx.Err(); err != nil {
+			if err == stdctx.DeadlineExceeded {
+				SendSSEError(w, flusher, "The chat request timed out. Please try again.")
+			}
+			return
+		}
+		SendSSEProgress(w, flusher, "plan", "completed")
+		if responses == nil || len(*responses) == 0 {
+			SendSSEError(w, flusher, "The model returned no answer")
+			return
+		}
 
-func processFinalChunk(ctx stdctx.Context, w http.ResponseWriter, flusher http.Flusher, responses *[]types.ChatResponse, queryRunner source.QueryRunner) {
-	if responses == nil {
+		messages := make([]*model.AIChatMessage, 0, len(*responses))
+		var retryReason string
+		for _, response := range *responses {
+			if unsupportedChatTool(response.Text) {
+				retryReason = "This chat cannot invoke named tools. Answer using listed database tables or explain the limitation."
+				break
+			}
+			if response.Type == types.ChatMessageTypeSQL {
+				step := "query"
+				if sqlguard.Classify(response.Text).Mutating {
+					step = "draft"
+				}
+				SendSSEProgress(w, flusher, step, "started")
+				message := processFinalResponse(ctx, &response, queryRunner)
+				SendSSEProgress(w, flusher, step, "completed")
+				if message.Type == "error" {
+					retryReason = message.Text
+					lastFailedSQL = response.Text
+					lastQueryError = message.Text
+					break
+				}
+				messages = append(messages, message)
+				continue
+			}
+			message := processFinalResponse(ctx, &response, queryRunner)
+			messages = append(messages, message)
+		}
+		if retryReason != "" && attempt == 0 {
+			SendSSEProgress(w, flusher, "retry", "started")
+			request = userQuery + "\nThe previous plan failed: " + retryReason + "\nReturn a corrected answer. Use only SQL on the listed database tables; do not claim that any action has run."
+			SendSSEProgress(w, flusher, "retry", "completed")
+			continue
+		}
+		if retryReason != "" {
+			switch {
+			case lastFailedSQL != "":
+				SendSSESQLFailure(w, flusher, lastFailedSQL, lastQueryError)
+			case strings.Contains(retryReason, "cannot invoke named tools"):
+				SendSSEMessage(w, flusher, &model.AIChatMessage{Type: "scope:error", Text: "unsupported_tool"})
+				SendSSEDone(w, flusher)
+			default:
+				SendSSEError(w, flusher, retryReason)
+			}
+			return
+		}
+		hasSQL := false
+		for _, response := range *responses {
+			if response.Type == types.ChatMessageTypeSQL {
+				hasSQL = true
+				break
+			}
+		}
+		if lastFailedSQL != "" && !hasSQL {
+			SendSSESQLFailure(w, flusher, lastFailedSQL, lastQueryError)
+			return
+		}
+		for _, message := range messages {
+			if hasSQL && message.Type == "message" {
+				continue
+			}
+			SendSSEMessage(w, flusher, message)
+		}
+		SendSSEDone(w, flusher)
 		return
 	}
-
-	for _, bamlResp := range *responses {
-		SendSSEMessage(w, flusher, processFinalResponse(ctx, &bamlResp, queryRunner))
-	}
 }
 
-func processFinalResponse(ctx stdctx.Context, bamlResp *types.ChatResponse, queryRunner source.QueryRunner) *model.AIChatMessage {
+func sendModelError(w http.ResponseWriter, flusher http.Flusher, message string) {
+	lower := strings.ToLower(message)
+	if strings.Contains(lower, "connection refused") || strings.Contains(lower, "could not connect") || strings.Contains(lower, "connect error") {
+		SendSSEMessage(w, flusher, &model.AIChatMessage{Type: "provider:error", Text: sanitizeErrorMessage(message)})
+		SendSSEDone(w, flusher)
+		return
+	}
+	SendSSEError(w, flusher, message)
+}
+
+func unsupportedChatTool(text string) bool {
+	var value map[string]json.RawMessage
+	return json.Unmarshal([]byte(strings.TrimSpace(text)), &value) == nil && value["toolName"] != nil
+}
+
+func processFinalResponse(ctx stdctx.Context, bamlResp *types.ChatResponse, queryRunner source.ReadOnlyQueryRunner) *model.AIChatMessage {
 	message := &model.AIChatMessage{
 		Type: bamlconfig.ConvertBAMLTypeToWhoDB(bamlResp.Type),
 		Text: bamlResp.Text,
 	}
 
-	if bamlResp.Type != types.ChatMessageTypeSQL || bamlResp.Operation == nil {
+	if bamlResp.Type != types.ChatMessageTypeSQL {
+		return message
+	}
+	if bamlResp.Operation == nil {
+		message.Type = "error"
+		message.Text = "The model did not specify a query operation"
 		return message
 	}
 
-	isMutation := *bamlResp.Operation == types.OperationTypeINSERT ||
-		*bamlResp.Operation == types.OperationTypeUPDATE ||
-		*bamlResp.Operation == types.OperationTypeDELETE ||
-		*bamlResp.Operation == types.OperationTypeCREATE ||
-		*bamlResp.Operation == types.OperationTypeALTER ||
-		*bamlResp.Operation == types.OperationTypeDROP
+	classification := sqlguard.Classify(bamlResp.Text)
 
-	if isMutation {
-		message.Type = bamlconfig.ConvertOperationType(*bamlResp.Operation)
+	if classification.Mutating {
+		message.Type = "sql:" + sqlguard.OperationName(classification)
 		message.RequiresConfirmation = true
 		return message
 	}
 
-	result, err := queryRunner.RunQuery(ctx, bamlResp.Text)
+	result, err := queryRunner.RunReadOnlyQuery(ctx, bamlResp.Text)
 	if err != nil {
 		message.Type = "error"
 		message.Text = err.Error()
 		return message
 	}
 
-	message.Type = bamlconfig.ConvertOperationType(*bamlResp.Operation)
+	message.Type = "sql:get"
 	message.Result = ConvertResultToMessage(result)
 	return message
-}
-
-func convertStreamResponse(bamlResp *stream_types.ChatResponse) map[string]any {
-	typeStr := ""
-	if bamlResp.Type != nil {
-		typeStr = bamlconfig.ConvertBAMLTypeToWhoDB(*bamlResp.Type)
-	}
-
-	opStr := ""
-	if bamlResp.Operation != nil {
-		opStr = bamlconfig.OperationToString(*bamlResp.Operation)
-	}
-
-	textStr := ""
-	if bamlResp.Text != nil {
-		textStr = *bamlResp.Text
-	}
-
-	return map[string]any{
-		"type":      typeStr,
-		"text":      textStr,
-		"operation": opStr,
-	}
 }

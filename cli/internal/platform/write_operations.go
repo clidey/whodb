@@ -21,7 +21,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	coreaudit "github.com/clidey/whodb/core/src/audit"
 	"io"
+	"maps"
 	"mime/multipart"
 	"net/http"
 	"os"
@@ -123,9 +125,16 @@ type platformMutationSpec struct {
 }
 
 var platformMutationSpecs = map[string]platformMutationSpec{
-	"CreateProject":            mutationSpecWithInput("CreateProject", "CreateProjectInput", projectFields),
-	"RenameProject":            mutationSpecWithDirect("RenameProject", "$id: ID!, $name: String!, $slug: String", "id: $id, name: $name, slug: $slug", projectFields),
-	"DeleteProject":            mutationSpecWithDirect("DeleteProject", "$id: ID!, $orgId: ID, $confirmDeletion: Boolean", "id: $id, orgId: $orgId, confirmDeletion: $confirmDeletion", statusResponseFields),
+	"ApplyOntologyBehaviors": {Operation: "ApplyOntologyBehaviors", Query: `mutation CLIApplyOntologyBehaviors($projectId: ID!, $manifest: JSON!) {
+  ApplyOntologyBehaviors(projectId:$projectId, manifest:$manifest)
+ }`},
+	"CreateProject": mutationSpecWithInput("CreateProject", "CreateProjectInput", projectFields),
+	"RenameProject": mutationSpecWithDirect("RenameProject", "$id: ID!, $name: String!, $slug: String", "id: $id, name: $name, slug: $slug", projectFields),
+	"DeleteProject": mutationSpecWithDirect("DeleteProject", "$id: ID!, $orgId: ID, $confirmDeletion: Boolean", "id: $id, orgId: $orgId, confirmDeletion: $confirmDeletion", statusResponseFields),
+	"AuthorizeOAuthSecret": {Operation: "AuthorizeOAuthSecret", Query: `mutation CLIAuthorizeOAuthSecret($projectId: ID!, $id: ID!) {
+  AuthorizeOAuthSecret(projectId: $projectId, id: $id)
+}`},
+	"CreateOAuthSecret":        mutationSpecWithInput("CreateOAuthSecret", "CreateOAuthSecretInput", projectSecretFields),
 	"CreateSecret":             mutationSpecWithInput("CreateSecret", "CreateSecretInput", projectSecretFields),
 	"UpdateSecret":             mutationSpecWithInput("UpdateSecret", "UpdateSecretInput", projectSecretFields),
 	"DeleteSecret":             mutationSpecWithProjectID("DeleteSecret", statusResponseFields),
@@ -140,6 +149,8 @@ var platformMutationSpecs = map[string]platformMutationSpec{
 	"OntologyAddRow":           mutationSpecWithDirect("OntologyAddRow", "$projectId: ID!, $entityId: ID!, $values: [RecordInput!]!", "projectId: $projectId, entityId: $entityId, values: $values", statusResponseFields),
 	"OntologyUpdateRow":        mutationSpecWithDirect("OntologyUpdateRow", "$projectId: ID!, $entityId: ID!, $values: [RecordInput!]!, $updatedColumns: [String!]!", "projectId: $projectId, entityId: $entityId, values: $values, updatedColumns: $updatedColumns", statusResponseFields),
 	"OntologyDeleteRow":        mutationSpecWithDirect("OntologyDeleteRow", "$projectId: ID!, $entityId: ID!, $values: [RecordInput!]!", "projectId: $projectId, entityId: $entityId, values: $values", statusResponseFields),
+	"SaveBehavior":             mutationSpecWithInput("SaveBehavior", "SaveBehaviorInput", ontologyBehaviorFields),
+	"ExecuteOntologyAction":    mutationSpecWithInput("ExecuteOntologyAction", "ExecuteOntologyActionInput", executeOntologyActionResultFields),
 	"CreateDataset":            mutationSpecWithInput("CreateDataset", "CreateDatasetInput", datasetFields),
 	"UpdateDataset":            mutationSpecWithInput("UpdateDataset", "UpdateDatasetInput", datasetFields),
 	"DeleteDataset":            mutationSpecWithProjectID("DeleteDataset", statusResponseFields),
@@ -169,61 +180,106 @@ var platformMutationSpecs = map[string]platformMutationSpec{
 		"projectId: $projectId, functionId: $functionId, version: $version",
 		functionWriteFields,
 	),
-	"CreatePlatformSourceObject":     mutationSpecWithDirect("CreatePlatformSourceObject", "$projectId: ID!, $sourceId: ID!, $parent: SourceObjectRefInput, $name: String!, $fields: [RecordInput!]!", "projectId: $projectId, sourceId: $sourceId, parent: $parent, name: $name, fields: $fields", statusResponseFields),
-	"UpdatePlatformSourceObject":     mutationSpecWithDirect("UpdatePlatformSourceObject", "$projectId: ID!, $sourceId: ID!, $ref: SourceObjectRefInput!, $values: [RecordInput!]!, $updatedColumns: [String!]!", "projectId: $projectId, sourceId: $sourceId, ref: $ref, values: $values, updatedColumns: $updatedColumns", statusResponseFields),
-	"DeletePlatformSourceObject":     mutationSpecWithDirect("DeletePlatformSourceObject", "$projectId: ID!, $sourceId: ID!, $ref: SourceObjectRefInput!, $values: [RecordInput!]!", "projectId: $projectId, sourceId: $sourceId, ref: $ref, values: $values", statusResponseFields),
-	"CreateApp":                      mutationSpecWithInput("CreateApp", "CreateAppInput", appFields),
-	"UpdateApp":                      mutationSpecWithInput("UpdateApp", "UpdateAppInput", appFields),
-	"DeleteApp":                      mutationSpecWithProjectID("DeleteApp", statusResponseFields),
-	"RestoreApp":                     mutationSpecWithProjectID("RestoreApp", statusResponseFields),
-	"PurgeApp":                       mutationSpecWithProjectID("PurgeApp", statusResponseFields),
-	"GenerateApp":                    mutationSpecWithInput("GenerateApp", "GenerateAppInput", "html\n  message"),
-	"UpsertAppFile":                  mutationSpecWithDirect("UpsertAppFile", "$projectId: ID!, $appId: ID!, $path: String!, $content: String!", "projectId: $projectId, appId: $appId, path: $path, content: $content", appFileFields),
-	"DeleteAppFile":                  mutationSpecWithDirect("DeleteAppFile", "$projectId: ID!, $appId: ID!, $path: String!", "projectId: $projectId, appId: $appId, path: $path", statusResponseFields),
-	"RestoreAppVersionToDraft":       mutationSpecWithDirect("RestoreAppVersionToDraft", "$projectId: ID!, $appId: ID!, $version: Int!", "projectId: $projectId, appId: $appId, version: $version", "app {\n"+appFields+"\n  }\n  files {\n"+appFileFields+"\n  }"),
-	"RestoreSource":                  mutationSpecWithProjectID("RestoreSource", statusResponseFields),
-	"PurgeSource":                    mutationSpecWithProjectID("PurgeSource", statusResponseFields),
-	"RestoreOntology":                mutationSpecWithProjectID("RestoreOntology", statusResponseFields),
-	"PurgeOntology":                  mutationSpecWithProjectID("PurgeOntology", statusResponseFields),
-	"RestoreDataset":                 mutationSpecWithProjectID("RestoreDataset", statusResponseFields),
-	"PurgeDataset":                   mutationSpecWithProjectID("PurgeDataset", statusResponseFields),
-	"RestoreTransform":               mutationSpecWithProjectID("RestoreTransform", statusResponseFields),
-	"PurgeTransform":                 mutationSpecWithProjectID("PurgeTransform", statusResponseFields),
-	"RestoreFunction":                mutationSpecWithProjectID("RestoreFunction", statusResponseFields),
-	"PurgeFunction":                  mutationSpecWithProjectID("PurgeFunction", statusResponseFields),
-	"RestoreOntologyVersionToDraft":  mutationSpecWithDirect("RestoreOntologyVersionToDraft", "$projectId: ID!, $ontologyId: ID!, $version: Int!", "projectId: $projectId, ontologyId: $ontologyId, version: $version", ontologyFields),
-	"RestoreDatasetVersionToDraft":   mutationSpecWithDirect("RestoreDatasetVersionToDraft", "$projectId: ID!, $datasetId: ID!, $version: Int!", "projectId: $projectId, datasetId: $datasetId, version: $version", datasetFields),
-	"RestoreTransformVersionToDraft": mutationSpecWithDirect("RestoreTransformVersionToDraft", "$projectId: ID!, $transformId: ID!, $version: Int!", "projectId: $projectId, transformId: $transformId, version: $version", transformFields),
-	"CreatePackage":                  mutationSpecWithInput("CreatePackage", "CreatePackageInput", packageFields),
-	"InstallPackage":                 mutationSpecWithInput("InstallPackage", "InstallPackageInput", "installation { id sourceProjectId targetProjectId packageId packageName packageVersion packageChannel status installedBy installedAt updatedAt }"),
-	"InstallSharedPackage":           mutationSpecWithInput("InstallSharedPackage", "SharedPackageOperationInput", "installation { id sourceProjectId targetProjectId packageId packageName packageVersion packageChannel status installedBy installedAt updatedAt }"),
-	"UpdatePackageInstallation":      mutationSpecWithInput("UpdatePackageInstallation", "UpdatePackageInstallationInput", "installation { id sourceProjectId targetProjectId packageId packageName packageVersion packageChannel status installedBy installedAt updatedAt }"),
-	"UninstallPackage":               mutationSpecWithInput("UninstallPackage", "UninstallPackageInput", statusResponseFields),
-	"ImportPackage":                  mutationSpecWithInput("ImportPackage", "ImportPackageInput", "installation { id sourceProjectId targetProjectId packageId packageName packageVersion packageChannel status installedBy installedAt updatedAt }"),
-	"ImportSharedPackage":            mutationSpecWithInput("ImportSharedPackage", "SharedPackageOperationInput", "installation { id sourceProjectId targetProjectId packageId packageName packageVersion packageChannel status installedBy installedAt updatedAt }"),
-	"CreatePackageShare":             mutationSpecWithInput("CreatePackageShare", "CreatePackageShareInput", "id packageId sourceOrgId sourceProjectId url createdBy createdAt revokedAt"),
-	"RenameOrganization":             mutationSpecWithDirect("RenameOrganization", "$orgId: ID!, $name: String!, $slug: String", "orgId: $orgId, name: $name, slug: $slug", "id name slug createdAt"),
-	"DeleteOrganization":             mutationSpecWithDirect("DeleteOrganization", "$orgId: ID!, $confirmDeletion: Boolean", "orgId: $orgId, confirmDeletion: $confirmDeletion", statusResponseFields),
-	"UpsertOrganizationDomain":       mutationSpecWithDirect("UpsertOrganizationDomain", "$orgId: ID!, $domain: String!, $isPrimary: Boolean", "orgId: $orgId, domain: $domain, isPrimary: $isPrimary", "id orgId domain isPrimary verifiedAt createdAt"),
-	"DeleteOrganizationDomain":       mutationSpecWithID("DeleteOrganizationDomain", statusResponseFields),
-	"CreateOrganizationSSOProvider":  mutationSpecWithDirect("CreateOrganizationSSOProvider", "$orgId: ID!, $providerType: String!, $displayName: String!, $providerAlias: String!, $enabled: Boolean, $isDefault: Boolean", "orgId: $orgId, providerType: $providerType, displayName: $displayName, providerAlias: $providerAlias, enabled: $enabled, isDefault: $isDefault", "id orgId providerType displayName providerAlias enabled isDefault createdAt updatedAt"),
-	"UpdateOrganizationSSOProvider":  mutationSpecWithDirect("UpdateOrganizationSSOProvider", "$id: ID!, $providerType: String, $displayName: String, $providerAlias: String, $enabled: Boolean, $isDefault: Boolean", "id: $id, providerType: $providerType, displayName: $displayName, providerAlias: $providerAlias, enabled: $enabled, isDefault: $isDefault", "id orgId providerType displayName providerAlias enabled isDefault createdAt updatedAt"),
-	"DeleteOrganizationSSOProvider":  mutationSpecWithID("DeleteOrganizationSSOProvider", statusResponseFields),
-	"InviteUser":                     mutationSpecWithInput("InviteUser", "InviteUserInput", statusResponseFields),
-	"ReinviteUser":                   mutationSpecWithDirect("ReinviteUser", "$userId: ID!, $orgId: ID!", "userId: $userId, orgId: $orgId", statusResponseFields),
-	"RemoveUser":                     mutationSpecWithDirect("RemoveUser", "$userId: ID!, $orgId: ID!, $force: Boolean", "userId: $userId, orgId: $orgId, force: $force", statusResponseFields),
-	"GrantAccess":                    mutationSpecWithInput("GrantAccess", "UpdateAccessInput", statusResponseFields),
-	"RevokeAccess":                   mutationSpecWithInput("RevokeAccess", "UpdateAccessInput", statusResponseFields),
-	"ShareByEmail":                   mutationSpecWithDirect("ShareByEmail", "$emails: [String!]!, $role: String!, $resourceType: String!, $resourceId: ID!, $expiresIn: String, $dependents: [ShareDependentInput!]", "emails: $emails, role: $role, resourceType: $resourceType, resourceId: $resourceId, expiresIn: $expiresIn, dependents: $dependents", "succeeded failed"),
-	"TransferOwnershipByEmail":       mutationSpecWithDirect("TransferOwnershipByEmail", "$email: String!, $resourceType: String!, $resourceId: ID!", "email: $email, resourceType: $resourceType, resourceId: $resourceId", statusResponseFields),
-	"TransferOwnership":              mutationSpecWithDirect("TransferOwnership", "$resourceType: String!, $resourceId: ID!, $newOwnerId: ID!", "resourceType: $resourceType, resourceId: $resourceId, newOwnerId: $newOwnerId", statusResponseFields),
-	"ClaimOrphan":                    mutationSpecWithDirect("ClaimOrphan", "$resourceType: String!, $resourceId: ID!", "resourceType: $resourceType, resourceId: $resourceId", statusResponseFields),
-	"CreateTeam":                     mutationSpecWithDirect("CreateTeam", "$orgId: ID!, $name: String!", "orgId: $orgId, name: $name", "id orgId name createdAt"),
-	"DeleteTeam":                     mutationSpecWithID("DeleteTeam", statusResponseFields),
-	"AddTeamMember":                  mutationSpecWithDirect("AddTeamMember", "$teamId: ID!, $userId: ID!", "teamId: $teamId, userId: $userId", statusResponseFields),
-	"RemoveTeamMember":               mutationSpecWithDirect("RemoveTeamMember", "$teamId: ID!, $userId: ID!", "teamId: $teamId, userId: $userId", statusResponseFields),
-	"SyncAllAppPermissions":          mutationSpecWithDirect("SyncAllAppPermissions", "", "", statusResponseFields),
-	"ExecuteFunction":                mutationSpecWithDirect("ExecuteFunction", "$projectId: ID!, $functionId: ID!, $input: String!, $inputFileIds: [ID!]", "projectId: $projectId, functionId: $functionId, input: $input, inputFileIds: $inputFileIds", functionTestResultFields),
+	"CreatePlatformSourceObject":             mutationSpecWithDirect("CreatePlatformSourceObject", "$projectId: ID!, $sourceId: ID!, $parent: SourceObjectRefInput, $name: String!, $fields: [RecordInput!]!", "projectId: $projectId, sourceId: $sourceId, parent: $parent, name: $name, fields: $fields", statusResponseFields),
+	"UpdatePlatformSourceObject":             mutationSpecWithDirect("UpdatePlatformSourceObject", "$projectId: ID!, $sourceId: ID!, $ref: SourceObjectRefInput!, $values: [RecordInput!]!, $updatedColumns: [String!]!", "projectId: $projectId, sourceId: $sourceId, ref: $ref, values: $values, updatedColumns: $updatedColumns", statusResponseFields),
+	"DeletePlatformSourceObject":             mutationSpecWithDirect("DeletePlatformSourceObject", "$projectId: ID!, $sourceId: ID!, $ref: SourceObjectRefInput!, $values: [RecordInput!]!", "projectId: $projectId, sourceId: $sourceId, ref: $ref, values: $values", statusResponseFields),
+	"CreateApp":                              mutationSpecWithInput("CreateApp", "CreateAppInput", appFields),
+	"UpdateApp":                              mutationSpecWithInput("UpdateApp", "UpdateAppInput", appFields),
+	"DeleteApp":                              mutationSpecWithProjectID("DeleteApp", statusResponseFields),
+	"RestoreApp":                             mutationSpecWithProjectID("RestoreApp", statusResponseFields),
+	"PurgeApp":                               mutationSpecWithProjectID("PurgeApp", statusResponseFields),
+	"GenerateApp":                            mutationSpecWithInput("GenerateApp", "GenerateAppInput", "html\n  message"),
+	"CloneApp":                               mutationSpecWithDirect("CloneApp", "$projectId: ID!, $appId: ID!, $targetProjectId: ID!, $targetOrgId: ID, $name: String!, $overwrite: Boolean, $files: [AppFileInput!], $dryRun: Boolean", "projectId: $projectId, appId: $appId, targetProjectId: $targetProjectId, targetOrgId: $targetOrgId, name: $name, overwrite: $overwrite, files: $files, dryRun: $dryRun", "app {\n"+appFields+"\n  }\n  action\n  name\n  targetAppId\n  fileCount\n  ontologyIds\n  readOnlyOntologyIds\n  functionIds\n  warnings\n  backupVersion\n  dryRun"),
+	"UpsertAppFile":                          mutationSpecWithDirect("UpsertAppFile", "$projectId: ID!, $appId: ID!, $path: String!, $content: String!", "projectId: $projectId, appId: $appId, path: $path, content: $content", appFileFields),
+	"DeleteAppFile":                          mutationSpecWithDirect("DeleteAppFile", "$projectId: ID!, $appId: ID!, $path: String!", "projectId: $projectId, appId: $appId, path: $path", statusResponseFields),
+	"RestoreAppVersionToDraft":               mutationSpecWithDirect("RestoreAppVersionToDraft", "$projectId: ID!, $appId: ID!, $version: Int!", "projectId: $projectId, appId: $appId, version: $version", "app {\n"+appFields+"\n  }\n  pages\n  files {\n    path\n  }"),
+	"RestoreSource":                          mutationSpecWithProjectID("RestoreSource", statusResponseFields),
+	"PurgeSource":                            mutationSpecWithProjectID("PurgeSource", statusResponseFields),
+	"RestoreOntology":                        mutationSpecWithProjectID("RestoreOntology", statusResponseFields),
+	"PurgeOntology":                          mutationSpecWithProjectID("PurgeOntology", statusResponseFields),
+	"RestoreDataset":                         mutationSpecWithProjectID("RestoreDataset", statusResponseFields),
+	"PurgeDataset":                           mutationSpecWithProjectID("PurgeDataset", statusResponseFields),
+	"RestoreTransform":                       mutationSpecWithProjectID("RestoreTransform", statusResponseFields),
+	"PurgeTransform":                         mutationSpecWithProjectID("PurgeTransform", statusResponseFields),
+	"RestoreFunction":                        mutationSpecWithProjectID("RestoreFunction", statusResponseFields),
+	"PurgeFunction":                          mutationSpecWithProjectID("PurgeFunction", statusResponseFields),
+	"RestoreOntologyVersionToDraft":          mutationSpecWithDirect("RestoreOntologyVersionToDraft", "$projectId: ID!, $ontologyId: ID!, $version: Int!", "projectId: $projectId, ontologyId: $ontologyId, version: $version", ontologyFields),
+	"RestoreDatasetVersionToDraft":           mutationSpecWithDirect("RestoreDatasetVersionToDraft", "$projectId: ID!, $datasetId: ID!, $version: Int!", "projectId: $projectId, datasetId: $datasetId, version: $version", datasetFields),
+	"RestoreTransformVersionToDraft":         mutationSpecWithDirect("RestoreTransformVersionToDraft", "$projectId: ID!, $transformId: ID!, $version: Int!", "projectId: $projectId, transformId: $transformId, version: $version", transformFields),
+	"CreatePackage":                          mutationSpecWithInput("CreatePackage", "CreatePackageInput", packageFields),
+	"DeletePackage":                          mutationSpecWithDirect("DeletePackage", "$packageId: ID!", "packageId: $packageId", statusResponseFields),
+	"InstallPackage":                         mutationSpecWithInput("InstallPackage", "InstallPackageInput", "installation { id sourceOrgId sourceProjectId sourceScopeProjectId targetProjectId packageId packageName packageVersion packageChannel status installedBy installedAt updatedAt } items { sourceObjectId sourceObjectType sourceVersion sourceVisibility sourceImportable targetObjectId targetObjectType }"),
+	"InstallPackageDeployment":               mutationSpecWithInput("InstallPackageDeployment", "InstallPackageDeploymentInput", "results { projectId sourceProjectId projectName projectCreated installation { id sourceOrgId sourceProjectId sourceScopeProjectId targetProjectId packageId packageName packageVersion status } error } successCount failureCount"),
+	"InstallSharedPackage":                   mutationSpecWithInput("InstallSharedPackage", "SharedPackageOperationInput", "installation { id sourceOrgId sourceProjectId sourceScopeProjectId targetProjectId packageId packageName packageVersion packageChannel status installedBy installedAt updatedAt } items { sourceObjectId sourceObjectType sourceVersion sourceVisibility sourceImportable targetObjectId targetObjectType }"),
+	"UpdatePackageInstallation":              mutationSpecWithInput("UpdatePackageInstallation", "UpdatePackageInstallationInput", "installation { id sourceOrgId sourceProjectId sourceScopeProjectId targetProjectId packageId packageName packageVersion packageChannel status installedBy installedAt updatedAt } items { sourceObjectId sourceObjectType sourceVersion sourceVisibility sourceImportable targetObjectId targetObjectType }"),
+	"UpsertPackageInstallationCustomization": mutationSpecWithInput("UpsertPackageInstallationCustomization", "UpsertPackageInstallationCustomizationInput", "id installationId sourceObjectId sourceObjectType targetObjectId path mode content updatedBy createdAt updatedAt"),
+	"DeletePackageInstallationCustomization": mutationSpecWithInput("DeletePackageInstallationCustomization", "DeletePackageInstallationCustomizationInput", statusResponseFields),
+	"UninstallPackage":                       mutationSpecWithInput("UninstallPackage", "UninstallPackageInput", statusResponseFields),
+	"ImportPackage":                          mutationSpecWithInput("ImportPackage", "ImportPackageInput", "installation { id sourceOrgId sourceProjectId sourceScopeProjectId targetProjectId packageId packageName packageVersion packageChannel status installedBy installedAt updatedAt } items { sourceObjectId sourceObjectType sourceVersion sourceVisibility sourceImportable targetObjectId targetObjectType }"),
+	"ImportSharedPackage":                    mutationSpecWithInput("ImportSharedPackage", "SharedPackageOperationInput", "installation { id sourceOrgId sourceProjectId sourceScopeProjectId targetProjectId packageId packageName packageVersion packageChannel status installedBy installedAt updatedAt } items { sourceObjectId sourceObjectType sourceVersion sourceVisibility sourceImportable targetObjectId targetObjectType }"),
+	"CreatePackageShare":                     mutationSpecWithInput("CreatePackageShare", "CreatePackageShareInput", "id packageId sourceOrgId sourceProjectId url createdBy createdAt revokedAt"),
+	"RevokePackageShare":                     mutationSpecWithDirect("RevokePackageShare", "$shareId: ID!", "shareId: $shareId", statusResponseFields),
+	"RenameOrganization":                     mutationSpecWithDirect("RenameOrganization", "$orgId: ID!, $name: String!, $slug: String", "orgId: $orgId, name: $name, slug: $slug", "id name slug createdAt"),
+	"DeleteOrganization":                     mutationSpecWithDirect("DeleteOrganization", "$orgId: ID!, $confirmDeletion: Boolean", "orgId: $orgId, confirmDeletion: $confirmDeletion", statusResponseFields),
+	"UpsertOrganizationDomain":               mutationSpecWithDirect("UpsertOrganizationDomain", "$orgId: ID!, $domain: String!, $isPrimary: Boolean", "orgId: $orgId, domain: $domain, isPrimary: $isPrimary", "id orgId domain isPrimary verifiedAt createdAt"),
+	"DeleteOrganizationDomain":               mutationSpecWithID("DeleteOrganizationDomain", statusResponseFields),
+	"CreateOrganizationSSOProvider":          mutationSpecWithDirect("CreateOrganizationSSOProvider", "$orgId: ID!, $providerType: String!, $displayName: String!, $providerAlias: String!, $enabled: Boolean, $isDefault: Boolean", "orgId: $orgId, providerType: $providerType, displayName: $displayName, providerAlias: $providerAlias, enabled: $enabled, isDefault: $isDefault", "id orgId providerType displayName providerAlias enabled isDefault createdAt updatedAt"),
+	"UpdateOrganizationSSOProvider":          mutationSpecWithDirect("UpdateOrganizationSSOProvider", "$id: ID!, $providerType: String, $displayName: String, $providerAlias: String, $enabled: Boolean, $isDefault: Boolean", "id: $id, providerType: $providerType, displayName: $displayName, providerAlias: $providerAlias, enabled: $enabled, isDefault: $isDefault", "id orgId providerType displayName providerAlias enabled isDefault createdAt updatedAt"),
+	"DeleteOrganizationSSOProvider":          mutationSpecWithID("DeleteOrganizationSSOProvider", statusResponseFields),
+	"InviteUser":                             mutationSpecWithInput("InviteUser", "InviteUserInput", statusResponseFields),
+	"ReinviteUser":                           mutationSpecWithDirect("ReinviteUser", "$userId: ID!, $orgId: ID!", "userId: $userId, orgId: $orgId", statusResponseFields),
+	"RemoveUser":                             mutationSpecWithDirect("RemoveUser", "$userId: ID!, $orgId: ID!, $force: Boolean", "userId: $userId, orgId: $orgId, force: $force", statusResponseFields),
+	"GrantAccess":                            mutationSpecWithInput("GrantAccess", "UpdateAccessInput", statusResponseFields),
+	"RevokeAccess":                           mutationSpecWithInput("RevokeAccess", "UpdateAccessInput", statusResponseFields),
+	"ShareByEmail":                           mutationSpecWithDirect("ShareByEmail", "$emails: [String!]!, $role: String!, $resourceType: String!, $resourceId: ID!, $expiresIn: String, $dependents: [ShareDependentInput!]", "emails: $emails, role: $role, resourceType: $resourceType, resourceId: $resourceId, expiresIn: $expiresIn, dependents: $dependents", "succeeded failed"),
+	"TransferOwnershipByEmail":               mutationSpecWithDirect("TransferOwnershipByEmail", "$email: String!, $resourceType: String!, $resourceId: ID!", "email: $email, resourceType: $resourceType, resourceId: $resourceId", statusResponseFields),
+	"TransferOwnership":                      mutationSpecWithDirect("TransferOwnership", "$resourceType: String!, $resourceId: ID!, $newOwnerId: ID!", "resourceType: $resourceType, resourceId: $resourceId, newOwnerId: $newOwnerId", statusResponseFields),
+	"ClaimOrphan":                            mutationSpecWithDirect("ClaimOrphan", "$resourceType: String!, $resourceId: ID!", "resourceType: $resourceType, resourceId: $resourceId", statusResponseFields),
+	"CreateTeam":                             mutationSpecWithDirect("CreateTeam", "$orgId: ID!, $name: String!", "orgId: $orgId, name: $name", "id orgId name createdAt"),
+	"DeleteTeam":                             mutationSpecWithDirect("DeleteTeam", "$id: ID!", "teamId: $id", statusResponseFields),
+	"AddTeamMember":                          mutationSpecWithDirect("AddTeamMember", "$teamId: ID!, $userId: ID!", "teamId: $teamId, userId: $userId", statusResponseFields),
+	"RemoveTeamMember":                       mutationSpecWithDirect("RemoveTeamMember", "$teamId: ID!, $userId: ID!", "teamId: $teamId, userId: $userId", statusResponseFields),
+	"SyncAllAppPermissions":                  mutationSpecWithDirect("SyncAllAppPermissions", "", "", statusResponseFields),
+	"ExecuteFunction":                        mutationSpecWithDirect("ExecuteFunction", "$projectId: ID!, $functionId: ID!, $input: String!, $inputFileIds: [ID!]", "projectId: $projectId, functionId: $functionId, input: $input, inputFileIds: $inputFileIds", functionTestResultFields),
+	"StartFunctionRun":                       mutationSpecWithDirect("StartFunctionRun", "$projectId: ID!, $functionId: ID!, $input: String!, $useActiveVersion: Boolean", "projectId: $projectId, functionId: $functionId, input: $input, useActiveVersion: $useActiveVersion", functionRunFields),
+}
+
+// RegisterPlatformMutation adds a static document supplied by an embedding edition.
+// Registration must finish before the client starts serving requests.
+func RegisterPlatformMutation(operation, document string) {
+	if operation == "" || document == "" {
+		panic("platform mutation registration requires an operation and document")
+	}
+	if _, exists := platformMutationSpecs[operation]; exists {
+		panic("platform mutation already registered: " + operation)
+	}
+	platformMutationSpecs[operation] = platformMutationSpec{Operation: operation, Query: document}
+}
+
+// permissionMutationsOmittedByLegacyManifests lists mutations implemented by
+// older hosted schemas but accidentally absent from their platform manifest.
+// Keep this compatibility list narrow; the server remains the authorization
+// boundary and all other mutations must be advertised before use.
+var permissionMutationsOmittedByLegacyManifests = map[string]struct{}{
+	"GrantAccess":  {},
+	"InviteUser":   {},
+	"RevokeAccess": {},
+	"ShareByEmail": {},
+}
+
+// ValidatePlatformMutationCapability verifies that a hosted manifest supports a
+// mutation, including the narrow permission-mutation compatibility contract for
+// older hosts that implemented those mutations without advertising them.
+func ValidatePlatformMutationCapability(manifest *PlatformManifest, operation string) error {
+	if manifest == nil || len(manifest.Operations) == 0 {
+		return nil
+	}
+	if err := manifest.RequireOperation("Mutation", operation, "platform write "+operation); err != nil {
+		if _, compatible := permissionMutationsOmittedByLegacyManifests[operation]; !compatible {
+			return err
+		}
+	}
+	return nil
 }
 
 const projectSecretFields = `
@@ -273,6 +329,10 @@ const functionWriteFields = `
   defaultMaxTokens
   defaultTemperature
   isDeployed
+  scheduleCron
+  scheduleInput
+  scheduleVersion
+  scheduleLastRunAt
 `
 
 const functionTestResultFields = `
@@ -281,6 +341,25 @@ const functionTestResultFields = `
   durationMs
   success
   error
+`
+
+const ontologyBehaviorFields = `
+  id
+  ontologyId
+  document
+  revision
+  createdAt
+  updatedAt
+`
+
+const executeOntologyActionResultFields = `
+  executionId
+  allowed
+  denialCode
+  recordChanges
+  recordVersion
+  emittedEventIds
+  validationErrors
 `
 
 func mutationSpecWithInput(operation, inputType, fields string) platformMutationSpec {
@@ -375,8 +454,18 @@ func (c *Client) PlatformMutation(ctx context.Context, operation string, variabl
 	if !ok {
 		return nil, fmt.Errorf("unsupported platform mutation %q", operation)
 	}
-	if err := c.RequireOperation("Mutation", operation, "platform write"); err != nil {
+	if err := ValidatePlatformMutationCapability(c.manifest, operation); err != nil {
 		return nil, err
+	}
+	if operation == "CreateEdgeSchedule" {
+		spec, variables = edgeScheduleRequest(spec, variables)
+	}
+	if operation == "CreateOAuthSecret" {
+		var err error
+		variables, err = oauthSecretCreateVariables(variables)
+		if err != nil {
+			return nil, err
+		}
 	}
 	var resp map[string]json.RawMessage
 	if err := c.graphQL(ctx, spec.Query, variables, &resp); err != nil {
@@ -385,6 +474,11 @@ func (c *Client) PlatformMutation(ctx context.Context, operation string, variabl
 	raw, ok := resp[operation]
 	if !ok {
 		return nil, fmt.Errorf("platform returned no %s result", operation)
+	}
+	if operation == "AuthorizeOAuthSecret" {
+		if _, err := OAuthAuthorizationLink(c.host, raw); err != nil {
+			return nil, err
+		}
 	}
 	return &PlatformMutationResult{Operation: operation, Data: raw}, nil
 }
@@ -539,34 +633,57 @@ mutation CLIPlatformUploadProjectFile($projectId: ID!, $folderId: ID, $file: Upl
 		return nil, err
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.host+defaultPath, &body)
-	if err != nil {
-		return nil, err
+	contentType := writer.FormDataContentType()
+	accessToken := c.accessToken
+	if c.tokenSource != nil {
+		accessToken, err = c.tokenSource.Token(ctx)
+		if err != nil {
+			return nil, err
+		}
 	}
-	req.Header.Set("Content-Type", writer.FormDataContentType())
-	req.Header.Set("Accept", "application/json")
-	if c.accessToken != "" {
-		req.Header.Set("Authorization", "Bearer "+c.accessToken)
-	}
-	if c.workspaceOrgID != "" {
-		req.Header.Set(workspaceOrgHeader, c.workspaceOrgID)
-	}
-	if c.workspaceProjectID != "" {
-		req.Header.Set(workspaceProjectHeader, c.workspaceProjectID)
-	}
+	var raw []byte
+	var status string
+	var statusCode int
+	for attempt := 0; attempt < 2; attempt++ {
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.host+defaultPath, bytes.NewReader(body.Bytes()))
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("Content-Type", contentType)
+		req.Header.Set("Accept", "application/json")
+		req.Header.Set(coreaudit.ClientHeader, clientName())
+		if accessToken != "" {
+			req.Header.Set("Authorization", "Bearer "+accessToken)
+		}
+		if c.workspaceOrgID != "" {
+			req.Header.Set(workspaceOrgHeader, c.workspaceOrgID)
+		}
+		if c.workspaceProjectID != "" {
+			req.Header.Set(workspaceProjectHeader, c.workspaceProjectID)
+		}
 
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return nil, err
+		resp, err := c.httpClient.Do(req)
+		if err != nil {
+			return nil, err
+		}
+		status = resp.Status
+		statusCode = resp.StatusCode
+		raw, err = io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+		_ = resp.Body.Close()
+		if err != nil {
+			return nil, err
+		}
+		if statusCode != http.StatusUnauthorized || c.tokenSource == nil || attempt == 1 {
+			break
+		}
+		c.tokenSource.Invalidate()
+		accessToken, err = c.tokenSource.Token(ctx)
+		if err != nil {
+			return nil, err
+		}
 	}
-	defer resp.Body.Close()
-
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
-	if err != nil {
-		return nil, err
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("platform request failed: %s: %s", resp.Status, strings.TrimSpace(string(raw)))
+	if statusCode < 200 || statusCode >= 300 {
+		return nil, fmt.Errorf("platform request failed: %s: %s", status, strings.TrimSpace(string(raw)))
 	}
 	var envelope struct {
 		Data struct {
@@ -590,4 +707,27 @@ mutation CLIPlatformUploadProjectFile($projectId: ID!, $folderId: ID, $file: Upl
 		return nil, fmt.Errorf("platform returned no uploaded file")
 	}
 	return envelope.Data.UploadProjectFile, nil
+}
+
+// oauthSecretCreateVariables injects the client secret only at request time.
+// The CLI arguments, MCP confirmation and workflow state carry no credential.
+func oauthSecretCreateVariables(variables map[string]any) (map[string]any, error) {
+	input, ok := variables["input"].(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("OAuth Secret input is required")
+	}
+	for key := range input {
+		switch key {
+		case "projectId", "name", "description", "provider", "clientId", "scopes":
+		default:
+			return nil, fmt.Errorf("unsupported OAuth Secret input field")
+		}
+	}
+	secret := os.Getenv("WHODB_OAUTH_CLIENT_SECRET")
+	if secret == "" {
+		return nil, fmt.Errorf("set WHODB_OAUTH_CLIENT_SECRET in the CLI or MCP server environment")
+	}
+	requestInput := maps.Clone(input)
+	requestInput["clientSecret"] = secret
+	return map[string]any{"input": requestInput}, nil
 }

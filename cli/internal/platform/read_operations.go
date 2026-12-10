@@ -58,6 +58,7 @@ const ontologyFields = `
   sourceId
   tableName
   schemaName
+  storageMode
   status
   icon
   color
@@ -91,6 +92,8 @@ const ontologyFields = `
     displayName
     pluralDisplayName
     reverseDisplayName
+    targetKind
+    targetReferenceId
   }
 `
 
@@ -107,6 +110,7 @@ const datasetFields = `
     isPrimary
   }
   schemaMode
+  storageMode
   ownerId
   rowCount
   sizeBytes
@@ -124,6 +128,7 @@ const lineageGraphFields = `
   nodes {
     id
     nodeType
+    providerId
     name
   }
   edges {
@@ -143,6 +148,12 @@ const transformFields = `
   graphJson
   scheduleCron
   triggerMode
+  lastRunStatus
+  lastRunAt
+  liveStatus
+  liveLastProcessedAt
+  liveRecordsProcessed
+  liveLastError
   createdAt
   updatedAt
 `
@@ -157,6 +168,10 @@ const functionFields = `
   timeoutSeconds
   memory
   cpu
+  executionMode
+  liveBehavior
+  edgeRunnerId
+  currentRunStatus
   createdBy
   createdAt
   updatedAt
@@ -185,6 +200,10 @@ const functionFields = `
   defaultMaxTokens
   defaultTemperature
   isDeployed
+  scheduleCron
+  scheduleInput
+  scheduleVersion
+  scheduleLastRunAt
 `
 
 const projectFileFields = `
@@ -499,6 +518,50 @@ mutation CLIPlatformExecuteFunction($projectId: ID!, $functionId: ID!, $input: S
 }
 `
 
+const functionRunFields = `
+  id
+  functionId
+  executionMode
+  liveBehavior
+  status
+  desiredState
+  input
+  output
+  logs
+  error
+  attempt
+  createdBy
+  startedAt
+  heartbeatAt
+  completedAt
+  createdAt
+  updatedAt
+`
+
+const operationStartFunctionRun = `
+mutation CLIPlatformStartFunctionRun($projectId: ID!, $functionId: ID!, $input: String!, $useActiveVersion: Boolean) {
+  StartFunctionRun(projectId: $projectId, functionId: $functionId, input: $input, useActiveVersion: $useActiveVersion) {
+` + functionRunFields + `
+  }
+}
+`
+
+const operationFunctionRun = `
+query CLIPlatformFunctionRun($projectId: ID!, $id: ID!) {
+  FunctionRun(projectId: $projectId, id: $id) {
+` + functionRunFields + `
+  }
+}
+`
+
+const operationFunctionRuns = `
+query CLIPlatformFunctionRuns($projectId: ID!, $functionId: ID!, $limit: Int) {
+  FunctionRuns(projectId: $projectId, functionId: $functionId, limit: $limit) {
+` + functionRunFields + `
+  }
+}
+`
+
 const objectVersionFields = `
   id
   objectId
@@ -565,3 +628,9 @@ func init() {
 	platformOperations["object_versions"] = operationObjectVersions
 	platformOperations["active_prod_version"] = operationActiveProdVersion
 }
+
+const operationTransformRun = `query CLITransformRun($projectId: ID!, $transformId: ID!, $id: ID!) {
+ TransformRun(projectId: $projectId, transformId: $transformId, id: $id) { id transformId status errorMessage triggeredBy startedAt completedAt }
+}`
+
+func init() { platformOperations["transform_run"] = operationTransformRun }

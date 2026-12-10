@@ -30,6 +30,7 @@ import (
 	"github.com/clidey/whodb/core/src/plugins"
 	gorm_plugin "github.com/clidey/whodb/core/src/plugins/gorm"
 	sourcecatalogspecs "github.com/clidey/whodb/core/src/sourcecatalog/specs"
+	"github.com/clidey/whodb/core/src/sqlident"
 )
 
 var (
@@ -83,8 +84,10 @@ func (p *PostgresPlugin) GetTableInfoQuery() string {
 	`
 }
 
+// GetStorageUnitExistsQuery quotes both names: to_regclass parses its argument
+// as SQL identifiers, so unquoted names are folded to lowercase.
 func (p *PostgresPlugin) GetStorageUnitExistsQuery() string {
-	return `SELECT to_regclass($1 || '.' || $2) IS NOT NULL`
+	return `SELECT to_regclass(quote_ident($1) || '.' || quote_ident($2)) IS NOT NULL`
 }
 
 func (p *PostgresPlugin) GetPlaceholder(index int) string {
@@ -135,21 +138,29 @@ func (p *PostgresPlugin) RawExecute(config *engine.PluginConfig, query string, p
 	}, query, params...)
 }
 
+// GetForeignKeyRelationships reads pg_catalog and pairs key columns by position
+// for the same reasons as graphQuery.
 func (p *PostgresPlugin) GetForeignKeyRelationships(config *engine.PluginConfig, schema string, storageUnit string) (map[string]*engine.ForeignKeyRelationship, error) {
 	query := `
 		SELECT
-			kcu.column_name,
-			ccu.table_name AS referenced_table,
-			ccu.column_name AS referenced_column
-		FROM information_schema.table_constraints AS tc
-		JOIN information_schema.key_column_usage AS kcu
-			ON tc.constraint_name = kcu.constraint_name
-			AND tc.table_schema = kcu.table_schema
-		JOIN information_schema.constraint_column_usage AS ccu
-			ON ccu.constraint_name = tc.constraint_name
-		WHERE tc.constraint_type = 'FOREIGN KEY'
-			AND tc.table_schema = ?
-			AND tc.table_name = ?
+			child_att.attname AS column_name,
+			parent.relname AS referenced_table,
+			parent_att.attname AS referenced_column
+		FROM pg_constraint con
+		JOIN pg_class child
+			ON child.oid = con.conrelid
+		JOIN pg_namespace child_ns
+			ON child_ns.oid = child.relnamespace
+		JOIN pg_class parent
+			ON parent.oid = con.confrelid
+		CROSS JOIN generate_series(1, 32) AS key_position(n)
+		JOIN pg_attribute child_att
+			ON child_att.attrelid = child.oid AND child_att.attnum = con.conkey[key_position.n]
+		JOIN pg_attribute parent_att
+			ON parent_att.attrelid = parent.oid AND parent_att.attnum = con.confkey[key_position.n]
+		WHERE con.contype = 'f'
+			AND child_ns.nspname = ?
+			AND child.relname = ?
 	`
 	return p.QueryForeignKeyRelationships(config, query, schema, storageUnit)
 }
@@ -190,6 +201,7 @@ func init() {
 
 func NewPostgresPlugin() *engine.Plugin {
 	plugin := &PostgresPlugin{}
+	plugin.ConfigureIdentifierQuoting(sqlident.DoubleQuote)
 	plugin.Type = engine.DatabaseType_Postgres
 	plugin.PluginFunctions = plugin
 	plugin.GormPluginFunctions = plugin

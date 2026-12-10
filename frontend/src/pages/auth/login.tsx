@@ -15,8 +15,7 @@
  */
 
 import { useLazyQuery, useMutation, useQuery } from "@apollo/client/react";
-import {Badge, Button, Card, cn, Label, ModeToggle, Separator, toast, useTheme} from '@clidey/ux';
-import {SearchSelect} from '../../components/ux';
+import { Alert, AlertDescription, AlertTitle, Badge, Button, Card, cn, Label, ModeToggle, Separator, toast, useTheme, IconSliders as AdjustmentsHorizontalIcon, IconChat as ChatBubbleLeftRightIcon, IconCheckCircle as CheckCircleIcon, IconChevronDown as ChevronDownIcon, IconCode as CodeBracketIcon, IconInfo as InformationCircleIcon, IconShare as ShareIcon, IconAi as SparklesIcon, IconTable as TableCellsIcon, SearchSelect } from '@clidey/ux';
 import {
     SettingsConfigDocument,
     SourceFieldOptionsDocument,
@@ -27,23 +26,13 @@ import {
 } from '@graphql';
 import classNames from "classnames";
 import type {FC, ReactElement} from "react";
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState} from "react";
-import {getComponent} from "../../config/component-registry";
+import { useCallback, useEffect, useMemo, useRef, useState} from "react";
 import {useNavigate, useSearchParams} from "react-router-dom";
 import logoImage from "../../../public/images/logo.svg";
-import {
-    AdjustmentsHorizontalIcon,
-    ChatBubbleLeftRightIcon,
-    CheckCircleIcon,
-    ChevronDownIcon,
-    CodeBracketIcon,
-    ShareIcon,
-    SparklesIcon,
-    TableCellsIcon
-} from '../../components/heroicons';
 import {Icons} from "../../components/icons";
-import {Loading} from "../../components/loading";
+import {Loading, Spinner} from "../../components/loading";
 import {Container} from "../../components/page";
+import {PlatformExplainerDialog} from "../../components/sidebar/platform-explainer-dialog";
 import {updateProfileLastAccessed} from "../../components/profile-info-tooltip";
 import type {SourceTypeItem} from "../../config/source-types";
 import {extensions, featureFlags, getAppName, sources} from '../../config/features';
@@ -55,24 +44,14 @@ import {AuthActions} from "../../store/auth";
 import {DatabaseActions} from "../../store/database";
 import {TourActions} from "../../store/tour";
 import {SettingsActions} from "../../store/settings";
+import {changeLanguage} from "../../utils/change-language";
 import {isSupportedLanguage} from "@/utils/languages";
 import {HealthActions} from "../../store/health";
 import {useAppDispatch, useAppSelector} from "../../store/hooks";
 import {isDesktopApp} from '../../utils/external-links';
 import {v4 as uuidv4} from 'uuid';
 import {hasCompletedOnboarding, markOnboardingComplete} from '../../utils/onboarding';
-import {
-    AwsConnectionPicker,
-    DatabaseIconWithBadge,
-    isAwsConnection
-} from '../../components/aws';
-import {AzureConnectionPicker, isAzureConnection} from '../../components/azure';
-import {
-    GcpConnectionPicker,
-    isGcpConnection,
-} from '../../components/gcp';
-import type {ConnectionPrefillData} from '../../utils/cloud-connection-prefill';
-import { isAwsHostname, isAzureHostname, isGcpHostname} from '../../utils/cloud-connection-prefill';
+import {DatabaseIconWithBadge} from '../../components/database-icon-with-badge';
 import { SourceAdvancedFields } from '@/components/source-advanced-fields';
 import { clearGraphqlStore } from '@/config/graphql-client';
 import {
@@ -80,10 +59,10 @@ import {
     buildSourceValues,
     createProfilePayload,
     createProfilePayloadFromSourceProfile,
-    getValue,
 } from '../../utils/source-credentials';
 import {
     buildSourceAdvancedSectionState,
+    sourceAdvancedDefaults,
     canSubmitCustomConnectionForm,
     canSubmitStandardConnectionForm,
     getPromotedConnectionFieldKeys,
@@ -185,6 +164,7 @@ export interface LoginFormProps {
     // Optionally override container className
     className?: string;
     advancedDirection?: "horizontal" | "vertical";
+    landing?: boolean;
 }
 
 export const LoginForm: FC<LoginFormProps> = ({
@@ -192,6 +172,7 @@ export const LoginForm: FC<LoginFormProps> = ({
     hideHeader = false,
     className = "",
     advancedDirection = "horizontal",
+    landing = false,
 }) => {
     const { t } = useTranslation('pages/login');
     const appName = getAppName();
@@ -214,19 +195,15 @@ export const LoginForm: FC<LoginFormProps> = ({
     const [testConnection, { loading: testConnectionLoading }] = useMutation(TestSourceConnectionDocument);
     const [loginWithSourceProfile, { loading: loginWithSourceProfileLoading }] = useMutation(LoginWithSourceProfileDocument);
     const [getDatabases, { loading: databasesLoading, data: foundDatabases }] = useLazyQuery(SourceFieldOptionsDocument);
-    const { loading: profilesLoading, data: profiles } = useQuery(SourceProfilesDocument);
+    const { loading: profilesLoading, data: profiles, error: profilesError } = useQuery(SourceProfilesDocument);
     const { data: settingsData } = useQuery(SettingsConfigDocument);
-    const cloudProvidersEnabled = settingsData?.SettingsConfig?.CloudProvidersEnabled ?? false;
-    const awsProviderEnabled = settingsData?.SettingsConfig?.AWSProviderEnabled ?? false;
-    const azureProviderEnabled = settingsData?.SettingsConfig?.AzureProviderEnabled ?? false;
-    const gcpProviderEnabled = settingsData?.SettingsConfig?.GCPProviderEnabled ?? false;
     const disableCredentialForm = settingsData?.SettingsConfig?.DisableCredentialForm ?? false;
     const maxPageSize = settingsData?.SettingsConfig?.MaxPageSize ?? 10000;
     const {
         items: databaseTypeItems,
         loading: databaseTypesLoading,
         error: databaseTypesError,
-    } = useSourceTypeItems({ cloudProvidersEnabled, awsProviderEnabled });
+    } = useSourceTypeItems({ includePlatformOnly: true });
     const [searchParams, setSearchParams] = useSearchParams();
 
     const databaseTypesLoaded = !databaseTypesLoading;
@@ -236,33 +213,36 @@ export const LoginForm: FC<LoginFormProps> = ({
     const [username, setUsername] = useState("");
     const [password, setPassword] = useState("");
     const [error, setError] = useState<string>();
-    const [missingDriver, setMissingDriver] = useState<string | null>(null);
+    const [testResult, setTestResult] = useState<{ status: 'success' | 'error'; message: string; duration?: number }>();
     const [advancedForm, setAdvancedForm] = useState<Record<string, string>>({});
     const [showAdvanced, setShowAdvanced] = useState(false);
     const [formResetKey, setFormResetKey] = useState(0);
+    const [platformSourceType, setPlatformSourceType] = useState<{ id: string; label: string }>();
     const [selectedAvailableProfile, setSelectedAvailableProfile] = useState<string>();
     const [isEmbedded] = useState(() => {
         return searchParams.has("credentials");
     });
     const { isDesktop, selectDatabaseFile } = useDesktopFile();
 
+    useEffect(() => { setTestResult(undefined); }, [hostName, username, password, database, advancedForm]);
+
     useEffect(() => {
-        dispatch(SettingsActions.setCloudProvidersEnabled(cloudProvidersEnabled));
-        dispatch(SettingsActions.setAWSProviderEnabled(awsProviderEnabled));
-        dispatch(SettingsActions.setAzureProviderEnabled(azureProviderEnabled));
-        dispatch(SettingsActions.setGCPProviderEnabled(gcpProviderEnabled));
         dispatch(SettingsActions.setMaxPageSize(maxPageSize));
-    }, [cloudProvidersEnabled, awsProviderEnabled, azureProviderEnabled, gcpProviderEnabled, maxPageSize, dispatch]);
+    }, [maxPageSize, dispatch]);
 
     useEffect(() => {
         if (databaseTypeItems.length === 0) {
             return;
         }
 
-        const nextType = databaseTypeItems.find(item => item.id === databaseType.id) ?? databaseTypeItems[0];
+        // Platform-only entries are picker-only teasers: they can never become
+        // the active connection type, so fall back to the first connectable one.
+        const nextType = databaseTypeItems.find(item => item.id === databaseType.id && !item.platformOnly)
+            ?? databaseTypeItems.find(item => !item.platformOnly)
+            ?? databaseTypeItems[0];
         if (databaseType.id !== nextType.id) {
             setDatabaseType(nextType);
-            setAdvancedForm(nextType.extra ?? {});
+            setAdvancedForm(sourceAdvancedDefaults(nextType));
         }
     }, [databaseType.id, databaseTypeItems]);
 
@@ -324,21 +304,13 @@ export const LoginForm: FC<LoginFormProps> = ({
         }
     }, [isFirstLogin, FIRST_LOGIN_KEY]);
 
-    const handleLoginError = useCallback((loginError: unknown, allowDriverInstallPrompt = false) => {
+    const handleLoginError = useCallback((loginError: unknown) => {
         trackFrontendIntent('auth.login_failed', {
             ...loginAnalyticsPropsRef.current,
             error_code: frontendAnalyticsErrorCode(loginError),
         });
 
         const errorMessage = loginError instanceof Error ? loginError.message : String(loginError);
-
-        if (allowDriverInstallPrompt) {
-            const driverMatch = errorMessage.match(/driver_not_installed:(\w+)/);
-            if (driverMatch) {
-                setMissingDriver(driverMatch[1]);
-                return;
-            }
-        }
 
         const lowerCaseMessage = errorMessage.toLowerCase();
         const isNetworkError = lowerCaseMessage.includes('network') ||
@@ -437,12 +409,15 @@ export const LoginForm: FC<LoginFormProps> = ({
                 }
                 toast.success(t('loginSuccessful'));
             } catch (error) {
-                handleLoginError(error, true);
+                handleLoginError(error);
             }
         })();
     }, [advancedForm, database, databaseType, dispatch, handleLoginError, hostName, login, markFirstLoginComplete, navigate, onLoginSuccess, password, searchParams, setSearchParams, t, username]);
 
     const handleTestConnection = useCallback(() => {
+        setTestResult(undefined);
+        setError(undefined);
+        const startedAt = performance.now();
         loginFormTouchedRef.current = true;
         trackFrontendIntent('auth.connection_test_submitted', {
             ...loginAnalyticsPropsRef.current,
@@ -464,7 +439,9 @@ export const LoginForm: FC<LoginFormProps> = ({
                         ...loginAnalyticsPropsRef.current,
                         database_type: databaseType.id || 'unknown',
                     });
-                    toast.success(t('testConnectionSuccess'));
+                    setTestResult({ status: 'success', message: t('testConnectionSuccess'), duration: Math.round(performance.now() - startedAt) });
+                } else {
+                    setTestResult({ status: 'error', message: t('testConnectionFailed', { error: t('loginFailed') }) });
                 }
             } catch (e: any) {
                 trackFrontendIntent('auth.connection_test_failed', {
@@ -472,7 +449,7 @@ export const LoginForm: FC<LoginFormProps> = ({
                     database_type: databaseType.id || 'unknown',
                     error_code: frontendAnalyticsErrorCode(e),
                 });
-                toast.error(t('testConnectionFailed', { error: e?.message ?? '' }));
+                setTestResult({ status: 'error', message: t('testConnectionFailed', { error: e?.message ?? '' }) });
             }
         })();
     }, [advancedForm, database, databaseType.id, hostName, password, testConnection, t, username]);
@@ -611,6 +588,12 @@ export const LoginForm: FC<LoginFormProps> = ({
     }, [appName, dispatch, handleLoginError, loginWithSourceProfile, markFirstLoginComplete, navigate, onLoginSuccess, profiles?.SourceProfiles, t]);
 
     const handleDatabaseTypeChange = useCallback((item: SourceTypeItem) => {
+        // Platform-only entries open the explainer instead of becoming the
+        // active type, regardless of whether it arrives via the picker or URL params.
+        if (item.platformOnly) {
+            setPlatformSourceType({ id: item.id, label: item.label });
+            return;
+        }
         loginFormTouchedRef.current = true;
         trackOptionChanged('database_type', item.id, {
             database_type: item.id,
@@ -620,7 +603,8 @@ export const LoginForm: FC<LoginFormProps> = ({
         setPassword("");
         setDatabase("");
         setDatabaseType(item);
-        setAdvancedForm(item.extra ?? {});
+        setTestResult(undefined);
+        setAdvancedForm(sourceAdvancedDefaults(item));
         setFormResetKey(k => k + 1);
     }, []);
 
@@ -657,54 +641,6 @@ export const LoginForm: FC<LoginFormProps> = ({
         setSelectedAvailableProfile(itemId);
     }, []);
 
-    /**
-     * Handle prefill from a cloud connection picker (AWS, Azure, GCP).
-     * Updates the main login form with discovered connection details,
-     * then focuses the username field for easy credential entry.
-     */
-    const handleCloudConnectionPrefill = useCallback((data: ConnectionPrefillData) => {
-        loginFormTouchedRef.current = true;
-        trackFrontendIntent('auth.cloud_connection_prefilled', {
-            database_type: data.databaseType,
-            has_database: data.database != null && data.database.trim().length > 0,
-            has_advanced_fields: Object.keys(data.advanced).length > 0,
-            advanced_field_count: Object.keys(data.advanced).length,
-        });
-        // Find the database type in our dropdown items
-        const dbType = databaseTypeItems.find(item =>
-            item.id.toLowerCase() === data.databaseType.toLowerCase()
-        );
-
-        if (dbType) {
-            // Use the proper handler to set database type and reset fields
-            handleDatabaseTypeChange(dbType);
-
-            // Set hostname and advanced settings after type change completes
-            setTimeout(() => {
-                if (data.hostname) {
-                    setHostName(data.hostname);
-                }
-                if (data.database) {
-                    setDatabase(data.database);
-                }
-
-                // Merge advanced settings
-                if (data.advanced && Object.keys(data.advanced).length > 0) {
-                    setAdvancedForm(prev => ({
-                        ...prev,
-                        ...data.advanced,
-                    }));
-                    setShowAdvanced(true);
-                }
-
-                // Focus username field after form updates
-                setTimeout(() => {
-                    usernameInputRef.current?.focus();
-                }, 50);
-            }, 0);
-        }
-    }, [databaseTypeItems, handleDatabaseTypeChange]);
-
     const handleBrowseDatabaseFile = useCallback(async () => {
         loginFormTouchedRef.current = true;
         trackFrontendIntent('auth.database_file_picker_opened', {
@@ -740,7 +676,7 @@ export const LoginForm: FC<LoginFormProps> = ({
         if (searchParams.has("locale")) {
             const locale = searchParams.get("locale");
             if (locale && isSupportedLanguage(locale)) {
-                dispatch(SettingsActions.setLanguage(locale));
+                void changeLanguage(locale);
             }
         }
     }, [searchParams, dispatch]);
@@ -786,27 +722,19 @@ export const LoginForm: FC<LoginFormProps> = ({
     const availableProfiles = useMemo(() => {
         return profiles?.SourceProfiles
             .filter(profile => profile.Source !== "builtin")
-            .filter(profile => {
-                const hostname = getValue(profile.Values, "Hostname");
-                if (isAwsHostname(hostname)) return awsProviderEnabled;
-                if (isAzureHostname(hostname)) return azureProviderEnabled;
-                if (isGcpHostname(hostname)) return gcpProviderEnabled;
-                return true;
-            })
             .map(profile => ({
                 value: profile.Id,
                 label: profile.Alias ?? profile.Id,
                 icon: (
                     <DatabaseIconWithBadge
                         icon={(Icons.Logos as Record<string, ReactElement>)[profile.Type]}
-                        showCloudBadge={isAwsConnection(profile.Id) || isAzureConnection(profile.Id) || isGcpConnection(profile.Id)}
                         sslStatus={profile.SSLConfigured ? { IsEnabled: true, Mode: 'configured' } : undefined}
                         size="sm"
                     />
                 ),
                 rightIcon: sources[profile.Source],
             })) ?? [];
-    }, [profiles?.SourceProfiles, awsProviderEnabled, azureProviderEnabled, gcpProviderEnabled]);
+    }, [profiles?.SourceProfiles]);
 
     const hasAvailableProfiles = availableProfiles.length > 0;
 
@@ -948,6 +876,10 @@ export const LoginForm: FC<LoginFormProps> = ({
         return true;
     }, [databaseType, t]);
 
+    const promotedConnectionFieldKeys = useMemo(() => {
+        return getPromotedConnectionFieldKeys(databaseType);
+    }, [databaseType]);
+
     const fields = useMemo(() => {
         if (databaseType.customFormRenderer) {
             const CustomForm = databaseType.customFormRenderer;
@@ -981,6 +913,7 @@ export const LoginForm: FC<LoginFormProps> = ({
                 setDatabase={setDatabase}
                 advancedForm={advancedForm}
                 onAdvancedFormChange={handleAdvancedForm}
+                promotedKeys={promotedConnectionFieldKeys}
                 translate={t}
                 showPasswordToggle={!isEmbedded}
                 isDesktop={isDesktop}
@@ -988,10 +921,11 @@ export const LoginForm: FC<LoginFormProps> = ({
                 databaseOptions={buildDatabaseFieldOptions(foundDatabases?.SourceFieldOptions)}
                 databaseOptionsLoading={databasesLoading}
                 hasError={error != null}
+                hostError={testResult?.status === 'error'}
                 errorId="login-error"
             />
         );
-    }, [database, databaseType, databasesLoading, foundDatabases?.SourceFieldOptions, handleHostNameChange, handleHostNamePaste, hostName, password, username, isDesktop, handleBrowseDatabaseFile, advancedForm, formResetKey, t, error, isEmbedded]);
+    }, [database, databaseType, databasesLoading, foundDatabases?.SourceFieldOptions, handleHostNameChange, handleHostNamePaste, hostName, password, username, isDesktop, handleBrowseDatabaseFile, advancedForm, promotedConnectionFieldKeys, formResetKey, t, error, testResult, isEmbedded]);
 
     const loginWithCredentialsEnabled = useMemo(() => {
         if (databaseType.customFormRenderer) {
@@ -1004,15 +938,11 @@ export const LoginForm: FC<LoginFormProps> = ({
         return selectedAvailableProfile != null;
     }, [selectedAvailableProfile]);
 
-    const promotedConnectionFieldKeys = useMemo(() => {
-        return getPromotedConnectionFieldKeys(databaseType);
-    }, [databaseType]);
-
     const advancedSection = useMemo(() => {
         return buildSourceAdvancedSectionState(databaseType, advancedForm, promotedConnectionFieldKeys);
     }, [advancedForm, databaseType, promotedConnectionFieldKeys]);
 
-    if (!databaseTypesLoaded || loading || profilesLoading)  {
+    if (!databaseTypesLoaded || profilesLoading)  {
         return (
             <div className={classNames("flex flex-col justify-center items-center gap-lg w-full", className)}>
                 <div>
@@ -1025,29 +955,75 @@ export const LoginForm: FC<LoginFormProps> = ({
         );
     }
 
+    if (landing && loading) {
+        return <div className="ce-connect-loading" role="status" aria-live="polite" data-testid="connection-loading">
+            <Spinner className="size-20" aria-hidden="true" />
+            <h1>{t('connectingTo', { host: hostName || databaseType.label })}</h1>
+            <p>{databaseType.label}{database ? ` · ${database}` : ''}</p>
+        </div>;
+    }
+
     const showSidePanel = sampleProfile && !hideHeader && featureFlags.sampleDatabaseTour && isFirstLogin && !hasCompletedOnboarding();
 
     return (
         <div className={classNames("w-fit h-fit", className, {
             "w-full h-full": advancedDirection === "vertical",
-            "flex gap-8": showSidePanel && advancedDirection === "horizontal",
+            "flex flex-col gap-8 md:flex-row": showSidePanel && advancedDirection === "horizontal",
+            "ce-connect": landing,
         })} data-testid="login-form-container">
-            <div className={cn("fixed top-4 right-4 z-20", {
-                "hidden": !showSidePanel,
-            })} data-testid="mode-toggle-login">
+            {landing && <section className="ce-connect-story" aria-label={t('storyLabel')}>
+                <div className="ce-connect-brand">
+                    {extensions.Logo ?? <img src={logoImage} alt="" className="size-7" />}
+                    <strong>{appName}</strong><span>{t('communityEdition')}</span>
+                </div>
+                <div className="ce-connect-story-content">
+                    <p className="ce-connect-eyebrow">{t('openSourceExplorer')}</p>
+                    <h1>{t('storyHeadline')}</h1>
+                    <div className="ce-connect-showcase">
+                        <div className="ce-connect-showcase-panel">
+                            <div className="ce-connect-showcase-label"><span>01 / 02</span><span>{t('engines')}</span></div>
+                            <div className="ce-connect-engine-list">{[
+                                ['postgres', 'mysql', 'mariadb'],
+                                ['sqlite3', 'mongodb', 'redis'],
+                                ['clickhouse', 'elasticsearch'],
+                                ['duckdb'],
+                            ].map(row => <div className="ce-connect-engine-row" key={row[0]}>{row.map(id => {
+                                const item = databaseTypeItems.find(type => type.id.toLowerCase() === id && !type.platformOnly);
+                                return item && <span className={cn(item.id === databaseType.id && 'is-selected')} key={id}>{id === 'sqlite3' ? t('sqliteLabel') : item.label}</span>;
+                            })}</div>)}</div>
+                            <div className="ce-connect-showcase-bottom"><strong>{t('connectWhatYouRun')}</strong><p>{t('connectWhatYouRunDescription')}</p></div>
+                        </div>
+                        <div className="ce-connect-showcase-panel">
+                            <div className="ce-connect-showcase-label"><span>02 / 02</span><span>{t('sample')}</span></div>
+                            <div className="ce-connect-feature-list">
+                                <div><span className="ce-connect-feature-icon"><span className="ce-connect-icon ce-connect-icon--chat" /></span><span><strong>{t('sampleChat')}</strong><small>{t('sampleChatDescription')}</small></span></div>
+                                <div><span className="ce-connect-feature-icon"><span className="ce-connect-icon ce-connect-icon--relation" /></span><span><strong>{t('sampleGraph')}</strong><small>{t('sampleGraphDescription')}</small></span></div>
+                                <div><span className="ce-connect-feature-icon"><span className="ce-connect-icon ce-connect-icon--table" /></span><span><strong>{t('sampleGrid')}</strong><small>{t('sampleGridDescription')}</small></span></div>
+                                <div><span className="ce-connect-feature-icon"><span className="ce-connect-icon ce-connect-icon--code" /></span><span><strong>{t('sampleScratchpad')}</strong><small>{t('sampleScratchpadDescription')}</small></span></div>
+                            </div>
+                            <div className="ce-connect-showcase-bottom ce-connect-showcase-bottom--sample"><div><strong>{t('tryTheSample')}</strong><p>{t('sampleDescription')}</p></div>{sampleProfile && <Button onClick={handleSampleDatabaseLogin} data-testid="get-started-sample-db" variant="outline" size="sm">{t('openSample')} <span className="ce-connect-icon ce-connect-icon--arrow-right" aria-hidden="true" /></Button>}</div>
+                        </div>
+                    </div>
+                </div>
+            </section>}
+            <section className={cn('ce-connect-form-side', !landing && 'contents')}>
+            <div className="fixed top-4 right-4 z-20" data-testid="mode-toggle-login">
                 <ModeToggle />
             </div>
             <div className={classNames("flex flex-col grow gap-lg", {
                 "justify-between": advancedDirection === "horizontal",
                 "h-full": advancedDirection === "vertical" && availableProfiles.length === 0,
+                "ce-connect-form-inner": landing,
             })}>
                 {!hideHeader && (
-                    <header className="flex justify-between" data-testid="login-header">
+                    <header className={cn('flex justify-between', landing && 'ce-connect-form-header')} data-testid="login-header">
+                        {landing ? <div><p className="ce-connect-eyebrow">{t('connectEyebrow')}</p><h2>{t('connectTitle')}</h2><p className="ce-connect-subtitle">{t('credentialsStayLocal')}</p></div> : <>
                         <h1 className="flex items-center gap-xs text-xl">
                             {extensions.Logo ?? <img src={logoImage} alt="WhoDB" className="w-auto h-8 mr-1"/>}
-                            <span className="text-brand-foreground" data-testid="app-name">{getAppName()}</span>
+                            <span className="text-primary" data-testid="app-name">{getAppName()}</span>
                         </h1>
                         <span className="text-xl">{t('title')}</span>
+                        </>}
                         {
                             error &&
                             <Badge id="login-error" variant="destructive" className="self-end" role="alert">
@@ -1057,10 +1033,10 @@ export const LoginForm: FC<LoginFormProps> = ({
                     </header>
                 )}
                 <div className={classNames("flex", {
-                    "flex-row grow": advancedDirection === "horizontal",
+                    "flex-col md:flex-row grow": advancedDirection === "horizontal",
                     "flex-col w-full gap-lg": advancedDirection === "vertical",
                 })} data-testid="login-form">
-                    <div className={classNames("flex flex-col gap-lg grow", advancedDirection === "vertical" ? "w-full" : "w-[350px]")}>
+                    <div className={classNames("flex flex-col gap-lg grow", advancedDirection === "vertical" ? "w-full" : landing ? "w-full" : "w-full md:w-[350px]")}>
                         <div className={cn("flex flex-col grow gap-lg", {
                             "justify-center": advancedDirection === "horizontal" && !showSidePanel,
                         })}>
@@ -1107,13 +1083,21 @@ export const LoginForm: FC<LoginFormProps> = ({
                     {
                         (showAdvanced && advancedSection.hasAdvancedSection && !databaseType.customFormRenderer) &&
                         <div className={classNames("transition-all h-full overflow-hidden flex flex-col gap-lg", {
-                            "w-[350px] ml-4": advancedDirection === "horizontal",
+                            "w-full mt-6 md:mt-0 md:w-[350px] md:ml-4": advancedDirection === "horizontal" && !landing,
+                            "w-full mt-4": landing,
                             "w-full": advancedDirection === "vertical",
                         })}>
                             <SourceAdvancedFields
                                 databaseType={databaseType}
                                 advancedState={advancedSection}
                                 advancedForm={advancedForm}
+                                sourceValues={{
+                                    Hostname: hostName,
+                                    Username: username,
+                                    Password: password,
+                                    Database: database,
+                                    ...advancedForm,
+                                }}
                                 onAdvancedFormChange={handleAdvancedForm}
                                 translate={t}
                                 showPasswordToggle={!isEmbedded}
@@ -1123,6 +1107,16 @@ export const LoginForm: FC<LoginFormProps> = ({
                         </div>
                     }
                 </div>
+                {(databaseTypesError ?? profilesError) && <Alert variant="destructive" role="alert" data-testid="source-catalog-error">
+                    <InformationCircleIcon className="size-4" />
+                    <AlertTitle>{t('sourceCatalogUnavailable')}</AlertTitle>
+                    <AlertDescription>{t('sourceCatalogUnavailableDescription')}</AlertDescription>
+                </Alert>}
+                {testResult && <Alert id="login-error" variant={testResult.status === 'success' ? 'success' : 'destructive'} role="status" data-testid="connection-test-result">
+                    {testResult.status === 'success' ? <CheckCircleIcon className="size-4" /> : <InformationCircleIcon className="size-4" />}
+                    <AlertTitle>{testResult.message}</AlertTitle>
+                    {testResult.duration != null && <AlertDescription>{t('roundTrip', { duration: testResult.duration })}</AlertDescription>}
+                </Alert>}
                 <div className={classNames("flex login-action-buttons", {
                     "justify-end": advancedForm == null,
                     "justify-between": advancedForm != null,
@@ -1130,15 +1124,16 @@ export const LoginForm: FC<LoginFormProps> = ({
                     {!disableCredentialForm && <>
                     <Button className={classNames({
                         "hidden": !advancedSection.hasAdvancedSection || usesFileTransport(databaseType) || databaseType.customFormRenderer != null,
+                        "ce-connect-advanced": landing,
                     })} onClick={handleAdvancedToggle} data-testid="advanced-button" variant="secondary">
-                        <AdjustmentsHorizontalIcon className="w-4 h-4" /> {showAdvanced ? t('lessAdvancedButton') : t('advancedButton')}
+                        {landing ? <span className="ce-connect-icon ce-connect-icon--sliders" aria-hidden="true" /> : <AdjustmentsHorizontalIcon className="w-4 h-4" />} {landing && !showAdvanced && <span>{t('advancedHint')} </span>}<span className="ce-connect-advanced-link">{showAdvanced ? t('lessAdvancedButton') : t('advancedButton')}</span>
                     </Button>
                     {advancedDirection === "horizontal" && (<>
-                        <Button onClick={handleTestConnection} variant="secondary" disabled={!loginWithCredentialsEnabled || testConnectionLoading}>
-                            {t('testConnection')}
+                        <Button onClick={handleTestConnection} variant="secondary" disabled={!loginWithCredentialsEnabled || testConnectionLoading} data-testid="connection-test-button">
+                            {testConnectionLoading ? <Spinner className="size-4" aria-hidden="true" /> : landing && <span className="ce-connect-icon ce-connect-icon--beaker" aria-hidden="true" />}{testConnectionLoading ? t('testingConnection') : t('testConnection')}
                         </Button>
-                        <Button onClick={handleSubmit} data-testid="login-button" variant={loginWithCredentialsEnabled ? "default" : "secondary"} disabled={!loginWithCredentialsEnabled}>
-                            <CheckCircleIcon className="w-4 h-4" /> {t('title')}
+                        <Button onClick={handleSubmit} data-testid="login-button" variant={landing || loginWithCredentialsEnabled ? "default" : "secondary"} disabled={landing ? loading : !loginWithCredentialsEnabled || loading}>
+                            {loading ? <Spinner className="size-4" aria-hidden="true" /> : !landing && <CheckCircleIcon className="w-4 h-4" />} {loading ? t('connecting') : landing ? <>{t('connectButton')} <span className="ce-connect-icon ce-connect-icon--arrow-right" aria-hidden="true" /></> : t('title')}
                         </Button>
                     </>)}
                     </>}
@@ -1165,6 +1160,11 @@ export const LoginForm: FC<LoginFormProps> = ({
                         {!disableCredentialForm && <Separator className="my-8" />}
                         <div className="flex flex-col gap-lg">
                             <Label>{t('availableProfiles')}</Label>
+                            <Alert data-testid="profile-access-notice">
+                                <InformationCircleIcon className="h-4 w-4" aria-hidden="true" />
+                                <AlertTitle>{t('profileAccessNoticeTitle')}</AlertTitle>
+                                <AlertDescription>{t('profileAccessNoticeDescription')}</AlertDescription>
+                            </Alert>
                             <SearchSelect
                                 value={selectedAvailableProfile}
                                 onChange={handleAvailableProfileChange}
@@ -1182,45 +1182,14 @@ export const LoginForm: FC<LoginFormProps> = ({
                         </div>
                     </>
                 }
-                {cloudProvidersEnabled && (
-                    <>
-                        {awsProviderEnabled && (
-                            <>
-                                <Separator className="my-8" />
-                                <AwsConnectionPicker
-                                    onSelectConnection={handleCloudConnectionPrefill}
-                                    sourceTypes={databaseTypeItems}
-                                />
-                            </>
-                        )}
-                        {azureProviderEnabled && (
-                            <>
-                                <Separator className="my-8" />
-                                <AzureConnectionPicker
-                                    onSelectConnection={handleCloudConnectionPrefill}
-                                    sourceTypes={databaseTypeItems}
-                                />
-                            </>
-                        )}
-                        {gcpProviderEnabled && (
-                            <>
-                                <Separator className="my-8" />
-                                <GcpConnectionPicker
-                                    onSelectConnection={handleCloudConnectionPrefill}
-                                    sourceTypes={databaseTypeItems}
-                                />
-                            </>
-                        )}
-                    </>
-                )}
             </div>
             {
-                showSidePanel && advancedDirection === "horizontal" && (
-                    <Card className="flex flex-col gap-6 p-8 w-[380px] shadow-xl" data-testid="sample-database-panel" aria-labelledby="sample-db-heading">
+                showSidePanel && !landing && advancedDirection === "horizontal" && (
+                    <Card className="flex flex-col w-full md:w-[380px]" data-testid="sample-database-panel" aria-labelledby="sample-db-heading">
                         <div className="flex flex-col gap-4">
                             <div className="flex items-center gap-3">
                                 <div className="h-14 w-14 rounded-2xl flex justify-center items-center bg-gradient-to-br from-brand to-brand/80 shadow-lg" aria-hidden="true">
-                                    <SparklesIcon className="w-7 h-7 text-brand-foreground" />
+                                    <SparklesIcon className="w-7 h-7 text-primary" />
                                 </div>
                                 <div className="flex flex-col gap-1">
                                     <h2 id="sample-db-heading" className="text-2xl font-bold text-foreground">
@@ -1299,22 +1268,14 @@ export const LoginForm: FC<LoginFormProps> = ({
                     </Card>
                 )
             }
-        {(() => {
-            const DriverInstallDialog = getComponent('driver-install-dialog') as React.LazyExoticComponent<FC<{driverName: string; onInstalled: () => void; onCancel: () => void}>> | undefined;
-            if (!DriverInstallDialog || !missingDriver) return null;
-            return (
-                <Suspense fallback={null}>
-                    <DriverInstallDialog
-                        driverName={missingDriver}
-                        onInstalled={() => {
-                            setMissingDriver(null);
-                            handleSubmit();
-                        }}
-                        onCancel={() =>{  setMissingDriver(null); }}
-                    />
-                </Suspense>
-            );
-        })()}
+        <PlatformExplainerDialog
+            open={platformSourceType != null}
+            onOpenChange={(open) => { if (!open) setPlatformSourceType(undefined); }}
+            trigger="source_picker"
+            sourceType={platformSourceType?.label}
+            sourceTypeId={platformSourceType?.id}
+        />
+            </section>
         </div>
     );
 };
@@ -1323,9 +1284,9 @@ export const LoginPage: FC = () => {
     const { t } = useTranslation('pages/login');
 
     return (
-        <Container className="justify-center items-center">
-            <LoginForm />
-            <div className="fixed bottom-4 left-1/2 -translate-x-1/2 text-xs text-foreground/60" data-testid="login-page-version">
+        <Container className="ce-connect-page">
+            <LoginForm landing />
+            <div className="sr-only" data-testid="login-page-version">
                 {t('version')}: {__APP_VERSION__}
             </div>
         </Container>

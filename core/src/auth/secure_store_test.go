@@ -1,6 +1,8 @@
 package auth
 
 import (
+	"context"
+	"errors"
 	"testing"
 
 	"github.com/zalando/go-keyring"
@@ -47,5 +49,29 @@ func TestSaveCredentialsNoopWhenNotDesktop(t *testing.T) {
 	t.Setenv("WHODB_DESKTOP", "false")
 	if err := SaveCredentials("id", &source.Credentials{}); err != nil {
 		t.Fatalf("expected noop save to succeed without error")
+	}
+}
+
+func TestDesktopLoginOnlySavesUserSuppliedCredentials(t *testing.T) {
+	keyring.MockInit()
+	t.Setenv("WHODB_DESKTOP", "true")
+
+	for _, userSupplied := range []bool{false, true} {
+		id := "saved-connection"
+		credentials := &source.Credentials{
+			ID: &id, SourceType: "Postgres", UserSupplied: userSupplied,
+			Values: map[string]string{"Database": "test"},
+		}
+		if _, err := LoginSource(context.Background(), credentials); err != nil {
+			t.Fatal(err)
+		}
+		stored, err := LoadCredentials(id)
+		if userSupplied {
+			if err != nil || stored.Values["Database"] != "test" {
+				t.Fatal("desktop login did not save user-entered credentials")
+			}
+		} else if !errors.Is(err, keyring.ErrNotFound) {
+			t.Fatal("desktop login saved credentials obtained from a stored connection")
+		}
 	}
 }

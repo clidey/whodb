@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import { AnimatePresence } from 'framer-motion';
+import { AnimatePresence } from 'motion/react';
 import type { FC} from 'react';
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
@@ -151,7 +151,7 @@ export const Tour: FC<TourProps> = ({ config, isActive, onComplete, onSkip }) =>
 
     return (
         <>
-            {!isTransitioning && targetElement && (
+            {!isTransitioning && targetElement && currentStep.position !== 'center' && (
                 <AnimatePresence mode="wait">
                     <TourSpotlight key={`spotlight-${currentStepIndex}`} targetElement={targetElement} />
                 </AnimatePresence>
@@ -163,7 +163,6 @@ export const Tour: FC<TourProps> = ({ config, isActive, onComplete, onSkip }) =>
                         targetElement={targetElement}
                         title={currentStep.title}
                         description={currentStep.description}
-                        icon={currentStep.icon}
                         position={currentStep.position}
                         currentStep={currentStepIndex + 1}
                         totalSteps={config.steps.length}

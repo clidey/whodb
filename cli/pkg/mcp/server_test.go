@@ -76,33 +76,6 @@ func TestVersion_IsSet(t *testing.T) {
 	}
 }
 
-func TestDefaultInstructions_NotEmpty(t *testing.T) {
-	if defaultInstructions == "" {
-		t.Error("defaultInstructions should not be empty")
-	}
-}
-
-func TestDefaultInstructions_ContainsToolNames(t *testing.T) {
-	expectedTools := []string{
-		"whodb_query",
-		"whodb_schemas",
-		"whodb_tables",
-		"whodb_columns",
-		"whodb_connections",
-		"whodb_explain",
-		"whodb_diff",
-		"whodb_erd",
-		"whodb_audit",
-		"whodb_suggestions",
-	}
-
-	for _, tool := range expectedTools {
-		if !strings.Contains(defaultInstructions, tool) {
-			t.Errorf("defaultInstructions should mention %s", tool)
-		}
-	}
-}
-
 // Security options tests
 
 func TestNewServer_SecurityDefaults(t *testing.T) {
@@ -230,20 +203,6 @@ func TestNewServer_WithPlatformEnabled(t *testing.T) {
 	}
 }
 
-func TestPlatformInstructionsExcludeLocalTools(t *testing.T) {
-	if !strings.Contains(platformInstructions, "whodb_platform_status") {
-		t.Fatal("platformInstructions should mention platform tools")
-	}
-	for _, expected := range []string{"semantic application platform", "ontologies define business objects", "whodb://platform/concepts"} {
-		if !strings.Contains(platformInstructions, expected) {
-			t.Fatalf("platformInstructions should mention platform concept %q", expected)
-		}
-	}
-	if strings.Contains(platformInstructions, "whodb_query") || strings.Contains(platformInstructions, "whodb_connections") {
-		t.Fatal("platformInstructions should not advertise local database tools")
-	}
-}
-
 func TestNewServer_PlatformModeListsOnlyPlatformTools(t *testing.T) {
 	result := listServerTools(t, NewServer(&ServerOptions{PlatformEnabled: true}))
 	for _, tool := range result.Tools {
@@ -306,6 +265,7 @@ func TestNewServer_PlatformModeListsOnlyPlatformPrompts(t *testing.T) {
 		}
 	}
 	expectedPrompts := []string{
+		"whodb_platform_build_app_workflow",
 		"whodb_platform_overview",
 		"whodb_platform_read_workflow",
 		"whodb_platform_write_safety",
@@ -328,8 +288,20 @@ func TestNewServer_PlatformModeListsOnlyPlatformPrompts(t *testing.T) {
 
 func TestPlatformPromptContent(t *testing.T) {
 	server := NewServer(&ServerOptions{PlatformEnabled: true})
+	ontologyWorkflow := promptText(t, getServerPrompt(t, server, "whodb_platform_build_ontology_workflow"))
+	for _, expected := range []string{"targetKind=\"reference\"", "targetReferenceId", "owner ontology apiName", "whodb_platform_ontology_follow_link"} {
+		if !strings.Contains(ontologyWorkflow, expected) {
+			t.Fatalf("ontology workflow prompt should mention %q", expected)
+		}
+	}
+	appWorkflow := promptText(t, getServerPrompt(t, server, "whodb_platform_build_app_workflow"))
+	for _, expected := range []string{"whodb://platform/app-workflow", "ontology schemas", "audience", "visual direction", "type hierarchy", "color tokens", "first screen", "real ontology/function bindings", "keyboard", "desktop, mobile, tablet, and landscape", "Inspect the image itself", "whodb_platform_app_logic_graph", "--allow-writes=false"} {
+		if !strings.Contains(appWorkflow, expected) {
+			t.Fatalf("app workflow prompt should mention %q", expected)
+		}
+	}
 	writeSafety := promptText(t, getServerPrompt(t, server, "whodb_platform_write_safety"))
-	for _, expected := range []string{"whodb_platform_confirm", "confirmation_preview", "--allow-write"} {
+	for _, expected := range []string{"whodb_platform_confirm", "confirmation_preview", "--write-mode allow"} {
 		if !strings.Contains(writeSafety, expected) {
 			t.Fatalf("write safety prompt should mention %q", expected)
 		}
@@ -360,16 +332,18 @@ func TestPlatformPromptContent(t *testing.T) {
 func TestNewServer_PlatformModeListsOnlyPlatformResources(t *testing.T) {
 	result := listServerResources(t, NewServer(&ServerOptions{PlatformEnabled: true}))
 	expectedResources := []string{
+		"whodb://mcp/configuration",
 		"whodb://platform/schema",
 		"whodb://platform/workspace",
 		"whodb://platform/tool-guide",
 		"whodb://platform/concepts",
+		"whodb://platform/app-workflow",
 	}
 	if len(result.Resources) != len(expectedResources) {
 		t.Fatalf("platform mode exposed %d resources, want %d", len(result.Resources), len(expectedResources))
 	}
 	for _, resource := range result.Resources {
-		if !strings.HasPrefix(resource.URI, "whodb://platform/") {
+		if resource.URI != "whodb://mcp/configuration" && !strings.HasPrefix(resource.URI, "whodb://platform/") {
 			t.Fatalf("platform mode exposed non-platform resource %q", resource.URI)
 		}
 		if strings.TrimSpace(resource.Description) == "" {
@@ -399,6 +373,7 @@ func TestPlatformResourcesReadJSON(t *testing.T) {
 		"whodb://platform/workspace",
 		"whodb://platform/tool-guide",
 		"whodb://platform/concepts",
+		"whodb://platform/app-workflow",
 	} {
 		text := resourceText(t, readServerResource(t, server, uri))
 		var payload map[string]any
@@ -432,6 +407,12 @@ func TestPlatformResourcesReadJSON(t *testing.T) {
 	for _, expected := range []string{`semantic application platform`, `"source"`, `"ontology"`, `"transform"`, `"bundle"`, `"recipes"`, `"zero_to_app"`, `"file_to_dataset_to_ontology"`, `"safe_delete_resource"`, `Treat sources as ingestion endpoints`} {
 		if !strings.Contains(concepts, expected) {
 			t.Fatalf("platform concepts resource should contain %s: %s", expected, concepts)
+		}
+	}
+	appWorkflow := resourceText(t, readServerResource(t, server, "whodb://platform/app-workflow"))
+	for _, expected := range []string{"apps init", "--from", "apps verify", "--allow-writes=false", "ctx.whodb.call()", "selected hosted project", "whodb_platform_app_screenshot", `pages/\u003cpage\u003e/tree.json`, "currently exposes file-level app editing", `"design"`, "type hierarchy", "Critique hierarchy"} {
+		if !strings.Contains(appWorkflow, expected) {
+			t.Fatalf("app workflow resource should contain %q: %s", expected, appWorkflow)
 		}
 	}
 }
@@ -620,7 +601,7 @@ func TestAgentManifestIncludesPlatformMCPPromptsAndResources(t *testing.T) {
 		t.Fatalf("agent manifest has %d platform resources, want %d", len(manifest.PlatformMCP.Resources), len(listedResources))
 	}
 	for _, resource := range manifest.PlatformMCP.Resources {
-		if !strings.HasPrefix(resource.URI, "whodb://platform/") {
+		if resource.URI != "whodb://mcp/configuration" && !strings.HasPrefix(resource.URI, "whodb://platform/") {
 			t.Fatalf("platform resource %s does not use platform URI prefix", resource.URI)
 		}
 		if strings.TrimSpace(resource.Description) == "" {

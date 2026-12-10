@@ -22,7 +22,7 @@ permissions:
 
 jobs:
   build-docker:
-    name: Build Docker (${{ matrix.arch }})
+    name: Build Docker (${{ matrix.arch }}${{ matrix.suffix }})
     runs-on: ${{ matrix.runner }}
     environment: permission-required
     strategy:
@@ -31,12 +31,22 @@ jobs:
           - runner: ubuntu-latest
             platform: linux/amd64
             arch: amd64
+            variant: default
+            suffix: ''
           - runner: ubuntu-24.04-arm
             platform: linux/arm64
             arch: arm64
+            variant: default
+            suffix: ''
+          # For x86-64 CPUs without AVX2/BMI2/FMA: DuckDB built from source.
+          - runner: ubuntu-latest
+            platform: linux/amd64
+            arch: amd64
+            variant: compat
+            suffix: '-compat'
     steps:
       - name: Harden Runner
-        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
           egress-policy: block
           allowed-endpoints: >
@@ -50,6 +60,7 @@ jobs:
             deb.debian.org:443
             deb.debian.org:80
             dl-cdn.alpinelinux.org:443
+            docker-images-prod.s3.dualstack.us-east-1.amazonaws.com:443
             get.trivy.dev:443
             ghcr.io:443
             github.com:443
@@ -69,40 +80,41 @@ jobs:
             mirror.gcr.io:443
 
       - name: Checkout
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: false
 
       - name: Download frontend build artifact
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           digest-mismatch: warn
           name: frontend-build-ce
           path: frontend/build
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@d7f5e7f509e45cec5c76c4d5afdd7de93d0b3df5 # v4.1.0
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Build Docker image (cache + local scan image)
-        uses: docker/build-push-action@f9f3042f7e2789586610d6e8b85c8f03e5195baf # v7.2.0
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: ./core/Dockerfile
           platforms: ${{ matrix.platform }}
           push: false
           load: true
-          tags: whodb-scan:${{ inputs.version }}-${{ matrix.arch }}
-          cache-from: type=gha,scope=ce-docker-${{ matrix.arch }}
-          cache-to: type=gha,mode=max,scope=ce-docker-${{ matrix.arch }}
+          tags: whodb-scan:${{ inputs.version }}-${{ matrix.arch }}${{ matrix.suffix }}
+          cache-from: type=gha,scope=ce-docker-${{ matrix.arch }}${{ matrix.suffix }}
+          cache-to: type=gha,mode=max,scope=ce-docker-${{ matrix.arch }}${{ matrix.suffix }}
           build-args: |
             VERSION=${{ inputs.version }}
             PLATFORM=docker
             USE_PREBUILT_FRONTEND=true
+            IMAGE_VARIANT=${{ matrix.variant }}
 
       - name: Generate Trivy SARIF report
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
-          image-ref: whodb-scan:${{ inputs.version }}-${{ matrix.arch }}
+          image-ref: whodb-scan:${{ inputs.version }}-${{ matrix.arch }}${{ matrix.suffix }}
           format: sarif
           output: trivy-results.sarif
           exit-code: '0'
@@ -113,20 +125,20 @@ jobs:
       - name: Upload Trivy SARIF report
         if: always() && hashFiles('trivy-results.sarif') != ''
         continue-on-error: true
-        uses: github/codeql-action/upload-sarif@99df26d4f13ea111d4ec1a7dddef6063f76b97e9 # v4
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           sarif_file: trivy-results.sarif
-          category: whodb-docker-${{ matrix.arch }}
+          category: whodb-docker-${{ matrix.arch }}${{ matrix.suffix }}
 
       - name: Upload Trivy SARIF artifact
         if: always() && hashFiles('trivy-results.sarif') != ''
         continue-on-error: true
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: trivy-sarif-whodb-docker-${{ matrix.arch }}
+          name: trivy-sarif-whodb-docker-${{ matrix.arch }}${{ matrix.suffix }}
           path: trivy-results.sarif
           retention-days: 7
 
       - name: Remove local scan image
         if: always()
-        run: docker rmi whodb-scan:${{ inputs.version }}-${{ matrix.arch }} 2>/dev/null || true
+        run: docker rmi whodb-scan:${{ inputs.version }}-${{ matrix.arch }}${{ matrix.suffix }} 2>/dev/null || true

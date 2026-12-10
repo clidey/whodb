@@ -1,390 +1,157 @@
 ---
-title: "CLI & MCP"
-description: "Interactive CLI, terminal commands, SSH tunnels, assistant integrations, and MCP server support"
+title: "CLI and MCP"
+description: "Browse databases in a terminal, automate work, and connect assistants to local database tools."
 ---
 
-# CLI & MCP
+# CLI and MCP
 
-WhoDB ships a separate CLI alongside the web app. Use it when you want a terminal UI, scriptable database checks, SSH tunneling, assistant integration setup, or an MCP server for local tooling.
+Use the CLI when database work belongs in a terminal or script. You can inspect a source interactively, run a repeatable command that returns structured output, or expose database tools to an assistant through MCP.
 
-<Note>
-The CLI and MCP server are the supported automation surfaces. The WhoDB web app's internal backend endpoints are not documented as a public integration API.
-</Note>
+These are different ways to work with the same local CLI. Choose the one that fits the task before configuring an integration.
 
-## Install Or Run
+## Install
 
-```bash
-# Run without installing
-npx @clidey/whodb-cli --help
-
-# Install from npm
-npm install -g @clidey/whodb-cli
-
-# Build from source
-cd cli
-go build -o whodb-cli .
-```
-
-Running `whodb-cli` with no subcommand opens the interactive TUI.
-
-## Interactive TUI
-
-The TUI includes:
-
-- database connection and saved connection management
-- split-pane layouts and theme switching
-- schema and table browsing
-- SQL editor with autocomplete, formatting, multi-tab buffers, and external editor support
-- query results, pagination, column selection, and WHERE builders
-- query history, bookmarks, and profiles
-- CSV and Excel import/export flows
-- ER diagram metadata view
-- database-native `EXPLAIN`
-- schema diff between saved connections
-- FK-aware mock data generation
-- data-quality audit checks
-- AI chat when a provider is configured
-- SSH tunnel support
-- SSL mode and certificate-file support
-- Docker database auto-detection
-- cloud provider discovery commands when provider support is enabled
-
-## Command Surface
-
-The current CLI command tree includes:
-
-| Command | Purpose |
-|---------|---------|
-| `connect` | Connect to a database and optionally save the connection. Supports `--docker`, `--discovered`, SSL flags, and stdin passwords. |
-| `connections` | List, add, remove, and test saved connections. |
-| `schemas` | List schemas for a connection. |
-| `tables` | List tables/storage units in a schema. |
-| `columns` | Describe table columns. |
-| `query` | Execute SQL. Supports `--format` and streaming output. |
-| `suggestions` | Show backend-generated starter queries for a connection. |
-| `explain` | Run database-native `EXPLAIN` for a query. |
-| `export` | Export a table or query result to CSV or Excel. |
-| `import` | Import CSV or Excel into a table. |
-| `audit` | Run data-quality checks on one table or a schema. |
-| `mock-data` | Generate FK-aware mock data with dependency analysis. |
-| `diff` | Compare schema metadata between two connections. |
-| `erd` | Render graph/relationship metadata as text or JSON. |
-| `history` | List, search, or clear query history. |
-| `bookmarks` | List, save, load, and delete saved query bookmarks. |
-| `profiles` | List, save, show, and delete TUI profiles. |
-| `cloud` | Inspect configured cloud providers and discovered resources. |
-| `agent` | Emit machine-readable metadata about CLI commands, MCP tools, source types, and built-in workflows. |
-| `doctor` | Run redacted connection, schema, and metadata diagnostics for one connection. |
-| `runbooks` | List, describe, and run built-in database workflows such as connection checks, schema audits, and schema diffs. |
-| `skills` | List bundled assistant skills and install native assistant integrations. |
-| `completion` | Generate, install, or uninstall shell completions. |
-| `guide` | Print the full CLI usage guide. |
-| `version` | Print version information. |
-| `mcp` | Start the Model Context Protocol server. |
-
-Most read/list commands support structured output with `--format json`; many also support `table`, `plain`, `ndjson`, or `csv` depending on the command.
-
-## Common Examples
+Install the CLI package and confirm its available commands:
 
 ```bash
-# Launch the TUI
-whodb-cli
-
-# Connect directly and save the connection
-whodb-cli connect \
-  --type postgres \
-  --host localhost \
-  --port 5432 \
-  --user alice \
-  --database app \
-  --name local-postgres
-
-# Use an existing connection
-whodb-cli schemas --connection local-postgres --format json
-whodb-cli tables --connection local-postgres --schema public --format json
-whodb-cli columns --connection local-postgres --schema public --table users --format json
-
-# Run a query
-whodb-cli query "SELECT * FROM users LIMIT 10" --connection local-postgres --format table
-
-# Stream query rows
-whodb-cli query "SELECT * FROM events" --connection local-postgres --format ndjson --stream
-
-# Export table data or query results
-whodb-cli export --connection local-postgres --table users --format csv --output users.csv
-whodb-cli export --connection local-postgres --query "SELECT * FROM users" --output users.xlsx
-
-# Import CSV or Excel
-whodb-cli import --connection local-postgres --file users.csv --table users
-whodb-cli import --connection local-postgres --file orders.xlsx --table orders --sheet Q1 --mode overwrite
-
-# Analyze before generating mock data
-whodb-cli mock-data --connection local-postgres --table orders --rows 50 --analyze
-
-# Generate mock data after confirmation
-whodb-cli mock-data --connection local-postgres --table orders --rows 50 --yes
-
-# Run quality checks
-whodb-cli audit --connection local-postgres --schema public --format json
-
-# Compare environments
-whodb-cli diff --from staging --to prod --schema public --format json
-
-# Render relationship metadata
-whodb-cli erd --connection local-postgres --schema public --format json
-
-# Emit agent-facing CLI and MCP metadata
-whodb-cli agent schema --format json
-
-# Diagnose a connection without exposing secrets
-whodb-cli doctor --connection local-postgres --schema public --format json
-
-# Preview a built-in workflow before running it
-whodb-cli runbooks run schema-audit --connection local-postgres --dry-run
-
-# Preview assistant integration files without writing them
-whodb-cli skills install --target cursor --dry-run
+npm install -g @clidey/whodb
+whodb --help
 ```
 
-## Import And Export
-
-CLI export supports:
-
-- CSV
-- Excel `.xlsx`
-- table exports
-- query-result exports
-- CSV streaming with `--stream`
-
-CLI import supports:
-
-- CSV
-- Excel `.xlsx`
-- delimiter auto-detection or `--delimiter`
-- Excel sheet selection with `--sheet`
-- append, overwrite, and upsert modes
-- optional table creation with `--create-table`
-- positional mapping with `--header=false --mapping position`
-- explicit auto-generated column import with `--allow-auto-generated`
-
-For SQL seed files, use the database-native client for the target engine, such as `psql -f seed.sql` or `mysql database < seed.sql`.
-
-## Connections
-
-The CLI can use saved connections and environment-defined profiles.
+You can also inspect it without a global installation:
 
 ```bash
-# Saved connection
-whodb-cli connections add \
-  --name local-postgres \
-  --type postgres \
-  --host localhost \
-  --user alice \
-  --database app
-
-# Environment profile
-export WHODB_POSTGRES_1='{"alias":"ci-postgres","host":"localhost","user":"postgres","password":"postgres","database":"app_test","port":"5432"}'
-whodb-cli tables --connection ci-postgres --format json
+npx @clidey/whodb --help
 ```
 
-Cloud-discovered resources can prefill connect and save flows:
+Run `whodb` without a subcommand to open the interactive terminal UI. Use explicit subcommands when you need a scriptable operation.
+
+## Connect and inspect
+
+This example creates a named PostgreSQL connection, then inspects its schemas, tables, and fields:
 
 ```bash
-whodb-cli cloud providers list
-whodb-cli cloud connections list
-whodb-cli connect --discovered aws-prod-us-west-2/prod-db
-whodb-cli connections add --from-discovered aws-prod-us-west-2/prod-db --user alice --database app
+whodb connect --type postgres --host localhost --port 5432 \
+  --user alice --database app --name local-postgres
+
+whodb schemas --connection local-postgres --format json
+whodb tables --connection local-postgres --schema public --format json
+whodb columns --connection local-postgres --schema public --table users --format json
 ```
 
-## SSH Tunneling
+Replace the endpoint, account, and database with your own values. Use the password input method documented by `--help` rather than embedding a secret in a command you will share or commit.
 
-Built-in SSH tunneling belongs to the CLI/TUI surface in this codebase. If your database sits behind a bastion host and you want WhoDB tooling to manage the tunnel, use the CLI rather than the web login page. SSH passwords for saved connections are stored in the OS keyring, with a `0600` plaintext config fallback only when no keyring is available.
+A named connection makes repeated commands easier to read. Before automating a write, verify which endpoint that name resolves to and use an account with the intended database permissions.
 
-## Agent Metadata, Diagnostics, And Runbooks
+## Choose a command
 
-The CLI includes command surfaces designed for operators and AI agents that need a stable, scriptable view of WhoDB capabilities.
+| Task | Commands |
+| --- | --- |
+| Manage connections | `connect`, `connections`, `profiles` |
+| Inspect structure | `schemas`, `tables`, `columns`, `erd`, `diff` |
+| Investigate with queries | `query`, `explain`, `suggestions`, `history`, `bookmarks` |
+| Move or generate data | `import`, `export`, `mock-data` |
+| Check a source | `doctor`, `audit`, `runbooks` |
+| Discover cloud resources | `cloud` |
+| Connect an assistant | `skills`, `agent`, `mcp` |
+
+Use `whodb <command> --help` for required arguments and output formats. `whodb guide` prints the broader command guide.
+
+## Work interactively
+
+The TUI provides schema browsing, a query editor, result grids, history, bookmarks, themes, split panes, and saved connections. Use it when you want to move between objects and queries without building a shell command for each step.
+
+The CLI/TUI also supports SSH tunnels for databases reached through a bastion. This tunnel management belongs to the terminal workflow; it is not a setting in the CE browser form.
+
+## Diagnose a connection
+
+Use diagnostics before treating a missing table or failed query as a data problem:
 
 ```bash
-# Machine-readable command, source, MCP, workflow, and safety metadata
-whodb-cli agent schema --format json
-
-# Redacted diagnostics for one connection
-whodb-cli doctor --connection local-postgres --schema public --format json
-
-# List and inspect built-in workflows
-whodb-cli runbooks list
-whodb-cli runbooks describe schema-audit
-
-# Preview or run workflows
-whodb-cli runbooks run connection-doctor --connection local-postgres --dry-run
-whodb-cli runbooks run schema-audit --connection local-postgres --schema public --format json
-whodb-cli runbooks run schema-diff --from staging --to prod --format json
+whodb doctor --connection local-postgres --schema public --format json
+whodb runbooks list
+whodb runbooks describe schema-audit
+whodb runbooks run connection-doctor --connection local-postgres --dry-run
+whodb agent schema --format json
 ```
 
-Built-in runbooks are intentionally limited to WhoDB operations:
+Built-in runbooks cover connection diagnostics, schema audits, and schema comparisons. Read a runbook's description and preview it before execution so you understand its intended scope.
 
-- `connection-doctor`: runs the same diagnostics as `doctor`
-- `schema-audit`: loads storage units and runs data-quality checks
-- `schema-diff`: compares schema metadata between two connections
+## Connect an assistant with MCP
 
-## Assistant Integrations
+Run the setup wizard to choose an assistant and its access.
 
-The CLI can install bundled WhoDB assistant skills and native assistant configuration files.
+```sh
+whodb mcp setup
+```
+
+| Access | Select in setup | First check in the assistant |
+| --- | --- | --- |
+| Saved WhoDB workspaces | Local → platform | Ask for signed-in hosts and available projects. |
+| Direct databases | Local → database | Ask for saved connections, then the schemas on a named connection. |
+| Both | Local → both | Select a workspace for platform tools and a connection name for SQL tools. |
+| A hosted WhoDB connector | Hosted → your instance’s enabled HTTPS MCP endpoint | Complete the assistant’s browser OAuth sign-in, then ask for accessible organizations and projects. |
+
+Local setup can register Codex or Claude Code after you review the command. Choose **existing** to change access for a local entry already registered. For a client that accepts `mcpServers` JSON, select manual to display its entry. A fresh local configuration enables the platform module and reviews writes. Local clients launch `whodb mcp serve` and pick up the saved modules and tool catalog when they reconnect. Hosted connections use the signed-in account on the connected host. They cannot read local files or saved database connections.
+
+Choose the **data**, **functions**, or **workspace** catalog for a focused task. **all** keeps every enabled tool available. Advanced settings restrict hosts, workspaces, connections or individual tools. Verify selected local targets independently of client registration.
+
+```sh
+whodb mcp setup inspect
+whodb mcp setup verify
+```
+
+Scripts can preview patches with `whodb mcp setup validate --file settings.json` and save an approved patch with `whodb mcp setup apply --file settings.json --yes`.
+
+To override saved write access for one launch, use `--write-mode confirm`, `--write-mode read-only`, or `--write-mode allow`. The `--safe-mode` preset combines read-only execution with strict SQL validation. See [MCP permissions](/features/mcp-permissions).
+
+To serve over local HTTP, set `WHODB_MCP_AUTH_TOKEN` and choose the listening address.
+
+```sh
+whodb mcp serve --transport=http --listen=127.0.0.1 --port=3001
+```
+
+The listener exposes `/mcp` and `/health` using the CLI’s saved settings. The MCP endpoint requires the configured bearer token.
+
+## Install an assistant integration
+
+Preview the files an integration will create before installing it:
 
 ```bash
-# List bundled skills and agents
-whodb-cli skills list
-whodb-cli skills list --format json
-
-# Install all bundled skills into an explicit skills directory
-whodb-cli skills install --target-dir ~/.codex/skills
-
-# Install skills and bundled Markdown agents for Claude Code
-whodb-cli skills install --target claude-code --include-agents
-
-# Install native MCP configuration for an assistant
-whodb-cli skills install --target cursor
-whodb-cli skills install --target vscode
-whodb-cli skills install --target gemini-cli
-
-# Preview files and backup paths without modifying disk
-whodb-cli skills install --target cursor --dry-run
+whodb skills list
+whodb skills install --target cursor --dry-run
+whodb skills install --target cursor
 ```
 
-Supported assistant targets:
+Use `whodb skills install --help` for supported targets. The command can install bundled skills and native MCP configuration for compatible assistants. Check the preview's file and backup paths so you know which assistant configuration will change.
 
-| Target | Files installed |
-|--------|-----------------|
-| `codex` | Skills under `~/.codex/skills` |
-| `claude-code` | Skills under `~/.claude/skills`, plus Markdown agents under `~/.claude/agents` with `--include-agents` |
-| `cursor` | `~/.cursor/mcp.json` |
-| `vscode` | VS Code user `mcp.json` |
-| `github-copilot` | GitHub Copilot CLI `~/.copilot/mcp-config.json` |
-| `gemini-cli` | `~/.gemini/extensions/whodb/gemini-extension.json` and `GEMINI.md` |
-| `windsurf` | `~/.codeium/mcp_config.json` |
-| `opencode` | `~/.config/opencode/opencode.json` with `mcp.whodb` |
-| `cline` | Cline MCP settings plus `~/Documents/Cline/Rules/whodb.md` |
-| `zed` | `~/.config/zed/settings.json` with `context_servers.whodb` |
-| `continue` | `~/.continue/config.yaml` |
-| `aider` | `~/.aider.conf.yml` plus `~/.aider/whodb-conventions.md` |
+Next: [CI/CD workflows](/resources/integrations/ci-cd) · [Cloud discovery](/features/cloud-providers)
 
-Existing JSON and JSONC configuration files are merged in place and rewritten as formatted JSON. Before an existing JSON or YAML assistant config is rewritten, the original file is saved beside it as `<filename>.whodb.bak`.
+Use the full `all` tool profile for multi-step write plans. Focused profiles keep the writes available for their task. The active write mode and the host still govern every operation.
 
-Use `--dry-run` to preview created or updated files and any backup paths without writing changes.
+## Breaking changes for scripts and MCP clients
 
-## MCP Server
+Update saved client launch arguments and scripts before upgrading. Commands below follow `whodb`.
 
-The CLI can run as an MCP server:
+| Previous spelling | Current spelling |
+| --- | --- |
+| `workspace switch` | `use` with the same host, org and project flags |
+| `logout URL` | `logout --host URL` |
+| `transforms runs NAME`, `edge runs ID` | `transforms runs list NAME`, `edge runs list ID` |
+| `transforms get-run`, `transforms cancel-run`, `edge run` | `transforms runs get`, `transforms runs cancel`, `edge runs get` with the same operands |
+| `export-project`, `backup-project`, `resources export` | `projects export` |
+| `import-project`, `restore-project`, `resources import` | `projects import` |
+| `resources diff` | `projects import --dry-run` |
+| `clone-project` | `projects clone` |
+| `packages preview-create` | `packages create --dry-run` |
+| `packages preview-install` | `packages install --dry-run` |
+| `packages preview-shared` | `packages install-shared --dry-run` |
+| `--preview` on those package commands | `--dry-run` |
+| `describe` under `secrets`, `ai-providers`, `ontologies`, or `folders` | `get` under the same command |
+| `setup` and its subcommands | `mcp setup` and the same subcommands |
+| `mcp serve --host ADDRESS` | `mcp serve --listen ADDRESS` |
+| `mcp serve --confirm-writes`, `--read-only`, or `--allow-write` | `mcp serve --write-mode confirm`, `--write-mode read-only`, or `--write-mode allow` |
 
-```bash
-whodb-cli mcp serve
-```
+For example, list the three most recent runs of a transform named `get` with `whodb transforms runs list get --limit 3`. In a terminal, `whodb logout` lists saved accounts when several exist and asks for confirmation when one remains. Scripts select the account with `--host URL`.
 
-Current MCP tools include:
-
-- `whodb_connections`
-- `whodb_schemas`
-- `whodb_tables`
-- `whodb_columns`
-- `whodb_query`
-- `whodb_confirm`
-- `whodb_pending`
-- `whodb_explain`
-- `whodb_diff`
-- `whodb_erd`
-- `whodb_audit`
-- `whodb_suggestions`
-
-Writes require confirmation by default. Use the mode that matches your risk level:
-
-```bash
-# Default: writes require confirmation
-whodb-cli mcp serve
-
-# Read-only plus strict validation
-whodb-cli mcp serve --safe-mode
-
-# Read-only mode
-whodb-cli mcp serve --read-only
-
-# Allow writes without confirmation
-whodb-cli mcp serve --allow-write
-
-# Allow DROP/TRUNCATE as well
-whodb-cli mcp serve --allow-write --allow-drop
-```
-
-Useful MCP options:
-
-- `--transport stdio|http`
-- `--host`
-- `--port`
-- `--auth-token` (or `WHODB_MCP_AUTH_TOKEN`) — require a Bearer token on `/mcp` requests; strongly recommended when binding to a network interface
-- `--confirm-writes` (default on)
-- `--timeout`
-- `--max-rows`
-- `--allow-multi-statement`
-- `--security strict|standard|minimal`
-- `--tools`
-- `--disable-tools`
-- `--default-connection`
-- `--allowed-connections`
-- `--no-analytics`
-
-HTTP mode is part of the CLI MCP server, not the WhoDB web app:
-
-```bash
-whodb-cli mcp serve --transport=http --host=0.0.0.0 --port=3000 --auth-token your-secret-token
-```
-
-It exposes:
-
-- `/mcp`
-- `/health`
-
-## Hosted Platform MCP
-
-Hosted WhoDB platform MCP mode is opt-in and uses the existing CLI hosted login:
-
-```bash
-whodb-cli login
-whodb-cli use --org <org-id-or-slug> --project <project-id-or-slug>
-whodb-cli mcp serve --platform
-```
-
-When `--platform` is set, the MCP server exposes hosted platform tools only.
-Local database tools such as `whodb_query` and `whodb_connections` are not
-registered.
-
-Platform MCP clients should read these resources before selecting tools:
-
-- `whodb://platform/workspace` for the current host, signed-in user,
-  organization, project, and readiness state
-- `whodb://platform/schema` for enabled tools, resources, prompts, generic
-  write specs, and payload shapes
-- `whodb://platform/tool-guide` for read/write behavior, confirmation behavior,
-  row limits, and field projection guidance
-
-For tools that accept `fields`, request only the fields needed for the current
-answer and request more only when needed. Hosted platform writes return a
-confirmation token by default and execute only after confirmation.
-
-See `.agents/docs/hosted-platform-cli.md` in the repository for the full hosted
-platform CLI and MCP workflow.
-
-## Related Pages
-
-<CardGroup cols={2}>
-<Card title="Keyboard Shortcuts" icon="code" href="/resources/keyboard-shortcuts">
-The web frontend shortcut list is separate from the CLI/TUI keymap.
-</Card>
-<Card title="Importing Data" icon="table" href="/data/importing">
-Compare the in-app import panel with the CLI import command.
-</Card>
-<Card title="CI/CD Integration" icon="code" href="/resources/integrations/ci-cd">
-Use `whodb-cli` for supported scripting and pipeline workflows.
-</Card>
-<Card title="Database Connectivity" icon="database" href="/features/database-connectivity">
-Understand web and CLI connection behavior.
-</Card>
-</CardGroup>
+In MCP requests and saved tool restrictions, replace `whodb_platform_bundle_diff` with `whodb_platform_bundle_import_plan`. Keep the entry in the same allowlist or denylist and retain every other entry. The CLI rejects settings containing the retired name. Restart the client connection to refresh its tool catalog.

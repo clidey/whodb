@@ -24,16 +24,13 @@ import {
     SelectValue,
     Sheet,
     SheetContent,
-    SheetFooter,
-    SheetTitle,
-    toast
-} from "@clidey/ux";
+    toast,
+} from '@clidey/ux';
 import { type SourceObjectRefInput } from "@graphql";
 import type {FC} from "react";
 import { useCallback, useEffect, useMemo, useState} from "react";
 import {useExportToCSV} from "./hooks";
-import {ShareIcon} from "./heroicons";
-import {VisuallyHidden} from "@radix-ui/react-visually-hidden";
+import { SheetActions, SheetHeading } from "./sheet-layout";
 import {useTranslation} from "@/hooks/use-translation";
 import {useSourceContract} from "@/hooks/useSourceContract";
 import {sourceDefaultObjectIsTabular} from "@/config/source-types";
@@ -45,6 +42,8 @@ interface IExportProps {
     objectRef?: SourceObjectRefInput;
     hasSelectedRows: boolean;
     selectedRowsData?: Record<string, any>[];
+    /** The grid's columns, in display order, for the rows in selectedRowsData. */
+    selectedRowsColumns?: { name: string; type: string }[];
     checkedRowsCount: number;
     databaseType?: string;
     rawQuery?: string;
@@ -59,6 +58,7 @@ export const Export: FC<IExportProps> = ({
                                              objectRef,
                                              hasSelectedRows,
                                              selectedRowsData,
+                                             selectedRowsColumns,
                                              checkedRowsCount,
                                              databaseType,
                                              rawQuery,
@@ -114,6 +114,7 @@ export const Export: FC<IExportProps> = ({
         exportDelimiter,
         selectedRowsForExport,
         exportFormat,
+        selectedRowsColumns,
     );
 
     const handleExportConfirm = useCallback(async () => {
@@ -121,58 +122,30 @@ export const Export: FC<IExportProps> = ({
             await backendExport();
             onOpenChange(false);
         } catch (error: any) {
-            toast.error(error.message ?? t('exportFailed'));
+            // A download that breaks off mid-file surfaces as a browser network
+            // TypeError, whose message is not meant for users.
+            toast.error(error instanceof TypeError ? t('exportFailed') : (error.message ?? t('exportFailed')));
         }
     }, [backendExport, onOpenChange, t]);
 
     return (
             <Sheet open={open} onOpenChange={onOpenChange}>
-                <SheetContent side="right" className="max-w-md w-full p-8" data-testid="export-dialog" footer={
-                    <SheetFooter className="flex gap-sm px-0">
-                        <div className="text-xs text-muted-foreground mb-8">
-                            <p className="font-medium mb-1">{t('exportDetailsTitle')}</p>
-                            <ul className="list-disc list-inside space-y-1">
-                                {exportFormat === 'csv' ? (
-                                    <>
-                                        <li><p className="inline-block">{t('csvHeaders')}</p></li>
-                                        <li><p className="inline-block">{t('utf8Encoding')}</p></li>
-                                        <li><p className="inline-block">{t('csvDelimiter')}</p></li>
-                                    </>
-                                ) : exportFormat === 'excel' ? (
-                                    <>
-                                        <li><p className="inline-block">{t('excelFormat')}</p></li>
-                                        <li><p className="inline-block">{t('excelHeaders')}</p></li>
-                                        <li><p className="inline-block">{t('excelColumns')}</p></li>
-                                    </>
-                                ) : (
-                                    <>
-                                        <li><p className="inline-block">{t('jsonLineDelimited')}</p></li>
-                                        <li><p className="inline-block">{t('utf8Encoding')}</p></li>
-                                        <li><p className="inline-block">{t('jsonDetails')}</p></li>
-                                    </>
-                                )}
-                            </ul>
-                        </div>
-                        <div className="flex flex-row gap-sm">
-                            <Button
-                                className="flex-1"
-                                variant="secondary"
-                                onClick={() =>{  onOpenChange(false); }}
-                                data-testid="cancel-export"
-                            >
-                                {t('cancel')}
-                            </Button>
-                            <Button className="flex-1" onClick={() => { void handleExportConfirm(); }} data-testid="export-confirm-button">
-                                {t('export')}
-                            </Button>
-                        </div>
-                    </SheetFooter>
+                <SheetContent side="right" className="ce-sheet flex flex-col" data-testid="export-dialog" footer={
+                    <SheetActions>
+                        <Button
+                            variant="secondary"
+                            onClick={() =>{  onOpenChange(false); }}
+                            data-testid="cancel-export"
+                        >
+                            {t('cancel')}
+                        </Button>
+                        <Button onClick={() => { void handleExportConfirm(); }} data-testid="export-confirm-button">
+                            {t('export')}
+                        </Button>
+                    </SheetActions>
                 }>
-                    <SheetTitle className="flex items-center gap-2"><ShareIcon className="w-4 h-4" /> {t('exportData')}</SheetTitle>
-                    <VisuallyHidden>
-                        <SheetTitle>{t('exportData')}</SheetTitle>
-                    </VisuallyHidden>
-                    <div className="flex flex-col gap-lg">
+                    <SheetHeading context={rawQuery ? undefined : storageUnit} title={t('exportData')} />
+                    <div className="ce-sheet-body flex flex-col gap-lg">
                         <div className="space-y-4 grow">
                             <p>
                                 {effectiveHasSelectedRows
@@ -187,7 +160,7 @@ export const Export: FC<IExportProps> = ({
                                     value={exportFormat}
                                     onValueChange={(value) =>{  setExportFormat(value as 'csv' | 'excel' | 'ndjson'); }}
                                 >
-                                    <SelectTrigger className="w-full" data-testid="export-format-select">
+                                    <SelectTrigger className="w-full" data-testid="export-format-select" aria-label={t('format')}>
                                         <SelectValue>
                                             {
                                                 exportFormatOptions.find(opt => opt.value === exportFormat)?.label
@@ -211,7 +184,7 @@ export const Export: FC<IExportProps> = ({
                                             value={exportDelimiter}
                                             onValueChange={(value) =>{  setExportDelimiter(value); }}
                                         >
-                                            <SelectTrigger className="w-full" data-testid="export-delimiter-select">
+                                            <SelectTrigger className="w-full" data-testid="export-delimiter-select" aria-label={t('delimiter')}>
                                                 <SelectValue>
                                                     {
                                                         exportDelimiterOptions.find(opt => opt.value === exportDelimiter)?.label
@@ -230,6 +203,30 @@ export const Export: FC<IExportProps> = ({
                                     </>
                                 )}
                             </div>
+                        </div>
+                        <div className="text-xs text-muted-foreground">
+                            <p className="font-medium mb-1">{t('exportDetailsTitle')}</p>
+                            <ul className="list-disc list-inside space-y-1">
+                                {exportFormat === 'csv' ? (
+                                    <>
+                                        <li><p className="inline-block">{t('csvHeaders')}</p></li>
+                                        <li><p className="inline-block">{t('utf8Encoding')}</p></li>
+                                        <li><p className="inline-block">{t('csvDelimiter')}</p></li>
+                                    </>
+                                ) : exportFormat === 'excel' ? (
+                                    <>
+                                        <li><p className="inline-block">{t('excelFormat')}</p></li>
+                                        <li><p className="inline-block">{t('excelHeaders')}</p></li>
+                                        <li><p className="inline-block">{t('excelColumns')}</p></li>
+                                    </>
+                                ) : (
+                                    <>
+                                        <li><p className="inline-block">{t('jsonLineDelimited')}</p></li>
+                                        <li><p className="inline-block">{t('utf8Encoding')}</p></li>
+                                        <li><p className="inline-block">{t('jsonDetails')}</p></li>
+                                    </>
+                                )}
+                            </ul>
                         </div>
                     </div>
                 </SheetContent>

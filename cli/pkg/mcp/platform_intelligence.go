@@ -48,7 +48,7 @@ func registerPlatformResourceResolverTool(server *mcp.Server, tool *mcp.Tool) bo
 	if tool.Name != "whodb_platform_resolve_resource" {
 		return false
 	}
-	mcp.AddTool(server, tool, func(ctx context.Context, req *mcp.CallToolRequest, input PlatformResolveResourceInput) (*mcp.CallToolResult, PlatformResolveResourceOutput, error) {
+	addPlatformTool(server, tool, func(ctx context.Context, req *mcp.CallToolRequest, input PlatformResolveResourceInput) (*mcp.CallToolResult, PlatformResolveResourceOutput, error) {
 		return HandlePlatformResolveResource(ctx, req, input)
 	})
 	return true
@@ -196,13 +196,17 @@ func matchPlatformResources(items []PlatformResolvedResource, query string) []Pl
 }
 
 func validatePlatformManifestMutation(manifest *platformapi.PlatformManifest, mutation string) error {
-	if manifest == nil || len(manifest.Operations) == 0 {
-		return nil
-	}
-	return manifest.RequireOperation("Mutation", mutation, "platform write "+mutation)
+	return platformapi.ValidatePlatformMutationCapability(manifest, mutation)
 }
 
 func validatePlatformPayload(key string, payload map[string]any) error {
+	if key == "create:oauth_secret" {
+		for _, field := range []string{"clientSecret", "accessToken", "refreshToken"} {
+			if _, exists := payload[field]; exists {
+				return fmt.Errorf("do not pass OAuth credentials in the payload; configure the MCP server environment")
+			}
+		}
+	}
 	shape, ok := platformapi.PayloadShapes[key]
 	if !ok {
 		return nil
@@ -212,11 +216,43 @@ func validatePlatformPayload(key string, payload map[string]any) error {
 		// Dataset descriptions are historically optional in the typed CLI input even
 		// though older hosted schemas published them as non-null. Keep that compatible
 		// while enforcing the other published required fields.
-		if field.Required && field.Name != "description" && (!exists || value == nil || (field.Type == "string" && strings.TrimSpace(fmt.Sprint(value)) == "")) {
+		emptyContentAllowed := key == "action:upsert_file:app" && field.Name == "content"
+		blank := field.Type == "string" && strings.TrimSpace(fmt.Sprint(value)) == "" && !emptyContentAllowed
+		if field.Required && field.Name != "description" && (!exists || value == nil || blank) {
 			return fmt.Errorf("payload.%s is required", field.Name)
 		}
 		if exists && value != nil && !platformPayloadTypeMatches(field.Type, value) {
 			return fmt.Errorf("payload.%s must be a %s", field.Name, field.Type)
+		}
+	}
+	if key == "create:ontology" || key == "update:ontology" {
+		if err := validateOntologyLinkPayload(payload["links"]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validateOntologyLinkPayload(value any) error {
+	links, ok := value.([]any)
+	if !ok {
+		return nil
+	}
+	for i, raw := range links {
+		link, ok := raw.(map[string]any)
+		if !ok {
+			continue
+		}
+		kind, _ := link["targetKind"].(string)
+		refID, _ := link["targetReferenceId"].(string)
+		if kind != "" && kind != "local" && kind != "reference" {
+			return fmt.Errorf("payload.links[%d].targetKind must be local or reference", i)
+		}
+		if kind == "reference" && strings.TrimSpace(refID) == "" {
+			return fmt.Errorf("payload.links[%d].targetReferenceId is required when targetKind is reference; use the id returned by create:ontology_reference", i)
+		}
+		if kind != "reference" && strings.TrimSpace(refID) != "" {
+			return fmt.Errorf("payload.links[%d].targetKind must be reference when targetReferenceId is set", i)
 		}
 	}
 	return nil
@@ -259,7 +295,7 @@ type PlatformWritePreflight struct {
 }
 
 func platformWritePreflight(ctx context.Context, session *platformToolSession, spec platformapi.GenericWriteSpec, payload map[string]any, targetID string) []PlatformWritePreflight {
-	checks := []PlatformWritePreflight{{Name: "operation_published", Status: "ready", Reason: "The hosted manifest publishes this mutation."}}
+	checks := []PlatformWritePreflight{{Name: "operation_supported", Status: "ready", Reason: "The hosted manifest or compatibility contract supports this mutation."}}
 	if strings.TrimSpace(targetID) != "" {
 		checks = append(checks, PlatformWritePreflight{Name: "target_reference", Status: "ready", Reason: "The write has an explicit target id."})
 	}
@@ -268,7 +304,7 @@ func platformWritePreflight(ctx context.Context, session *platformToolSession, s
 		if strings.TrimSpace(session.Host.DefaultProjectID) == "" {
 			status, reason = "blocked_by_workspace", "A project must be selected before this operation."
 		}
-		checks = append(checks, PlatformWritePreflight{Name: "workspace", Status: status, Reason: reason, Tool: "whodb_platform_use"})
+		checks = append(checks, PlatformWritePreflight{Name: "workspace", Status: status, Reason: reason, Tool: "whodb_platform_workspace_resolve"})
 	}
 	if targetID != "" {
 		permissions, err := session.Client.PlatformQuery(ctx, "MyPermissions", map[string]any{"resourceType": spec.Resource, "resourceId": targetID})

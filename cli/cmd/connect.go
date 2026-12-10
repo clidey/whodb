@@ -21,6 +21,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -44,6 +45,7 @@ var (
 	name                 string
 	passwordFromStdin    bool
 	useDocker            bool
+	dockerContainer      string
 	connectDiscovered    string
 	connectSSLMode       string
 	connectSSLCA         string
@@ -83,41 +85,60 @@ Usage modes:
 `,
 	Example: `
   # Open connection form (interactive — shows saved + Docker connections)
-  whodb-cli connect
+  whodb connect
 
   # Connect to PostgreSQL
-  whodb-cli connect --type postgres --host localhost --user alice --database app
+  whodb connect --type postgres --host localhost --user alice --database app
 
   # Connect to SQLite (no password needed)
-  whodb-cli connect --type sqlite3 --database ./app.db
+  whodb connect --type sqlite3 --database ./app.db
 
   # Auto-detect Docker database containers
-  whodb-cli connect --docker
+  whodb connect --docker
 
   # Prefill from a discovered cloud resource
-  whodb-cli connect --discovered aws-prod-us-west-2/prod-db
+  whodb connect --discovered aws-prod-us-west-2/prod-db
 
   # One-shot connect from a discovered resource
-  whodb-cli connect --discovered aws-prod-us-west-2/prod-db --user alice --database app
+  whodb connect --discovered aws-prod-us-west-2/prod-db --user alice --database app
 
   # Non-interactive: read password from stdin
-  printf "%s\n" "$DB_PASS" | whodb-cli connect --type postgres --host localhost --user alice --database app --password
-  whodb-cli connect --type sqlite --host ./app.db --database ./app.db --name app-sqlite
+  printf "%s\n" "$DB_PASS" | whodb connect --type postgres --host localhost --user alice --database app --password
+  whodb connect --type sqlite --host ./app.db --database ./app.db --name app-sqlite
 
   # Connect with SSL
-  whodb-cli connect --type postgres --host localhost --user alice --database app --ssl-mode verify-ca --ssl-ca ./ca.pem`,
+  whodb connect --type postgres --host localhost --user alice --database app --ssl-mode verify-ca --ssl-ca ./ca.pem`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if useDocker && strings.TrimSpace(connectDiscovered) != "" {
 			return fmt.Errorf("--docker cannot be combined with --discovered")
 		}
 
-		// --docker: detect running database containers and connect to the first match
+		if dockerContainer != "" && !useDocker {
+			return fmt.Errorf("--container requires --docker")
+		}
 		if useDocker {
 			containers := docker.DetectContainers()
 			if len(containers) == 0 {
 				return fmt.Errorf("no running database containers detected (is Docker running?)")
 			}
-			c := containers[0]
+			names := make([]string, len(containers))
+			for i, container := range containers {
+				names[i] = container.Name
+			}
+			index := 0
+			if dockerContainer != "" {
+				index = slices.Index(names, dockerContainer)
+				if index < 0 {
+					return fmt.Errorf("unknown database container %q; available: %s", dockerContainer, strings.Join(names, ", "))
+				}
+			} else if len(containers) > 1 {
+				var err error
+				index, err = pickTarget(cmd, "Select a database container", "specify --docker --container NAME; available: "+strings.Join(names, ", "), names)
+				if err != nil {
+					return err
+				}
+			}
+			c := containers[index]
 			fmt.Fprintf(os.Stderr, "Detected %d container(s); connecting to %s (%s on port %d)\n", len(containers), c.Name, c.Type, c.Port)
 			conn := config.Connection{
 				Type:     c.Type,
@@ -327,7 +348,8 @@ func init() {
 	connectCmd.Flags().StringVar(&schema, "schema", "", "preferred schema (PostgreSQL: schema name; MySQL: not needed; MongoDB: not applicable)")
 	connectCmd.Flags().StringVar(&name, "name", "", "connection name (save for later use)")
 	connectCmd.Flags().BoolVar(&passwordFromStdin, "password", false, "read password from stdin when not using a TTY")
-	connectCmd.Flags().BoolVar(&useDocker, "docker", false, "auto-detect running Docker database containers and connect to the first match")
+	connectCmd.Flags().BoolVar(&useDocker, "docker", false, "select a running database container")
+	connectCmd.Flags().StringVar(&dockerContainer, "container", "", "name of the database container to use with --docker")
 	connectCmd.Flags().StringVar(&connectDiscovered, "discovered", "", "prefill from a discovered cloud resource ID from `cloud connections list`")
 	connectCmd.Flags().StringVar(&connectSSLMode, "ssl-mode", "", "SSL mode from the selected database type's supported modes")
 	connectCmd.Flags().StringVar(&connectSSLCA, "ssl-ca", "", "path to a CA certificate PEM file")

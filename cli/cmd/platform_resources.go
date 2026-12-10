@@ -21,12 +21,14 @@ import (
 	"context"
 	"encoding/csv"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/clidey/whodb/cli/internal/platform"
 	"github.com/clidey/whodb/cli/pkg/output"
@@ -91,6 +93,9 @@ var (
 	functionEntryPoint          string
 	functionTimeoutSeconds      int
 	functionMemory              string
+	functionEdgeRunnerID        string
+	functionExecutionMode       string
+	functionLiveBehavior        string
 	functionCPU                 string
 	functionFiles               []string
 	functionDependencies        []string
@@ -100,6 +105,8 @@ var (
 	functionProviderConfigs     []string
 	functionSecretBindings      []string
 	functionDefaultMaxTokens    int
+	functionScheduleCron        string
+	functionScheduleInputJSON   string
 	functionDefaultTemperature  float64
 	functionVersion             int
 	functionPromoteMessage      string
@@ -110,6 +117,7 @@ var (
 	ontologyPrimaryKey          string
 	ontologyTableName           string
 	ontologySchemaName          string
+	ontologyStorageMode         string
 	ontologyStatus              string
 	ontologyIcon                string
 	ontologyColor               string
@@ -130,7 +138,16 @@ var (
 	functionInputJSON           string
 	functionInputFile           string
 	functionInputFileIDs        []string
+	functionRunTimeout          time.Duration
+	functionRunDetach           bool
+	functionRunUseActive        bool
+	functionRunsLimit           int
+	functionRunsWaitTimeout     time.Duration
 )
+
+// functionRunMaxTimeout mirrors the platform server's write timeout: a synchronous ExecuteFunction
+// response cannot arrive later than that, whatever the client is willing to wait.
+const functionRunMaxTimeout = 10 * time.Minute
 
 var secretsCmd = &cobra.Command{Use: "secrets", Short: "Manage hosted WhoDB project secrets"}
 var aiProvidersCmd = &cobra.Command{Use: "ai-providers", Short: "Manage hosted WhoDB AI providers"}
@@ -160,7 +177,7 @@ var capabilitiesCmd = &cobra.Command{
 		}
 		manifest := manifestFromCache(session.Host.Manifest)
 		if manifest == nil {
-			manifest, err = refreshPlatformManifest(ctx, session.Config, &session.Host, session.Client)
+			manifest, err = refreshPlatformManifest(ctx, &session.Host, session.Client)
 			if err != nil {
 				return err
 			}
@@ -193,7 +210,6 @@ var secretsListCmd = platformProjectListCommand("list", "List hosted WhoDB secre
 var secretsGetCmd = platformIDCommand("get <secret>", "Show hosted WhoDB secret metadata", func(ctx context.Context, session *platformSession, id string) (any, *output.QueryResult, error) {
 	return readPlatformSecretDetail(ctx, session, id)
 })
-var secretDescribeCmd = platformIDCommand("describe <secret>", "Describe a hosted WhoDB secret", readPlatformSecretDetail)
 
 func readPlatformSecretDetail(ctx context.Context, session *platformSession, id string) (any, *output.QueryResult, error) {
 	secrets, err := session.Client.ProjectSecrets(ctx, session.Host.DefaultProjectID)
@@ -226,7 +242,6 @@ var aiProvidersListCmd = platformProjectListCommand("list", "List hosted WhoDB A
 var aiProviderGetCmd = platformIDCommand("get <provider>", "Show hosted WhoDB AI provider metadata", func(ctx context.Context, session *platformSession, id string) (any, *output.QueryResult, error) {
 	return readPlatformAIProviderDetail(ctx, session, id)
 })
-var aiProviderDescribeCmd = platformIDCommand("describe <provider>", "Describe a hosted WhoDB AI provider", readPlatformAIProviderDetail)
 
 func readPlatformAIProviderDetail(ctx context.Context, session *platformSession, id string) (any, *output.QueryResult, error) {
 	providers, err := session.Client.AIProviders(ctx, session.Host.DefaultProjectID)
@@ -284,7 +299,6 @@ var ontologiesListCmd = platformProjectListCommand("list", "List hosted WhoDB on
 var ontologyGetCmd = platformIDCommand("get <ontology>", "Show hosted WhoDB ontology details", func(ctx context.Context, session *platformSession, id string) (any, *output.QueryResult, error) {
 	return readPlatformOntologyDetail(ctx, session, id)
 })
-var ontologyDescribeCmd = platformIDCommand("describe <ontology>", "Describe a hosted WhoDB ontology", readPlatformOntologyDetail)
 var ontologyExportCmd = platformExportCommand("export <ontology>", "Export a hosted WhoDB ontology definition as JSON", func(ctx context.Context, session *platformSession, id string) (any, error) {
 	resolvedID, err := resolvePlatformResourceID(ctx, session, session.Host.DefaultProjectID, "ontology", id)
 	if err != nil {
@@ -352,9 +366,9 @@ var ontologyFastLookupsCreateCmd = withExample(&cobra.Command{
 		payload["entityId"] = entityID
 		return runPlatformResourceWrite(cmd, genericResourceWriteInput{Resource: "ontology_fast_lookup", Action: "create"}, "create", payload)
 	},
-}, `  whodb-cli ontologies fast-lookups create customers --field id --field email`)
+}, `  whodb ontologies fast-lookups create customers --field id --field email`)
 
-var ontologyFastLookupsDeleteCmd = withExample(typedResourceWriteCommand("delete <lookup>", "Delete a hosted WhoDB ontology fast lookup", "delete", "ontology_fast_lookup", "", emptyTypedPayload), `  whodb-cli ontologies fast-lookups delete lookup_123 --yes`)
+var ontologyFastLookupsDeleteCmd = withExample(typedResourceWriteCommand("delete <lookup>", "Delete a hosted WhoDB ontology fast lookup", "delete", "ontology_fast_lookup", "", emptyTypedPayload), `  whodb ontologies fast-lookups delete lookup_123 --yes`)
 
 var ontologyRowsCmd = pagedIDRowsCommand("rows <ontology>", "Preview hosted WhoDB ontology rows", func(ctx context.Context, session *platformSession, id string) (*platform.DatasetQueryResult, error) {
 	resolvedID, err := resolvePlatformResourceID(ctx, session, session.Host.DefaultProjectID, "ontology", id)
@@ -365,9 +379,9 @@ var ontologyRowsCmd = pagedIDRowsCommand("rows <ontology>", "Preview hosted WhoD
 })
 
 var ontologyRecordsCmd = &cobra.Command{Use: "records", Short: "Manage hosted WhoDB ontology records"}
-var ontologyRecordsAddCmd = withExample(typedResourceWriteCommand("add <ontology>", "Add a hosted WhoDB ontology record", "action", "ontology", "add_record", buildOntologyRecordAddPayload), `  whodb-cli ontologies records add customers --value id=1 --value name=Ada`)
-var ontologyRecordsUpdateCmd = withExample(typedResourceWriteCommand("update <ontology>", "Update a hosted WhoDB ontology record", "action", "ontology", "update_record", buildOntologyRecordUpdatePayload), `  whodb-cli ontologies records update customers --value id=1 --value name=Grace --update-column name`)
-var ontologyRecordsDeleteCmd = withExample(typedResourceWriteCommand("delete <ontology>", "Delete a hosted WhoDB ontology record", "action", "ontology", "delete_record", buildOntologyRecordDeletePayload), `  whodb-cli ontologies records delete customers --value id=1`)
+var ontologyRecordsAddCmd = withExample(typedResourceWriteCommand("add <ontology>", "Add a hosted WhoDB ontology record", "action", "ontology", "add_record", buildOntologyRecordAddPayload), `  whodb ontologies records add customers --value id=1 --value name=Ada`)
+var ontologyRecordsUpdateCmd = withExample(typedResourceWriteCommand("update <ontology>", "Update a hosted WhoDB ontology record", "action", "ontology", "update_record", buildOntologyRecordUpdatePayload), `  whodb ontologies records update customers --value id=1 --value name=Grace --update-column name`)
+var ontologyRecordsDeleteCmd = withExample(typedResourceWriteCommand("delete <ontology>", "Delete a hosted WhoDB ontology record", "action", "ontology", "delete_record", buildOntologyRecordDeletePayload), `  whodb ontologies records delete customers --value id=1`)
 
 var ontologyFollowLinkCmd = &cobra.Command{
 	Use:           "follow-link",
@@ -521,8 +535,10 @@ var transformExportCmd = platformExportCommand("export <transform>", "Export a h
 	return transform, nil
 })
 
-var transformRunsCmd = &cobra.Command{
-	Use:           "runs <transform>",
+var transformRunsCmd = &cobra.Command{Use: "runs", Short: "Inspect and manage transform runs"}
+
+var transformRunsListCmd = &cobra.Command{
+	Use:           "list <transform>",
 	Short:         "List hosted WhoDB transform runs",
 	Args:          cobra.ExactArgs(1),
 	SilenceUsage:  true,
@@ -568,7 +584,7 @@ var functionGetCmd = platformIDCommand("get <function>", "Show hosted WhoDB func
 	if err != nil {
 		return nil, nil, err
 	}
-	rows := [][]any{{"id", fn.ID}, {"name", fn.Name}, {"language", fn.Language}, {"entry_point", fn.EntryPoint}, {"deployed", fn.IsDeployed}, {"files", len(fn.Files)}, {"dependencies", len(fn.Dependencies)}}
+	rows := [][]any{{"id", fn.ID}, {"name", fn.Name}, {"language", fn.Language}, {"entry_point", fn.EntryPoint}, {"execution_mode", fn.ExecutionMode}, {"live_behavior", fn.LiveBehavior}, {"edge_runner_id", fn.EdgeRunnerID}, {"current_run_status", optionalString(fn.CurrentRunStatus)}, {"deployed", fn.IsDeployed}, {"files", len(fn.Files)}, {"dependencies", len(fn.Dependencies)}}
 	return fn, tableResult([]string{"field", "value"}, rows), nil
 })
 var functionDescribeCmd = platformIDCommand("describe <function>", "Describe a hosted WhoDB function", readPlatformFunctionDetail)
@@ -667,12 +683,21 @@ var functionsRestoreDraftCmd = &cobra.Command{
 }
 
 var functionsRunCmd = &cobra.Command{
-	Use:           "run <function>",
-	Short:         "Run a hosted WhoDB function",
+	Use:   "run <function>",
+	Short: "Run a hosted WhoDB function",
+	Long: `Run a hosted WhoDB function and print its result.
+
+The platform keeps executing a function after the client stops waiting, so a run that outlives
+--timeout (default 30s, at most 10m) still finishes server-side without reporting back. For long
+runs use --detach: the function starts as a persisted run and the command prints the run id;
+follow it with "whodb functions runs wait <run-id>".`,
 	Args:          cobra.ExactArgs(1),
 	SilenceUsage:  true,
 	SilenceErrors: true,
 	RunE: func(cmd *cobra.Command, args []string) error {
+		if functionRunTimeout <= 0 || functionRunTimeout > functionRunMaxTimeout {
+			return fmt.Errorf("--timeout must be between 1s and %s", functionRunMaxTimeout)
+		}
 		return runPlatformProjectRead(cmd, func(ctx context.Context, session *platformSession, _ *platform.Project) (any, *output.QueryResult, error) {
 			input, err := readFunctionInput(cmd)
 			if err != nil {
@@ -682,11 +707,103 @@ var functionsRunCmd = &cobra.Command{
 			if err != nil {
 				return nil, nil, err
 			}
-			result, err := session.Client.ExecuteFunction(ctx, session.Host.DefaultProjectID, functionID, input, normalizedStringList(functionInputFileIDs))
+			if functionRunDetach {
+				run, err := session.Client.StartFunctionRun(ctx, session.Host.DefaultProjectID, functionID, input, functionRunUseActive)
+				if err != nil {
+					return nil, nil, err
+				}
+				return run, functionRunTable(run), nil
+			}
+			runCtx, cancel := context.WithTimeout(ctx, functionRunTimeout)
+			defer cancel()
+			result, err := session.Client.ExecuteFunction(runCtx, session.Host.DefaultProjectID, functionID, input, normalizedStringList(functionInputFileIDs))
 			if err != nil {
+				if errors.Is(runCtx.Err(), context.DeadlineExceeded) {
+					return nil, nil, fmt.Errorf("no result within %s; the function keeps running on the platform. Start long runs with --detach and poll them with \"functions runs wait\"", functionRunTimeout)
+				}
 				return nil, nil, err
 			}
 			return result, functionExecutionTable(result), nil
+		})
+	},
+}
+
+var functionsRunsCmd = &cobra.Command{Use: "runs", Short: "Inspect persisted hosted WhoDB function runs"}
+
+var functionsRunsGetCmd = &cobra.Command{
+	Use:           "get <run-id>",
+	Short:         "Show one persisted function run",
+	Args:          cobra.ExactArgs(1),
+	SilenceUsage:  true,
+	SilenceErrors: true,
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return runPlatformProjectRead(cmd, func(ctx context.Context, session *platformSession, _ *platform.Project) (any, *output.QueryResult, error) {
+			run, err := session.Client.FunctionRun(ctx, session.Host.DefaultProjectID, args[0])
+			if err != nil {
+				return nil, nil, err
+			}
+			return run, functionRunTable(run), nil
+		})
+	},
+}
+
+var functionsRunsListCmd = &cobra.Command{
+	Use:           "list <function>",
+	Short:         "List persisted runs of a hosted function, newest first",
+	Args:          cobra.ExactArgs(1),
+	SilenceUsage:  true,
+	SilenceErrors: true,
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return runPlatformProjectRead(cmd, func(ctx context.Context, session *platformSession, _ *platform.Project) (any, *output.QueryResult, error) {
+			functionID, err := resolvePlatformResourceID(ctx, session, session.Host.DefaultProjectID, "function", args[0])
+			if err != nil {
+				return nil, nil, err
+			}
+			runs, err := session.Client.FunctionRuns(ctx, session.Host.DefaultProjectID, functionID, functionRunsLimit)
+			if err != nil {
+				return nil, nil, err
+			}
+			rows := make([][]any, 0, len(runs))
+			for _, run := range runs {
+				rows = append(rows, []any{run.ID, run.Status, run.Attempt, optionalString(run.StartedAt), optionalString(run.CompletedAt), run.Error})
+			}
+			return runs, tableResult([]string{"id", "status", "attempt", "started_at", "completed_at", "error"}, rows), nil
+		})
+	},
+}
+
+var functionsRunsWaitCmd = &cobra.Command{
+	Use:           "wait <run-id>",
+	Short:         "Poll a persisted function run until it finishes and print its result",
+	Args:          cobra.ExactArgs(1),
+	SilenceUsage:  true,
+	SilenceErrors: true,
+	RunE: func(cmd *cobra.Command, args []string) error {
+		if functionRunsWaitTimeout <= 0 {
+			return fmt.Errorf("--timeout must be positive")
+		}
+		return runPlatformProjectRead(cmd, func(ctx context.Context, session *platformSession, _ *platform.Project) (any, *output.QueryResult, error) {
+			deadline := time.Now().Add(functionRunsWaitTimeout)
+			for {
+				run, err := session.Client.FunctionRun(ctx, session.Host.DefaultProjectID, args[0])
+				if err != nil {
+					return nil, nil, err
+				}
+				if run.Finished() {
+					if strings.EqualFold(run.Status, "completed") {
+						return run, functionRunTable(run), nil
+					}
+					return nil, nil, fmt.Errorf("function run %s %s: %s", run.ID, run.Status, strings.TrimSpace(run.Error))
+				}
+				if time.Now().After(deadline) {
+					return nil, nil, fmt.Errorf("function run %s still %s after %s; it keeps running on the platform, poll again with \"functions runs get %s\"", run.ID, run.Status, functionRunsWaitTimeout, run.ID)
+				}
+				select {
+				case <-ctx.Done():
+					return nil, nil, ctx.Err()
+				case <-time.After(2 * time.Second):
+				}
+			}
 		})
 	},
 }
@@ -948,7 +1065,6 @@ var foldersListCmd = platformProjectListCommand("list", "List hosted WhoDB proje
 var folderGetCmd = platformIDCommand("get <folder>", "Show hosted WhoDB project folder metadata", func(ctx context.Context, session *platformSession, id string) (any, *output.QueryResult, error) {
 	return readPlatformFolderDetail(ctx, session, id)
 })
-var folderDescribeCmd = platformIDCommand("describe <folder>", "Describe hosted WhoDB project folder metadata", readPlatformFolderDetail)
 
 func readPlatformFolderDetail(ctx context.Context, session *platformSession, id string) (any, *output.QueryResult, error) {
 	folder, err := resolveProjectFolder(ctx, session, session.Host.DefaultProjectID, id)
@@ -980,6 +1096,30 @@ var resourcesCreateCmd = genericResourceWriteCommand("create <resource>", "Creat
 var resourcesUpdateCmd = genericResourceWriteCommand("update <resource> <id>", "Update a hosted WhoDB platform resource", "update")
 var resourcesDeleteCmd = genericResourceWriteCommand("delete <resource> <id>", "Delete a hosted WhoDB platform resource", "delete")
 var resourcesActionCmd = genericResourceWriteCommand("action <resource> <action> [id]", "Run a hosted WhoDB platform resource action", "action")
+var resourcesQueryCmd = &cobra.Command{
+	Use:           "query <operation>",
+	Short:         "Run an allow-listed hosted WhoDB platform resource read",
+	Args:          cobra.ExactArgs(1),
+	SilenceUsage:  true,
+	SilenceErrors: true,
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return runPlatformProjectRead(cmd, func(ctx context.Context, session *platformSession, project *platform.Project) (any, *output.QueryResult, error) {
+			payload, err := readPlatformPayload(cmd)
+			if err != nil {
+				return nil, nil, err
+			}
+			if _, ok := payload["projectId"]; !ok {
+				payload["projectId"] = project.ID
+			}
+			data, err := session.Client.PlatformQuery(ctx, args[0], payload)
+			if err != nil {
+				return nil, nil, err
+			}
+			encoded, _ := json.Marshal(data)
+			return data, tableResult([]string{"data"}, [][]any{{string(encoded)}}), nil
+		})
+	},
+}
 var resourcesSpecsCmd = &cobra.Command{
 	Use:           "specs",
 	Short:         "List supported hosted WhoDB generic resource writes",
@@ -1029,45 +1169,45 @@ var resourcesShapeCmd = &cobra.Command{
 		return newCommandOutput(cmd, format, platformQuiet).WriteQueryResult(tableResult([]string{"field", "type", "required", "secret", "description"}, rows))
 	},
 }
-var secretsCreateCmd = withExample(typedResourceWriteCommand("create", "Create a hosted WhoDB secret", "create", "secret", "", buildSecretCreatePayload), `  whodb-cli secrets create --name OPENAI_API_KEY --value-env OPENAI_API_KEY
-  printf %s "$TOKEN" | whodb-cli secrets create --name SERVICE_TOKEN --value-stdin`)
-var secretsUpdateCmd = withExample(typedResourceWriteCommand("update <secret>", "Update a hosted WhoDB secret", "update", "secret", "", buildSecretUpdatePayload), `  whodb-cli secrets update sec_123 --description "rotated key" --value-env OPENAI_API_KEY
-  printf %s "$TOKEN" | whodb-cli secrets update sec_123 --value-stdin`)
-var secretsDeleteCmd = withExample(typedResourceWriteCommand("delete <secret>", "Delete a hosted WhoDB secret", "delete", "secret", "", emptyTypedPayload), `  whodb-cli secrets delete sec_123
-  whodb-cli secrets delete sec_123 --yes`)
-var aiProvidersCreateCmd = withExample(typedResourceWriteCommand("create", "Create a hosted WhoDB AI provider", "create", "ai_provider", "", buildAIProviderCreatePayload), `  whodb-cli ai-providers create --name OpenAI --type openai --endpoint https://api.openai.com/v1 --api-key-env OPENAI_API_KEY --model gpt-4.1`)
-var aiProvidersUpdateCmd = withExample(typedResourceWriteCommand("update <provider>", "Update a hosted WhoDB AI provider", "update", "ai_provider", "", buildAIProviderUpdatePayload), `  whodb-cli ai-providers update provider_123 --endpoint https://api.openai.com/v1 --model gpt-4.1 --model gpt-4.1-mini
-  whodb-cli ai-providers update provider_123 --api-key-env OPENAI_API_KEY`)
-var aiProvidersDeleteCmd = withExample(typedResourceWriteCommand("delete <provider>", "Delete a hosted WhoDB AI provider", "delete", "ai_provider", "", emptyTypedPayload), `  whodb-cli ai-providers delete provider_123 --yes`)
-var datasetsCreateCmd = withExample(typedResourceWriteCommand("create", "Create a hosted WhoDB dataset", "create", "dataset", "", buildDatasetCreatePayload), `  whodb-cli datasets create --name Customers --schema-mode manual --column id:text:primary --column email:text:nullable`)
-var datasetsUpdateCmd = withExample(typedResourceWriteCommand("update <dataset>", "Update a hosted WhoDB dataset", "update", "dataset", "", buildDatasetUpdatePayload), `  whodb-cli datasets update dataset_123 --description "Customer import"
-  whodb-cli datasets update dataset_123 --column id:text:primary --column email:text:nullable`)
-var datasetsDeleteCmd = withExample(typedResourceWriteCommand("delete <dataset>", "Delete a hosted WhoDB dataset", "delete", "dataset", "", emptyTypedPayload), `  whodb-cli datasets delete dataset_123 --yes`)
-var ontologiesCreateCmd = withExample(typedResourceWriteCommand("create", "Create a hosted WhoDB ontology", "create", "ontology", "", buildOntologyCreatePayload), `  whodb-cli ontologies create --api-name customer --display-name Customer --plural-display-name Customers --primary-key id --table-name customers --schema-name public --property-json '{"apiName":"id","displayName":"ID","columnName":"id","dataType":"String","isRequired":true}'`)
-var ontologiesUpdateCmd = withExample(typedResourceWriteCommand("update <ontology>", "Update a hosted WhoDB ontology", "update", "ontology", "", buildOntologyUpdatePayload), `  whodb-cli ontologies update ontology_123 --display-name "Customer Account" --status active`)
-var ontologiesDeleteCmd = withExample(typedResourceWriteCommand("delete <ontology>", "Delete a hosted WhoDB ontology", "delete", "ontology", "", emptyTypedPayload), `  whodb-cli ontologies delete ontology_123 --yes`)
-var transformsCreateCmd = withExample(typedResourceWriteCommand("create", "Create a hosted WhoDB transform", "create", "transform", "", buildTransformCreatePayload), `  whodb-cli transforms create --name daily-load --trigger-mode manual --graph-file ./transform.json`)
-var transformsUpdateCmd = withExample(typedResourceWriteCommand("update <transform>", "Update a hosted WhoDB transform", "update", "transform", "", buildTransformUpdatePayload), `  whodb-cli transforms update transform_123 --description "Daily customer load" --graph-file ./transform.json`)
-var transformsRunCmd = withExample(typedResourceWriteCommand("run <transform>", "Run a hosted WhoDB transform", "action", "transform", "run", emptyTypedPayload), `  whodb-cli transforms run transform_123`)
-var transformsDeleteCmd = withExample(typedResourceWriteCommand("delete <transform>", "Delete a hosted WhoDB transform", "delete", "transform", "", emptyTypedPayload), `  whodb-cli transforms delete transform_123 --yes`)
-var functionsCreateCmd = withExample(typedResourceWriteCommand("create", "Create a hosted WhoDB function", "create", "function", "", buildFunctionCreatePayload), `  whodb-cli functions create --name enrich-customer --language python --entry-point main --file main.py=./main.py`)
-var functionsUpdateCmd = withExample(typedResourceWriteCommand("update <function>", "Update a hosted WhoDB function", "update", "function", "", buildFunctionUpdatePayload), `  whodb-cli functions update function_123 --description "Updated enrichment" --file main.py=./main.py`)
-var functionsDeployCmd = withExample(platformFunctionDeployCommand("deploy <function>", "Deploy a hosted WhoDB function", "DeployFunction", "deploy"), `  whodb-cli functions deploy function_123`)
-var functionsRedeployCmd = withExample(platformFunctionDeployCommand("redeploy <function>", "Redeploy a hosted WhoDB function", "RedeployFunction", "redeploy"), `  whodb-cli functions redeploy function_123`)
-var functionsDeleteCmd = withExample(typedResourceWriteCommand("delete <function>", "Delete a hosted WhoDB function", "delete", "function", "", emptyTypedPayload), `  whodb-cli functions delete function_123 --yes`)
-var foldersCreateCmd = withExample(typedResourceWriteCommand("create", "Create a hosted WhoDB project folder", "create", "folder", "", buildFolderCreatePayload), `  whodb-cli folders create --name imports
-  whodb-cli folders create --name january --parent-id folder_123`)
-var foldersRenameCmd = withExample(typedResourceWriteCommand("rename <folder>", "Rename a hosted WhoDB project folder", "action", "folder", "rename", buildFolderRenamePayload), `  whodb-cli folders rename folder_123 --name imports-2026`)
-var foldersMoveCmd = withExample(typedResourceWriteCommand("move <folder>", "Move a hosted WhoDB project folder", "action", "folder", "move", buildFolderMovePayload), `  whodb-cli folders move folder_123 --parent-id folder_456
-  whodb-cli folders move folder_123`)
-var foldersDeleteCmd = withExample(typedResourceWriteCommand("delete <folder>", "Delete a hosted WhoDB project folder", "delete", "folder", "", emptyTypedPayload), `  whodb-cli folders delete folder_123 --yes`)
-var filesUploadCmd = withExample(typedResourceWriteCommand("upload", "Upload a hosted WhoDB project file", "action", "file", "upload", buildFileUploadPayload), `  whodb-cli files upload --path ./customers.csv
-  whodb-cli files upload --path ./customers.csv --folder-id folder_123`)
-var filesDeleteCmd = withExample(typedResourceWriteCommand("delete <file>", "Delete a hosted WhoDB project file", "delete", "file", "", emptyTypedPayload), `  whodb-cli files delete file_123 --yes`)
-var filesRenameCmd = withExample(typedResourceWriteCommand("rename <file>", "Rename a hosted WhoDB project file", "action", "file", "rename", buildFileRenamePayload), `  whodb-cli files rename file_123 --name customers-2026.csv`)
-var filesMoveCmd = withExample(typedResourceWriteCommand("move <file>", "Move a hosted WhoDB project file", "action", "file", "move", buildFileMovePayload), `  whodb-cli files move file_123 --folder-id folder_123
-  whodb-cli files move file_123`)
-var filesPromoteDatasetCmd = withExample(typedResourceWriteCommand("promote-to-dataset <file>", "Promote a hosted WhoDB project file to a dataset", "action", "file", "promote_to_dataset", buildFilePromoteDatasetPayload), `  whodb-cli files promote-to-dataset customers.csv --name Customers --column-map id:id:text:primary --column-map name:name:text:nullable`)
+var secretsCreateCmd = withExample(typedResourceWriteCommand("create", "Create a hosted WhoDB secret", "create", "secret", "", buildSecretCreatePayload), `  whodb secrets create --name OPENAI_API_KEY --value-env OPENAI_API_KEY
+  printf %s "$TOKEN" | whodb secrets create --name SERVICE_TOKEN --value-stdin`)
+var secretsUpdateCmd = withExample(typedResourceWriteCommand("update <secret>", "Update a hosted WhoDB secret", "update", "secret", "", buildSecretUpdatePayload), `  whodb secrets update sec_123 --description "rotated key" --value-env OPENAI_API_KEY
+  printf %s "$TOKEN" | whodb secrets update sec_123 --value-stdin`)
+var secretsDeleteCmd = withExample(typedResourceWriteCommand("delete <secret>", "Delete a hosted WhoDB secret", "delete", "secret", "", emptyTypedPayload), `  whodb secrets delete sec_123
+  whodb secrets delete sec_123 --yes`)
+var aiProvidersCreateCmd = withExample(typedResourceWriteCommand("create", "Create a hosted WhoDB AI provider", "create", "ai_provider", "", buildAIProviderCreatePayload), `  whodb ai-providers create --name OpenAI --type openai --endpoint https://api.openai.com/v1 --api-key-env OPENAI_API_KEY --model gpt-4.1`)
+var aiProvidersUpdateCmd = withExample(typedResourceWriteCommand("update <provider>", "Update a hosted WhoDB AI provider", "update", "ai_provider", "", buildAIProviderUpdatePayload), `  whodb ai-providers update provider_123 --endpoint https://api.openai.com/v1 --model gpt-4.1 --model gpt-4.1-mini
+  whodb ai-providers update provider_123 --api-key-env OPENAI_API_KEY`)
+var aiProvidersDeleteCmd = withExample(typedResourceWriteCommand("delete <provider>", "Delete a hosted WhoDB AI provider", "delete", "ai_provider", "", emptyTypedPayload), `  whodb ai-providers delete provider_123 --yes`)
+var datasetsCreateCmd = withExample(typedResourceWriteCommand("create", "Create a hosted WhoDB dataset", "create", "dataset", "", buildDatasetCreatePayload), `  whodb datasets create --name Customers --schema-mode manual --column id:text:primary --column email:text:nullable`)
+var datasetsUpdateCmd = withExample(typedResourceWriteCommand("update <dataset>", "Update a hosted WhoDB dataset", "update", "dataset", "", buildDatasetUpdatePayload), `  whodb datasets update dataset_123 --description "Customer import"
+  whodb datasets update dataset_123 --column id:text:primary --column email:text:nullable`)
+var datasetsDeleteCmd = withExample(typedResourceWriteCommand("delete <dataset>", "Delete a hosted WhoDB dataset", "delete", "dataset", "", emptyTypedPayload), `  whodb datasets delete dataset_123 --yes`)
+var ontologiesCreateCmd = withExample(typedResourceWriteCommand("create", "Create a hosted WhoDB ontology", "create", "ontology", "", buildOntologyCreatePayload), `  whodb ontologies create --api-name customer --display-name Customer --plural-display-name Customers --primary-key id --table-name customers --property-json '{"apiName":"id","displayName":"ID","columnName":"id","dataType":"String"}'`)
+var ontologiesUpdateCmd = withExample(typedResourceWriteCommand("update <ontology>", "Update a hosted WhoDB ontology", "update", "ontology", "", buildOntologyUpdatePayload), `  whodb ontologies update ontology_123 --display-name "Customer Account" --status active`)
+var ontologiesDeleteCmd = withExample(typedResourceWriteCommand("delete <ontology>", "Delete a hosted WhoDB ontology", "delete", "ontology", "", emptyTypedPayload), `  whodb ontologies delete ontology_123 --yes`)
+var transformsCreateCmd = withExample(typedResourceWriteCommand("create", "Create a hosted WhoDB transform", "create", "transform", "", buildTransformCreatePayload), `  whodb transforms create --name daily-load --trigger-mode manual --graph-file ./transform.json`)
+var transformsUpdateCmd = withExample(typedResourceWriteCommand("update <transform>", "Update a hosted WhoDB transform", "update", "transform", "", buildTransformUpdatePayload), `  whodb transforms update transform_123 --description "Daily customer load" --graph-file ./transform.json`)
+var transformsRunCmd = withExample(typedResourceWriteCommand("run <transform>", "Run a hosted WhoDB transform", "action", "transform", "run", emptyTypedPayload), `  whodb transforms run transform_123`)
+var transformsDeleteCmd = withExample(typedResourceWriteCommand("delete <transform>", "Delete a hosted WhoDB transform", "delete", "transform", "", emptyTypedPayload), `  whodb transforms delete transform_123 --yes`)
+var functionsCreateCmd = withExample(typedResourceWriteCommand("create", "Create a hosted WhoDB function", "create", "function", "", buildFunctionCreatePayload), `  whodb functions create --name enrich-customer --language python --entry-point main --file main.py=./main.py`)
+var functionsUpdateCmd = withExample(typedResourceWriteCommand("update <function>", "Update a hosted WhoDB function", "update", "function", "", buildFunctionUpdatePayload), `  whodb functions update function_123 --description "Updated enrichment" --file main.py=./main.py`)
+var functionsDeployCmd = withExample(platformFunctionDeployCommand("deploy <function>", "Deploy a hosted WhoDB function", "DeployFunction", "deploy"), `  whodb functions deploy function_123`)
+var functionsRedeployCmd = withExample(platformFunctionDeployCommand("redeploy <function>", "Redeploy a hosted WhoDB function", "RedeployFunction", "redeploy"), `  whodb functions redeploy function_123`)
+var functionsDeleteCmd = withExample(typedResourceWriteCommand("delete <function>", "Delete a hosted WhoDB function", "delete", "function", "", emptyTypedPayload), `  whodb functions delete function_123 --yes`)
+var foldersCreateCmd = withExample(typedResourceWriteCommand("create", "Create a hosted WhoDB project folder", "create", "folder", "", buildFolderCreatePayload), `  whodb folders create --name imports
+  whodb folders create --name january --parent-id folder_123`)
+var foldersRenameCmd = withExample(typedResourceWriteCommand("rename <folder>", "Rename a hosted WhoDB project folder", "action", "folder", "rename", buildFolderRenamePayload), `  whodb folders rename folder_123 --name imports-2026`)
+var foldersMoveCmd = withExample(typedResourceWriteCommand("move <folder>", "Move a hosted WhoDB project folder", "action", "folder", "move", buildFolderMovePayload), `  whodb folders move folder_123 --parent-id folder_456
+  whodb folders move folder_123`)
+var foldersDeleteCmd = withExample(typedResourceWriteCommand("delete <folder>", "Delete a hosted WhoDB project folder", "delete", "folder", "", emptyTypedPayload), `  whodb folders delete folder_123 --yes`)
+var filesUploadCmd = withExample(typedResourceWriteCommand("upload", "Upload a hosted WhoDB project file", "action", "file", "upload", buildFileUploadPayload), `  whodb files upload --path ./customers.csv
+  whodb files upload --path ./customers.csv --folder-id folder_123`)
+var filesDeleteCmd = withExample(typedResourceWriteCommand("delete <file>", "Delete a hosted WhoDB project file", "delete", "file", "", emptyTypedPayload), `  whodb files delete file_123 --yes`)
+var filesRenameCmd = withExample(typedResourceWriteCommand("rename <file>", "Rename a hosted WhoDB project file", "action", "file", "rename", buildFileRenamePayload), `  whodb files rename file_123 --name customers-2026.csv`)
+var filesMoveCmd = withExample(typedResourceWriteCommand("move <file>", "Move a hosted WhoDB project file", "action", "file", "move", buildFileMovePayload), `  whodb files move file_123 --folder-id folder_123
+  whodb files move file_123`)
+var filesPromoteDatasetCmd = withExample(typedResourceWriteCommand("promote-to-dataset <file>", "Promote a hosted WhoDB project file to a dataset", "action", "file", "promote_to_dataset", buildFilePromoteDatasetPayload), `  whodb files promote-to-dataset customers.csv --name Customers --column-map id:id:text:primary --column-map name:name:text:nullable`)
 
 func registerPlatformResourceCommands() {
 	for _, command := range []*cobra.Command{secretsCmd, aiProvidersCmd, ontologiesCmd, datasetsCmd, lineageCmd, transformsCmd, functionsCmd, filesCmd, foldersCmd, resourcesCmd} {
@@ -1075,18 +1215,19 @@ func registerPlatformResourceCommands() {
 		command.PersistentFlags().StringVar(&platformResourceProject, "project", "", "project id, slug, or name (defaults to selected project)")
 	}
 
-	secretsCmd.AddCommand(secretsListCmd, secretsGetCmd, secretDescribeCmd, secretsCreateCmd, secretsUpdateCmd, secretsDeleteCmd)
-	aiProvidersCmd.AddCommand(aiProvidersListCmd, aiProviderGetCmd, aiProviderDescribeCmd, aiProviderModelsCmd, aiProvidersCreateCmd, aiProvidersUpdateCmd, aiProvidersDeleteCmd)
+	secretsCmd.AddCommand(secretsListCmd, secretsGetCmd, secretsCreateCmd, secretsUpdateCmd, secretsDeleteCmd)
+	aiProvidersCmd.AddCommand(aiProvidersListCmd, aiProviderGetCmd, aiProviderModelsCmd, aiProvidersCreateCmd, aiProvidersUpdateCmd, aiProvidersDeleteCmd)
 	ontologyFastLookupsCmd.AddCommand(ontologyFastLookupsCreateCmd, ontologyFastLookupsDeleteCmd)
-	ontologyRecordsCmd.AddCommand(ontologyRecordsAddCmd, ontologyRecordsUpdateCmd, ontologyRecordsDeleteCmd)
-	ontologiesCmd.AddCommand(ontologiesListCmd, ontologyGetCmd, ontologyDescribeCmd, ontologyExportCmd, ontologyCloneCmd, ontologyFastLookupsCmd, ontologyFastLookupSuggestionsCmd, ontologyRowsCmd, ontologyFollowLinkCmd, ontologyRecordsCmd, ontologiesCreateCmd, ontologiesUpdateCmd, ontologiesDeleteCmd)
+	ontologyRecordsCmd.AddCommand(ontologyRecordsAddCmd, ontologyRecordsUpdateCmd, ontologyRecordsDeleteCmd, ontologyRecordsImportCmd)
+	ontologiesCmd.AddCommand(ontologiesListCmd, ontologyGetCmd, ontologyExportCmd, ontologyCloneCmd, ontologyBehaviorGetCmd, ontologyDataStatusCmd, ontologyFastLookupsCmd, ontologyFastLookupSuggestionsCmd, ontologyRowsCmd, ontologyFollowLinkCmd, ontologyRecordsCmd, ontologiesCreateCmd, ontologiesUpdateCmd, ontologiesDeleteCmd)
 	datasetsCmd.AddCommand(datasetsListCmd, datasetGetCmd, datasetDescribeCmd, datasetSchemaCmd, datasetExportCmd, datasetCloneCmd, datasetRowsCmd, datasetQueryCmd, datasetsCreateCmd, datasetsUpdateCmd, datasetsDeleteCmd)
 	lineageCmd.AddCommand(lineageProjectCmd, lineageRootCmd, lineageNeighborsCmd)
-	transformsCmd.AddCommand(transformsListCmd, transformGetCmd, transformDescribeCmd, transformExportCmd, transformCloneCmd, transformRunsCmd, transformsCreateCmd, transformsUpdateCmd, transformsRunCmd, transformsDeleteCmd)
-	functionsCmd.AddCommand(functionsListCmd, functionGetCmd, functionDescribeCmd, functionExportCmd, functionCloneCmd, functionsVersionsCmd, functionsActiveCmd, functionsPromoteCmd, functionsSetActiveCmd, functionsRestoreDraftCmd, functionsRunCmd, functionsTestCmd, functionsPreviewCmd, functionsCreateCmd, functionsUpdateCmd, functionsDeployCmd, functionsRedeployCmd, functionsDeleteCmd)
+	transformsCmd.AddCommand(transformsListCmd, transformGetCmd, transformDescribeCmd, transformExportCmd, transformCloneCmd, transformRunsCmd, transformsCreateCmd, transformsUpdateCmd, transformsRunCmd, transformsDeleteCmd, transformsApplyCmd, transformsRebindSourceCmd)
+	functionsCmd.AddCommand(functionsListCmd, functionGetCmd, functionDescribeCmd, functionExportCmd, functionCloneCmd, functionsVersionsCmd, functionsActiveCmd, functionsPromoteCmd, functionsSetActiveCmd, functionsRestoreDraftCmd, functionsRunCmd, functionsRunsCmd, functionsTestCmd, functionsPreviewCmd, functionsCreateCmd, functionsUpdateCmd, functionsDeployCmd, functionsRedeployCmd, functionsDeleteCmd)
+	functionsRunsCmd.AddCommand(functionsRunsGetCmd, functionsRunsListCmd, functionsRunsWaitCmd)
 	filesCmd.AddCommand(filesListCmd, fileGetCmd, fileDescribeCmd, filePreviewCmd, fileInspectCmd, fileColumnsCmd, fileDownloadCmd, fileSearchCmd, tabularFilesCmd, storageUsageCmd, filesUploadCmd, filesPromoteDatasetCmd, filesDeleteCmd, filesRenameCmd, filesMoveCmd)
-	foldersCmd.AddCommand(foldersListCmd, folderGetCmd, folderDescribeCmd, foldersTreeCmd, foldersCreateCmd, foldersRenameCmd, foldersMoveCmd, foldersDeleteCmd)
-	resourcesCmd.AddCommand(resourcesSpecsCmd, resourcesShapeCmd, resourcesExportCmd, resourcesDiffCmd, resourcesImportCmd, resourcesCreateCmd, resourcesUpdateCmd, resourcesDeleteCmd, resourcesActionCmd)
+	foldersCmd.AddCommand(foldersListCmd, folderGetCmd, foldersTreeCmd, foldersCreateCmd, foldersRenameCmd, foldersMoveCmd, foldersDeleteCmd)
+	resourcesCmd.AddCommand(resourcesSpecsCmd, resourcesShapeCmd, resourcesQueryCmd, resourcesCreateCmd, resourcesUpdateCmd, resourcesDeleteCmd, resourcesActionCmd)
 
 	for _, command := range []*cobra.Command{functionsListCmd, functionGetCmd, functionDescribeCmd, functionExportCmd, filesListCmd, filePreviewCmd} {
 		command.Flags().StringArrayVar(&platformFields, "field", nil, "top-level field to request; repeatable")
@@ -1094,19 +1235,6 @@ func registerPlatformResourceCommands() {
 	for _, command := range []*cobra.Command{ontologyExportCmd, datasetExportCmd, transformExportCmd, functionExportCmd} {
 		command.Flags().StringVar(&platformExportOutPath, "out", "", "destination path; omitted writes JSON to stdout")
 	}
-	resourcesExportCmd.Flags().StringVar(&platformExportOutPath, "out", "", "destination path; omitted writes JSON to stdout")
-	resourcesExportCmd.Flags().BoolVar(&platformBundleIncludeFiles, "include-files", false, "include previewable uploaded file content in the bundle")
-	resourcesExportCmd.Flags().IntVar(&platformBundleMaxFileBytes, "max-file-bytes", 1<<20, "maximum bytes to include per uploaded file when --include-files is set")
-	resourcesDiffCmd.Flags().StringVar(&platformBundlePath, "file", "", "project bundle JSON file")
-	resourcesDiffCmd.Flags().StringVar(&platformBundlePrefix, "prefix", "", "prefix added to imported resource names in the plan")
-	resourcesDiffCmd.Flags().BoolVar(&platformRenameConflicts, "rename-conflicts", false, "plan unique names for resources that conflict with existing resources")
-	resourcesDiffCmd.Flags().BoolVar(&platformOverwriteConflicts, "overwrite-conflicts", false, "plan updates for resources that conflict with existing resources")
-	resourcesImportCmd.Flags().StringVar(&platformBundlePath, "file", "", "project bundle JSON file")
-	resourcesImportCmd.Flags().BoolVar(&platformImportDryRun, "dry-run", false, "show the import plan without writing")
-	resourcesImportCmd.Flags().StringVar(&platformBundlePrefix, "prefix", "", "prefix added to imported resource names")
-	resourcesImportCmd.Flags().BoolVar(&platformRenameConflicts, "rename-conflicts", false, "create unique names for resources that conflict with existing resources")
-	resourcesImportCmd.Flags().BoolVar(&platformOverwriteConflicts, "overwrite-conflicts", false, "update resources that conflict with existing resources")
-	resourcesImportCmd.Flags().BoolVarP(&platformWriteYes, "yes", "y", false, "run the import without prompting")
 	for _, command := range []*cobra.Command{secretsListCmd, aiProvidersListCmd, ontologiesListCmd, datasetsListCmd, transformsListCmd, functionsListCmd, filesListCmd, foldersListCmd} {
 		command.Flags().StringVar(&platformFilterName, "name", "", "case-insensitive name substring filter")
 	}
@@ -1122,7 +1250,40 @@ func registerPlatformResourceCommands() {
 		command.Flags().IntVar(&platformLimit, "limit", 50, "maximum rows to return")
 		command.Flags().IntVar(&platformOffset, "offset", 0, "row offset")
 	}
-	transformRunsCmd.Flags().IntVar(&platformLimit, "limit", 20, "maximum runs to return")
+	transformRunsCmd.AddCommand(transformRunsListCmd, newTransformRunWaitCommand())
+	transformRunsListCmd.Flags().IntVar(&platformLimit, "limit", 20, "maximum runs to return")
+	transformsApplyCmd.Flags().StringVar(&transformApplyManifest, "manifest", "", "YAML or JSON transform plan")
+	transformsApplyCmd.Flags().StringArrayVar(&transformApplyCatalogs, "catalog", nil, "fixture catalog to match by ontology API name; repeatable")
+	transformsApplyCmd.Flags().StringVar(&transformApplyBaseDir, "base-dir", "", "base directory for relative file paths (defaults to the manifest directory)")
+	transformsApplyCmd.Flags().BoolVar(&transformApplyDryRun, "dry-run", false, "validate and preview without writing")
+	transformsApplyCmd.Flags().BoolVar(&transformApplyOverwrite, "overwrite", false, "update existing transforms from the manifest")
+	transformsApplyCmd.Flags().BoolVar(&transformApplyRun, "run", false, "run entries that do not set an explicit run value")
+	transformsApplyCmd.Flags().BoolVar(&transformApplyWait, "wait", true, "wait for each requested transform run to finish")
+	transformsApplyCmd.Flags().DurationVar(&transformApplyTimeout, "timeout", 10*time.Minute, "maximum time to wait for each transform run")
+	transformsApplyCmd.Flags().DurationVar(&transformApplyPoll, "poll-interval", 2*time.Second, "interval between transform run status checks")
+	transformsApplyCmd.Flags().BoolVar(&transformApplyOnlyEmpty, "only-empty", false, "skip ontologies that already contain rows")
+	transformsApplyCmd.Flags().StringVar(&transformApplyNamePrefix, "name-prefix", "WhoDB Fixture", "transform name prefix for catalog-generated entries")
+	transformsApplyCmd.Flags().BoolVarP(&transformApplyYes, "yes", "y", false, "apply the plan without prompting")
+	transformsRebindSourceCmd.Flags().StringVar(&transformRebindNodeID, "node", "", "source node id (defaults to the first source-like node)")
+	transformsRebindSourceCmd.Flags().StringVar(&transformRebindSourceID, "source-id", "", "customer source id")
+	transformsRebindSourceCmd.Flags().StringVar(&transformRebindSourceKind, "source-kind", "database", "customer source kind")
+	transformsRebindSourceCmd.Flags().StringArrayVar(&transformRebindSourcePath, "source-path", nil, "source object path segment; repeatable")
+	transformsRebindSourceCmd.Flags().StringVar(&transformRebindObjectKind, "object-kind", "Table", "source object kind")
+	transformsRebindSourceCmd.Flags().StringVar(&transformRebindFileID, "file-id", "", "existing hosted file id")
+	transformsRebindSourceCmd.Flags().StringVar(&transformRebindFilePath, "file", "", "local file to upload and bind")
+	transformsRebindSourceCmd.Flags().StringVar(&transformRebindCloneName, "clone-name", "", "save as a customer-owned transform with this name")
+	transformsRebindSourceCmd.Flags().StringVar(&transformRebindDescription, "description", "", "description for the saved transform")
+	transformsRebindSourceCmd.Flags().BoolVar(&transformRebindDryRun, "dry-run", false, "print the rebound graph without writing")
+	transformsRebindSourceCmd.Flags().BoolVarP(&transformRebindYes, "yes", "y", false, "upload and save without prompting")
+	ontologyRecordsImportCmd.Flags().StringVar(&ontologyImportFile, "file", "", "CSV, JSON, NDJSON, or Parquet file")
+	ontologyRecordsImportCmd.Flags().StringVar(&ontologyImportAction, "action", "create", "behavior action used to create each record")
+	ontologyRecordsImportCmd.Flags().StringArrayVar(&ontologyImportExclude, "exclude-field", nil, "input field to omit; repeatable")
+	ontologyRecordsImportCmd.Flags().IntVar(&ontologyImportConcurrency, "concurrency", 0, "parallel action requests (defaults to available CPUs, max 8)")
+	ontologyRecordsImportCmd.Flags().BoolVar(&ontologyImportReplayState, "replay-state", true, "replay behavior transitions to each row's requested state")
+	ontologyRecordsImportCmd.Flags().BoolVar(&ontologyImportDryRun, "dry-run", false, "read and validate the file without executing actions")
+	ontologyRecordsImportCmd.Flags().BoolVarP(&ontologyImportYes, "yes", "y", false, "execute all behavior actions without prompting")
+	ontologyDataStatusCmd.Flags().BoolVar(&ontologyDataStatusEmptyOnly, "empty-only", false, "show only empty ontologies and query errors")
+	ontologyDataStatusCmd.Flags().IntVar(&ontologyDataStatusConcurrency, "concurrency", 6, "parallel row-count queries")
 	filesListCmd.Flags().StringVar(&platformFolderID, "folder-id", "", "folder id to list; omitted means project root")
 	foldersListCmd.Flags().StringVar(&platformFolderID, "folder-id", "", "parent folder id to list; omitted means project root")
 	filePreviewCmd.Flags().IntVar(&platformSheetIndex, "sheet-index", 0, "tabular sheet index to preview")
@@ -1134,6 +1295,11 @@ func registerPlatformResourceCommands() {
 	functionsRunCmd.Flags().StringVar(&functionInputJSON, "input-json", "{}", "function input JSON string")
 	functionsRunCmd.Flags().StringVar(&functionInputFile, "input-file", "", "path to function input JSON file")
 	functionsRunCmd.Flags().StringArrayVar(&functionInputFileIDs, "input-file-id", nil, "hosted project file id to pass to the function; repeatable")
+	functionsRunCmd.Flags().DurationVar(&functionRunTimeout, "timeout", 30*time.Second, "how long to wait for the synchronous result (max 10m); the function keeps running on the platform after that")
+	functionsRunCmd.Flags().BoolVar(&functionRunDetach, "detach", false, "start a persisted run and return its id immediately instead of waiting for the result")
+	functionsRunCmd.Flags().BoolVar(&functionRunUseActive, "use-active-version", false, "with --detach, run the active promoted version instead of the draft")
+	functionsRunsListCmd.Flags().IntVar(&functionRunsLimit, "limit", 20, "maximum runs to list")
+	functionsRunsWaitCmd.Flags().DurationVar(&functionRunsWaitTimeout, "timeout", 10*time.Minute, "how long to poll before giving up (the run itself is not cancelled)")
 	functionsTestCmd.Flags().StringVar(&functionInputJSON, "input-json", "{}", "function input JSON string")
 	functionsTestCmd.Flags().StringVar(&functionInputFile, "input-file", "", "path to function input JSON file")
 	functionsTestCmd.Flags().StringArrayVar(&functionInputFileIDs, "input-file-id", nil, "hosted project file id to pass to the function; repeatable")
@@ -1164,7 +1330,11 @@ func registerPlatformResourceCommands() {
 		command.Flags().BoolVar(&platformPayloadStdin, "payload-stdin", false, "read JSON object payload from stdin")
 		command.Flags().BoolVarP(&platformWriteYes, "yes", "y", false, "run the write without prompting")
 	}
+	resourcesQueryCmd.Flags().StringVar(&platformPayloadJSON, "payload-json", "", "JSON object payload for the hosted read")
+	resourcesQueryCmd.Flags().BoolVar(&platformPayloadStdin, "payload-stdin", false, "read JSON object payload from stdin")
 	registerTypedWriteFlags()
+	registerPlatformAppCommands()
+	registerOntologyBehaviorApplyCommand()
 }
 
 func registerTypedWriteFlags() {
@@ -1211,8 +1381,8 @@ func registerTypedWriteFlags() {
 	datasetsUpdateCmd.Flags().StringVar(&datasetSchemaMode, "schema-mode", "", "dataset schema mode")
 	datasetsUpdateCmd.Flags().StringArrayVar(&datasetColumns, "column", nil, "dataset column as name:type[:nullable][:primary]; repeatable")
 
-	registerOntologyWriteFlags(ontologiesCreateCmd)
-	registerOntologyWriteFlags(ontologiesUpdateCmd)
+	registerOntologyWriteFlags(ontologiesCreateCmd, false)
+	registerOntologyWriteFlags(ontologiesUpdateCmd, true)
 	ontologyFastLookupsCreateCmd.Flags().StringArrayVar(&ontologyFastLookupFields, "field", nil, "ontology property to include in the fast lookup; repeatable")
 	ontologyFastLookupsCreateCmd.Flags().StringVar(&ontologyFastLookupReason, "reason", "", "reason for the fast lookup")
 	ontologyRecordsAddCmd.Flags().StringArrayVar(&ontologyRecordValues, "value", nil, "record value as key=value; repeatable")
@@ -1257,15 +1427,20 @@ func registerAIProviderAPIKeyFlags(command *cobra.Command) {
 	command.Flags().BoolVar(&aiProviderAPIKeyStdin, "api-key-stdin", false, "read the AI provider API key from stdin")
 }
 
-func registerOntologyWriteFlags(command *cobra.Command) {
+func registerOntologyWriteFlags(command *cobra.Command, includeStatus bool) {
 	command.Flags().StringVar(&ontologyAPIName, "api-name", "", "ontology API name")
 	command.Flags().StringVar(&ontologyDisplayName, "display-name", "", "ontology display name")
 	command.Flags().StringVar(&ontologyPluralName, "plural-display-name", "", "ontology plural display name")
 	command.Flags().StringVar(&ontologyDescription, "description", "", "ontology description")
 	command.Flags().StringVar(&ontologyPrimaryKey, "primary-key", "", "ontology primary key property")
 	command.Flags().StringVar(&ontologyTableName, "table-name", "", "backing table name")
-	command.Flags().StringVar(&ontologySchemaName, "schema-name", "", "backing schema name")
-	command.Flags().StringVar(&ontologyStatus, "status", "", "ontology status")
+	command.Flags().StringVar(&ontologySchemaName, "schema-name", "", "backing schema name for a source-backed ontology (optional for project-managed ontologies)")
+	if !includeStatus {
+		command.Flags().StringVar(&ontologyStorageMode, "storage-mode", platform.DefaultOntologyStorageMode, "ontology storage mode: operational or analytical")
+	}
+	if includeStatus {
+		command.Flags().StringVar(&ontologyStatus, "status", "", "ontology status")
+	}
 	command.Flags().StringVar(&ontologyIcon, "icon", "", "ontology icon")
 	command.Flags().StringVar(&ontologyColor, "color", "", "ontology color")
 	command.Flags().StringArrayVar(&ontologyPropertiesJSON, "property-json", nil, "ontology property JSON object; repeatable")
@@ -1287,6 +1462,11 @@ func registerFunctionWriteFlags(command *cobra.Command) {
 	command.Flags().IntVar(&functionTimeoutSeconds, "timeout-seconds", 0, "function timeout in seconds")
 	command.Flags().StringVar(&functionMemory, "memory", "", "function memory request")
 	command.Flags().StringVar(&functionCPU, "cpu", "", "function CPU request")
+	command.Flags().StringVar(&functionEdgeRunnerID, "edge-runner-id", "", "assigned edge runner id; empty clears assignment")
+	if command == functionsCreateCmd {
+		command.Flags().StringVar(&functionExecutionMode, "execution-mode", "SYNC", "SYNC, ASYNC, or LIVE")
+		command.Flags().StringVar(&functionLiveBehavior, "live-behavior", "REQUEST", "REQUEST or SERVICE for LIVE execution")
+	}
 	command.Flags().StringArrayVar(&functionFiles, "file", nil, "function file as target-path=local-path; repeatable")
 	command.Flags().StringArrayVar(&functionDependencies, "dependency", nil, "function dependency as name[:version]; repeatable")
 	command.Flags().StringArrayVar(&functionProviderIDs, "provider-id", nil, "AI provider id allowed for the function; repeatable")
@@ -1296,6 +1476,8 @@ func registerFunctionWriteFlags(command *cobra.Command) {
 	command.Flags().StringArrayVar(&functionSecretBindings, "secret-binding", nil, "secret binding as NAME=secret-id[:target]; target defaults to ENV; repeatable")
 	command.Flags().IntVar(&functionDefaultMaxTokens, "default-max-tokens", 0, "default max tokens for function AI calls")
 	command.Flags().Float64Var(&functionDefaultTemperature, "default-temperature", 0, "default temperature for function AI calls")
+	command.Flags().StringVar(&functionScheduleCron, "schedule-cron", "", "five-field cron schedule for automatic runs; pass \"\" to clear")
+	command.Flags().StringVar(&functionScheduleInputJSON, "schedule-input-json", "", "JSON object passed as input to every scheduled run")
 }
 
 func platformProjectListCommand(use, short string, read func(context.Context, *platformSession, *platform.Project) (any, *output.QueryResult, error)) *cobra.Command {
@@ -1604,10 +1786,11 @@ func runPlatformResourceWrite(cmd *cobra.Command, input genericResourceWriteInpu
 	if err != nil {
 		return err
 	}
-	_, project, err := resolvePlatformProject(ctx, session, platformResourceOrg, platformResourceProject)
+	org, project, err := resolvePlatformProject(ctx, session, platformResourceOrg, platformResourceProject)
 	if err != nil {
 		return err
 	}
+	session.Client.SetWorkspaceContext(org.ID, project.ID)
 	if strings.TrimSpace(input.ID) != "" {
 		if normalizePlatformResourceToken(input.Resource) == "file" && normalizePlatformResourceToken(input.Action) == "promote_to_dataset" {
 			if resolvedID, err := resolvePlatformResourceID(ctx, session, project.ID, input.Resource, input.ID); err == nil {
@@ -1626,7 +1809,7 @@ func runPlatformResourceWrite(cmd *cobra.Command, input genericResourceWriteInpu
 	if err := prepareTypedResourcePayload(ctx, session, project.ID, input, payload); err != nil {
 		return err
 	}
-	spec, variables, err := buildGenericResourceVariables(project.ID, input, payload)
+	spec, variables, err := buildGenericResourceVariables(org.ID, project.ID, input, payload)
 	if err != nil {
 		return err
 	}
@@ -1675,10 +1858,11 @@ func runPlatformFunctionLifecycleWrite(cmd *cobra.Command, functionRef, action s
 	if err != nil {
 		return err
 	}
-	_, project, err := resolvePlatformProject(ctx, session, platformResourceOrg, platformResourceProject)
+	org, project, err := resolvePlatformProject(ctx, session, platformResourceOrg, platformResourceProject)
 	if err != nil {
 		return err
 	}
+	session.Client.SetWorkspaceContext(org.ID, project.ID)
 	functionID, err := resolvePlatformResourceID(ctx, session, project.ID, "function", functionRef)
 	if err != nil {
 		return err
@@ -1764,10 +1948,11 @@ func runPlatformFunctionDeployWrite(cmd *cobra.Command, functionRef, mutation, a
 	if err != nil {
 		return err
 	}
-	_, project, err := resolvePlatformProject(ctx, session, platformResourceOrg, platformResourceProject)
+	org, project, err := resolvePlatformProject(ctx, session, platformResourceOrg, platformResourceProject)
 	if err != nil {
 		return err
 	}
+	session.Client.SetWorkspaceContext(org.ID, project.ID)
 	functionID, err := resolvePlatformResourceID(ctx, session, project.ID, "function", functionRef)
 	if err != nil {
 		return err
@@ -1816,7 +2001,7 @@ func runPlatformFunctionDeployWrite(cmd *cobra.Command, functionRef, mutation, a
 func friendlyFunctionDeployError(functionRef string, err error) error {
 	message := strings.ToLower(err.Error())
 	if strings.Contains(message, "no active version") || strings.Contains(message, "promote") && strings.Contains(message, "active") {
-		return fmt.Errorf("function %s has no active version. Promote it first:\n  whodb-cli functions promote %s --message \"initial version\"\n  whodb-cli functions deploy %s", functionRef, functionRef, functionRef)
+		return fmt.Errorf("function %s has no active version. Promote it first:\n  whodb functions promote %s --message \"initial version\"\n  whodb functions deploy %s", functionRef, functionRef, functionRef)
 	}
 	return err
 }
@@ -1997,9 +2182,7 @@ func buildDatasetCreatePayload(cmd *cobra.Command) (map[string]any, error) {
 		return nil, fmt.Errorf("--name is required")
 	}
 	payload := map[string]any{"name": name}
-	if cmd.Flags().Changed("description") {
-		payload["description"] = datasetDescription
-	}
+	payload["description"] = datasetDescription
 	if strings.TrimSpace(datasetSourceID) != "" {
 		payload["sourceId"] = strings.TrimSpace(datasetSourceID)
 	}
@@ -2052,7 +2235,6 @@ func buildOntologyCreatePayload(cmd *cobra.Command) (map[string]any, error) {
 		"plural-display-name": ontologyPluralName,
 		"primary-key":         ontologyPrimaryKey,
 		"table-name":          ontologyTableName,
-		"schema-name":         ontologySchemaName,
 	} {
 		if strings.TrimSpace(value) == "" {
 			return nil, fmt.Errorf("--%s is required", flag)
@@ -2064,18 +2246,25 @@ func buildOntologyCreatePayload(cmd *cobra.Command) (map[string]any, error) {
 	payload["primaryKey"] = strings.TrimSpace(ontologyPrimaryKey)
 	payload["tableName"] = strings.TrimSpace(ontologyTableName)
 	payload["schemaName"] = strings.TrimSpace(ontologySchemaName)
+	storageMode := defaultString(strings.TrimSpace(ontologyStorageMode), platform.DefaultOntologyStorageMode)
+	if err := platform.ValidateOntologyStorageMode(storageMode); err != nil {
+		return nil, err
+	}
+	payload["storageMode"] = storageMode
 	payload["description"] = ontologyDescription
 	payload["icon"] = defaultString(strings.TrimSpace(ontologyIcon), "table")
 	payload["color"] = defaultString(strings.TrimSpace(ontologyColor), "#3366ff")
-	if strings.TrimSpace(ontologyStatus) != "" {
-		payload["status"] = strings.TrimSpace(ontologyStatus)
-	}
 	properties, err := parseJSONObjectFlags(ontologyPropertiesJSON, "property-json")
 	if err != nil {
 		return nil, err
 	}
 	if len(properties) == 0 {
 		return nil, fmt.Errorf("--property-json is required at least once")
+	}
+	for i, property := range properties {
+		if err := applyOntologyPropertyDefaults(property, ontologyPrimaryKey); err != nil {
+			return nil, fmt.Errorf("--property-json item %d: %w", i+1, err)
+		}
 	}
 	links, err := parseJSONObjectFlags(ontologyLinksJSON, "link-json")
 	if err != nil {
@@ -2084,6 +2273,39 @@ func buildOntologyCreatePayload(cmd *cobra.Command) (map[string]any, error) {
 	payload["properties"] = properties
 	payload["links"] = links
 	return payload, nil
+}
+
+func applyOntologyPropertyDefaults(property map[string]any, primaryKey string) error {
+	for _, field := range []string{"apiName", "displayName", "columnName", "dataType"} {
+		value, ok := property[field].(string)
+		if !ok || strings.TrimSpace(value) == "" {
+			return fmt.Errorf("%s is required", field)
+		}
+	}
+	if _, ok := property["description"]; !ok {
+		property["description"] = ""
+	}
+	if _, ok := property["visibility"]; !ok {
+		property["visibility"] = "normal"
+	}
+	searchableAndSortable := false
+	apiName := strings.TrimSpace(property["apiName"].(string))
+	if strings.EqualFold(apiName, "id") || strings.EqualFold(apiName, strings.TrimSpace(primaryKey)) {
+		searchableAndSortable = true
+	}
+	if _, ok := property["isRequired"]; !ok {
+		property["isRequired"] = strings.EqualFold(apiName, strings.TrimSpace(primaryKey))
+	}
+	if _, ok := property["isSearchable"]; !ok {
+		property["isSearchable"] = searchableAndSortable
+	}
+	if _, ok := property["isSortable"]; !ok {
+		property["isSortable"] = searchableAndSortable
+	}
+	if _, ok := property["isEditOnly"]; !ok {
+		property["isEditOnly"] = false
+	}
+	return nil
 }
 
 func buildOntologyUpdatePayload(cmd *cobra.Command) (map[string]any, error) {
@@ -2194,9 +2416,12 @@ func buildFunctionCreatePayload(cmd *cobra.Command) (map[string]any, error) {
 		"timeoutSeconds": timeoutSeconds,
 		"memory":         defaultString(strings.TrimSpace(functionMemory), "256Mi"),
 		"cpu":            defaultString(strings.TrimSpace(functionCPU), "100m"),
+		"executionMode":  functionExecutionMode,
+		"liveBehavior":   functionLiveBehavior,
 		"files":          files,
 		"dependencies":   deps,
 	}
+	addChangedStringPayload(cmd, payload, "edge-runner-id", "edgeRunnerId", functionEdgeRunnerID)
 	addFunctionConfigPayload(cmd, payload)
 	if len(providerConfigs) > 0 {
 		payload["providerConfigs"] = providerConfigs
@@ -2215,6 +2440,7 @@ func buildFunctionUpdatePayload(cmd *cobra.Command) (map[string]any, error) {
 	addChangedStringPayload(cmd, payload, "entry-point", "entryPoint", functionEntryPoint)
 	addChangedStringPayload(cmd, payload, "memory", "memory", functionMemory)
 	addChangedStringPayload(cmd, payload, "cpu", "cpu", functionCPU)
+	addChangedStringPayload(cmd, payload, "edge-runner-id", "edgeRunnerId", functionEdgeRunnerID)
 	if cmd.Flags().Changed("timeout-seconds") {
 		if functionTimeoutSeconds <= 0 {
 			return nil, fmt.Errorf("--timeout-seconds must be positive")
@@ -2271,6 +2497,12 @@ func addFunctionConfigPayload(cmd *cobra.Command, payload map[string]any) {
 	}
 	if cmd.Flags().Changed("default-temperature") {
 		payload["defaultTemperature"] = functionDefaultTemperature
+	}
+	if cmd.Flags().Changed("schedule-cron") {
+		payload["scheduleCron"] = strings.TrimSpace(functionScheduleCron)
+	}
+	if cmd.Flags().Changed("schedule-input-json") {
+		payload["scheduleInput"] = strings.TrimSpace(functionScheduleInputJSON)
 	}
 }
 
@@ -2772,9 +3004,30 @@ func parseOntologyRecordValues(values []string) ([]map[string]any, error) {
 		if !ok || key == "" {
 			return nil, fmt.Errorf("--value must be key=value")
 		}
-		records = append(records, map[string]any{"key": key, "value": strings.TrimSpace(recordValue)})
+		records = append(records, map[string]any{"Key": key, "Value": strings.TrimSpace(recordValue)})
 	}
 	return records, nil
+}
+
+func optionalString(value *string) string {
+	if value == nil {
+		return ""
+	}
+	return *value
+}
+
+func functionRunTable(run *platform.FunctionRun) *output.QueryResult {
+	return tableResult([]string{"field", "value"}, [][]any{
+		{"id", run.ID},
+		{"status", run.Status},
+		{"execution_mode", run.ExecutionMode},
+		{"attempt", run.Attempt},
+		{"started_at", optionalString(run.StartedAt)},
+		{"completed_at", optionalString(run.CompletedAt)},
+		{"output", optionalString(run.Output)},
+		{"logs", run.Logs},
+		{"error", run.Error},
+	})
 }
 
 func functionExecutionTable(result *platform.FunctionExecutionResult) *output.QueryResult {
@@ -2808,7 +3061,7 @@ func defaultString(value, fallback string) string {
 	return value
 }
 
-func buildGenericResourceVariables(projectID string, input genericResourceWriteInput, payload map[string]any) (platform.GenericWriteSpec, map[string]any, error) {
+func buildGenericResourceVariables(orgID, projectID string, input genericResourceWriteInput, payload map[string]any) (platform.GenericWriteSpec, map[string]any, error) {
 	resource := normalizePlatformResourceToken(input.Resource)
 	action := normalizePlatformResourceToken(input.Action)
 	key := action + ":" + resource
@@ -2829,13 +3082,20 @@ func buildGenericResourceVariables(projectID string, input genericResourceWriteI
 		if spec.InjectProjectID {
 			payload["projectId"] = projectID
 		}
+		if spec.InjectOrgID && (payload["orgId"] == nil || strings.TrimSpace(fmt.Sprint(payload["orgId"])) == "") {
+			payload["orgId"] = orgID
+		}
 		if spec.NeedsID {
 			if spec.Mutation == "PromoteFileToDataset" {
 				if strings.TrimSpace(firstResourceString(payload, "fileId")) == "" {
 					payload["fileId"] = id
 				}
 			} else {
-				payload["id"] = id
+				identityField := spec.IdentityField
+				if identityField == "" {
+					identityField = "id"
+				}
+				payload[identityField] = id
 			}
 		}
 		if spec.Action == "move" && spec.Resource == "file" {
@@ -2866,12 +3126,19 @@ func buildGenericResourceVariables(projectID string, input genericResourceWriteI
 		if spec.InjectProjectID {
 			variables["projectId"] = projectID
 		}
+		if spec.InjectOrgID && (variables["orgId"] == nil || strings.TrimSpace(fmt.Sprint(variables["orgId"])) == "") {
+			variables["orgId"] = orgID
+		}
 		if spec.NeedsID {
-			switch spec.Mutation {
-			case "OntologyAddRow", "OntologyUpdateRow", "OntologyDeleteRow":
-				variables["entityId"] = id
-			default:
-				variables["id"] = id
+			if spec.IdentityField != "" {
+				variables[spec.IdentityField] = id
+			} else {
+				switch spec.Mutation {
+				case "OntologyAddRow", "OntologyUpdateRow", "OntologyDeleteRow":
+					variables["entityId"] = id
+				default:
+					variables["id"] = id
+				}
 			}
 		}
 	case platform.GenericWriteModeFileUpload:

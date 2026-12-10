@@ -14,15 +14,13 @@
  * limitations under the License.
  */
 
-import { Button, cn, Input, Label, Switch } from '@clidey/ux';
+import { Button, cn, Input, Label, Switch, IconChevronDown as ChevronDownIcon, IconSource as CircleStackIcon, SearchSelect } from '@clidey/ux';
 import { ph } from '@/utils/privacy';
 import {
     SourceConnectionFieldKind,
     SourceConnectionFieldSection,
 } from '@graphql';
 import type { ReactElement, Ref } from 'react';
-import { SearchSelect } from '@/components/ux';
-import { ChevronDownIcon, CircleStackIcon } from '@/components/heroicons';
 import type { SourceTypeItem } from '@/config/source-types';
 import {
     findConnectionFieldByKey,
@@ -79,6 +77,7 @@ export interface SourceConnectionFieldsProps {
     databaseOptions?: SourceConnectionFieldOption[];
     databaseOptionsLoading?: boolean;
     hasError?: boolean;
+    hostError?: boolean;
     errorId?: string;
 }
 
@@ -115,6 +114,7 @@ export function SourceConnectionFields({
     databaseOptions = [],
     databaseOptionsLoading = false,
     hasError = false,
+    hostError = false,
     errorId,
 }: SourceConnectionFieldsProps): ReactElement {
     const hostnameField = findConnectionFieldByKey(databaseType, 'Hostname');
@@ -125,7 +125,7 @@ export function SourceConnectionFields({
     const searchPathField = promotedConnectionField(databaseType, 'Search Path', promotedKeys);
     const port = portValue ?? advancedForm.Port ?? portField?.DefaultValue ?? '';
     const setPort = onPortChange ?? ((value: string) => { onAdvancedFormChange('Port', value); });
-    const containerClassName = cn(layout === 'login' ? 'flex flex-col gap-lg w-full' : 'space-y-4', ph.noCapture);
+    const containerClassName = cn(layout === 'login' ? 'source-connection-fields flex flex-col gap-lg w-full' : 'space-y-4', ph.noCapture);
     const fieldClassName = layout === 'login' ? 'flex flex-col gap-sm w-full' : 'grid gap-2';
 
     if (usesFileTransport(databaseType) && databaseField != null) {
@@ -213,8 +213,8 @@ export function SourceConnectionFields({
                             data-testid="hostname"
                             placeholder={fieldPlaceholder(hostnameField, translate)}
                             aria-required={hostnameField.Required ? 'true' : undefined}
-                            aria-invalid={hasError ? 'true' : undefined}
-                            aria-describedby={hasError ? errorId : undefined}
+                            aria-invalid={hasError || hostError ? 'true' : undefined}
+                            aria-describedby={hasError || hostError ? errorId : undefined}
                         />
                     </div>
                     {portField != null && layout === 'login' && (
@@ -231,7 +231,7 @@ export function SourceConnectionFields({
                     )}
                 </div>
             )}
-            <div className={layout === 'login' ? 'contents' : 'grid grid-cols-2 gap-4'}>
+            <div className={layout === 'login' ? 'contents' : 'grid gap-4'}>
                 {usernameField != null && shouldPromoteField(usernameField, promotedKeys) && (
                     <div className={fieldClassName}>
                         <Label htmlFor="source-username">{translate(usernameField.LabelKey)}</Label>

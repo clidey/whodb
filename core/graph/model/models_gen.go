@@ -11,23 +11,91 @@ import (
 	"github.com/99designs/gqlgen/graphql"
 )
 
-type CloudProvider interface {
-	IsCloudProvider()
-	GetID() string
-	GetProviderType() CloudProviderType
-	GetName() string
-	GetRegion() string
-	GetStatus() CloudProviderStatus
-	GetLastDiscoveryAt() *string
-	GetDiscoveredCount() int
-	GetError() *string
+type AIChatDecision struct {
+	Model     string                `json:"Model"`
+	Query     string                `json:"Query"`
+	Questions []*AIDecisionQuestion `json:"Questions"`
+	Truncated bool                  `json:"Truncated"`
 }
 
 type AIChatMessage struct {
-	Type                 string      `json:"Type"`
-	Result               *RowsResult `json:"Result,omitempty"`
-	Text                 string      `json:"Text"`
-	RequiresConfirmation bool        `json:"RequiresConfirmation"`
+	Type                 string          `json:"Type"`
+	Result               *RowsResult     `json:"Result,omitempty"`
+	Text                 string          `json:"Text"`
+	RequiresConfirmation bool            `json:"RequiresConfirmation"`
+	Decision             *AIChatDecision `json:"Decision,omitempty"`
+}
+
+type AIDecisionAnswer struct {
+	Type                AIDecisionAnswerType           `json:"Type"`
+	Name                string                         `json:"Name"`
+	Probability         *float64                       `json:"Probability,omitempty"`
+	Choice              *string                        `json:"Choice,omitempty"`
+	Score               *float64                       `json:"Score,omitempty"`
+	Confidence          *float64                       `json:"Confidence,omitempty"`
+	ChoiceProbabilities []*AIDecisionChoiceProbability `json:"ChoiceProbabilities,omitempty"`
+	ScoreProbabilities  []*AIDecisionScoreProbability  `json:"ScoreProbabilities,omitempty"`
+}
+
+type AIDecisionChoice struct {
+	Value       string  `json:"Value"`
+	Description *string `json:"Description,omitempty"`
+}
+
+type AIDecisionChoiceInput struct {
+	Value       string  `json:"Value"`
+	Description *string `json:"Description,omitempty"`
+}
+
+type AIDecisionChoiceProbability struct {
+	Value       string  `json:"Value"`
+	Probability float64 `json:"Probability"`
+}
+
+type AIDecisionInput struct {
+	ModelType  string                     `json:"ModelType"`
+	ProviderID *string                    `json:"ProviderId,omitempty"`
+	Token      *string                    `json:"Token,omitempty"`
+	Model      string                     `json:"Model"`
+	Endpoint   *string                    `json:"Endpoint,omitempty"`
+	Input      string                     `json:"Input"`
+	Questions  []*AIDecisionQuestionInput `json:"Questions"`
+}
+
+type AIDecisionLevel struct {
+	Label       string  `json:"Label"`
+	Description *string `json:"Description,omitempty"`
+}
+
+type AIDecisionLevelInput struct {
+	Label       string  `json:"Label"`
+	Description *string `json:"Description,omitempty"`
+}
+
+type AIDecisionQuestion struct {
+	Type         AIDecisionQuestionType `json:"Type"`
+	Name         string                 `json:"Name"`
+	Instructions string                 `json:"Instructions"`
+	Choices      []*AIDecisionChoice    `json:"Choices,omitempty"`
+	Levels       []*AIDecisionLevel     `json:"Levels,omitempty"`
+}
+
+type AIDecisionQuestionInput struct {
+	Type         AIDecisionQuestionType   `json:"Type"`
+	Name         string                   `json:"Name"`
+	Instructions string                   `json:"Instructions"`
+	Choices      []*AIDecisionChoiceInput `json:"Choices,omitempty"`
+	Levels       []*AIDecisionLevelInput  `json:"Levels,omitempty"`
+}
+
+type AIDecisionResponse struct {
+	Answers []*AIDecisionAnswer `json:"Answers"`
+}
+
+type AIDecisionScoreProbability struct {
+	Value       int     `json:"Value"`
+	Label       string  `json:"Label"`
+	Probability float64 `json:"Probability"`
 }
 
 type AIProvider struct {
@@ -39,108 +107,11 @@ type AIProvider struct {
 	Icon                 *string `json:"Icon,omitempty"`
 }
 
-type AWSProvider struct {
-	ID                  string              `json:"Id"`
-	ProviderType        CloudProviderType   `json:"ProviderType"`
-	Name                string              `json:"Name"`
-	Region              string              `json:"Region"`
-	Status              CloudProviderStatus `json:"Status"`
-	LastDiscoveryAt     *string             `json:"LastDiscoveryAt,omitempty"`
-	DiscoveredCount     int                 `json:"DiscoveredCount"`
-	Error               *string             `json:"Error,omitempty"`
-	ProfileName         *string             `json:"ProfileName,omitempty"`
-	DiscoverRds         bool                `json:"DiscoverRDS"`
-	DiscoverElastiCache bool                `json:"DiscoverElastiCache"`
-	DiscoverDocumentDb  bool                `json:"DiscoverDocumentDB"`
-	DiscoverS3          bool                `json:"DiscoverS3"`
-}
-
-func (AWSProvider) IsCloudProvider()                        {}
-func (this AWSProvider) GetID() string                      { return this.ID }
-func (this AWSProvider) GetProviderType() CloudProviderType { return this.ProviderType }
-func (this AWSProvider) GetName() string                    { return this.Name }
-func (this AWSProvider) GetRegion() string                  { return this.Region }
-func (this AWSProvider) GetStatus() CloudProviderStatus     { return this.Status }
-func (this AWSProvider) GetLastDiscoveryAt() *string        { return this.LastDiscoveryAt }
-func (this AWSProvider) GetDiscoveredCount() int            { return this.DiscoveredCount }
-func (this AWSProvider) GetError() *string                  { return this.Error }
-
-type AWSProviderInput struct {
-	Name                string  `json:"Name"`
-	Region              string  `json:"Region"`
-	ProfileName         *string `json:"ProfileName,omitempty"`
-	DiscoverRds         *bool   `json:"DiscoverRDS,omitempty"`
-	DiscoverElastiCache *bool   `json:"DiscoverElastiCache,omitempty"`
-	DiscoverDocumentDb  *bool   `json:"DiscoverDocumentDB,omitempty"`
-	DiscoverS3          *bool   `json:"DiscoverS3,omitempty"`
-}
-
-type AWSRegion struct {
-	ID          string `json:"Id"`
-	Description string `json:"Description"`
-	Partition   string `json:"Partition"`
-}
-
 type AtomicWhereCondition struct {
 	ColumnType string `json:"ColumnType"`
 	Key        string `json:"Key"`
 	Operator   string `json:"Operator"`
 	Value      string `json:"Value"`
-}
-
-type AzureProvider struct {
-	ID                 string              `json:"Id"`
-	ProviderType       CloudProviderType   `json:"ProviderType"`
-	Name               string              `json:"Name"`
-	Region             string              `json:"Region"`
-	Status             CloudProviderStatus `json:"Status"`
-	LastDiscoveryAt    *string             `json:"LastDiscoveryAt,omitempty"`
-	DiscoveredCount    int                 `json:"DiscoveredCount"`
-	Error              *string             `json:"Error,omitempty"`
-	SubscriptionID     string              `json:"SubscriptionID"`
-	TenantID           *string             `json:"TenantID,omitempty"`
-	ResourceGroup      *string             `json:"ResourceGroup,omitempty"`
-	DiscoverPostgreSQL bool                `json:"DiscoverPostgreSQL"`
-	DiscoverMySQL      bool                `json:"DiscoverMySQL"`
-	DiscoverRedis      bool                `json:"DiscoverRedis"`
-	DiscoverCosmosDb   bool                `json:"DiscoverCosmosDB"`
-}
-
-func (AzureProvider) IsCloudProvider()                        {}
-func (this AzureProvider) GetID() string                      { return this.ID }
-func (this AzureProvider) GetProviderType() CloudProviderType { return this.ProviderType }
-func (this AzureProvider) GetName() string                    { return this.Name }
-func (this AzureProvider) GetRegion() string                  { return this.Region }
-func (this AzureProvider) GetStatus() CloudProviderStatus     { return this.Status }
-func (this AzureProvider) GetLastDiscoveryAt() *string        { return this.LastDiscoveryAt }
-func (this AzureProvider) GetDiscoveredCount() int            { return this.DiscoveredCount }
-func (this AzureProvider) GetError() *string                  { return this.Error }
-
-type AzureProviderInput struct {
-	Name               string  `json:"Name"`
-	SubscriptionID     string  `json:"SubscriptionID"`
-	TenantID           *string `json:"TenantID,omitempty"`
-	ClientID           *string `json:"ClientID,omitempty"`
-	ClientSecret       *string `json:"ClientSecret,omitempty"`
-	AuthMethod         *string `json:"AuthMethod,omitempty"`
-	ResourceGroup      *string `json:"ResourceGroup,omitempty"`
-	DiscoverPostgreSQL *bool   `json:"DiscoverPostgreSQL,omitempty"`
-	DiscoverMySQL      *bool   `json:"DiscoverMySQL,omitempty"`
-	DiscoverRedis      *bool   `json:"DiscoverRedis,omitempty"`
-	DiscoverCosmosDb   *bool   `json:"DiscoverCosmosDB,omitempty"`
-}
-
-type AzureRegion struct {
-	ID          string `json:"Id"`
-	DisplayName string `json:"DisplayName"`
-	Geography   string `json:"Geography"`
-}
-
-type AzureSubscription struct {
-	ID          string `json:"Id"`
-	DisplayName string `json:"DisplayName"`
-	State       string `json:"State"`
-	TenantID    string `json:"TenantID"`
 }
 
 type ChatInput struct {
@@ -209,17 +180,6 @@ type CreationOptionDefinition struct {
 	Values   []string `json:"Values"`
 }
 
-type DiscoveredConnection struct {
-	ID           string            `json:"Id"`
-	ProviderType CloudProviderType `json:"ProviderType"`
-	ProviderID   string            `json:"ProviderID"`
-	Name         string            `json:"Name"`
-	SourceType   string            `json:"SourceType"`
-	Region       *string           `json:"Region,omitempty"`
-	Status       ConnectionStatus  `json:"Status"`
-	Metadata     []*Record         `json:"Metadata"`
-}
-
 type ForeignKeyDefinition struct {
 	Table  string `json:"Table"`
 	Column string `json:"Column"`
@@ -228,47 +188,6 @@ type ForeignKeyDefinition struct {
 type ForeignKeyDefinitionInput struct {
 	Table  string `json:"Table"`
 	Column string `json:"Column"`
-}
-
-type GCPProvider struct {
-	ID                    string              `json:"Id"`
-	ProviderType          CloudProviderType   `json:"ProviderType"`
-	Name                  string              `json:"Name"`
-	Region                string              `json:"Region"`
-	Status                CloudProviderStatus `json:"Status"`
-	LastDiscoveryAt       *string             `json:"LastDiscoveryAt,omitempty"`
-	DiscoveredCount       int                 `json:"DiscoveredCount"`
-	Error                 *string             `json:"Error,omitempty"`
-	ProjectID             string              `json:"ProjectID"`
-	ServiceAccountKeyPath *string             `json:"ServiceAccountKeyPath,omitempty"`
-	DiscoverCloudSQL      bool                `json:"DiscoverCloudSQL"`
-	DiscoverAlloyDb       bool                `json:"DiscoverAlloyDB"`
-	DiscoverMemorystore   bool                `json:"DiscoverMemorystore"`
-}
-
-func (GCPProvider) IsCloudProvider()                        {}
-func (this GCPProvider) GetID() string                      { return this.ID }
-func (this GCPProvider) GetProviderType() CloudProviderType { return this.ProviderType }
-func (this GCPProvider) GetName() string                    { return this.Name }
-func (this GCPProvider) GetRegion() string                  { return this.Region }
-func (this GCPProvider) GetStatus() CloudProviderStatus     { return this.Status }
-func (this GCPProvider) GetLastDiscoveryAt() *string        { return this.LastDiscoveryAt }
-func (this GCPProvider) GetDiscoveredCount() int            { return this.DiscoveredCount }
-func (this GCPProvider) GetError() *string                  { return this.Error }
-
-type GCPProviderInput struct {
-	Name                  string  `json:"Name"`
-	ProjectID             string  `json:"ProjectID"`
-	Region                string  `json:"Region"`
-	ServiceAccountKeyPath *string `json:"ServiceAccountKeyPath,omitempty"`
-	DiscoverCloudSQL      *bool   `json:"DiscoverCloudSQL,omitempty"`
-	DiscoverAlloyDb       *bool   `json:"DiscoverAlloyDB,omitempty"`
-	DiscoverMemorystore   *bool   `json:"DiscoverMemorystore,omitempty"`
-}
-
-type GCPRegion struct {
-	ID          string `json:"Id"`
-	Description string `json:"Description"`
 }
 
 type GenerateChatTitleInput struct {
@@ -352,21 +271,6 @@ type ImportSQLInput struct {
 	Filename *string         `json:"Filename,omitempty"`
 }
 
-type LocalAWSProfile struct {
-	Name      string  `json:"Name"`
-	Region    *string `json:"Region,omitempty"`
-	Source    string  `json:"Source"`
-	AuthType  string  `json:"AuthType"`
-	IsDefault bool    `json:"IsDefault"`
-}
-
-type LocalGCPProject struct {
-	ProjectID string `json:"ProjectID"`
-	Name      string `json:"Name"`
-	Source    string `json:"Source"`
-	IsDefault bool   `json:"IsDefault"`
-}
-
 type MockDataDependencyAnalysis struct {
 	GenerationOrder []string             `json:"GenerationOrder"`
 	Tables          []*MockDataTableInfo `json:"Tables"`
@@ -447,10 +351,6 @@ type SSLStatus struct {
 
 type SettingsConfig struct {
 	MetricsEnabled        *bool `json:"MetricsEnabled,omitempty"`
-	CloudProvidersEnabled bool  `json:"CloudProvidersEnabled"`
-	AWSProviderEnabled    bool  `json:"AWSProviderEnabled"`
-	AzureProviderEnabled  bool  `json:"AzureProviderEnabled"`
-	GCPProviderEnabled    bool  `json:"GCPProviderEnabled"`
 	DisableCredentialForm bool  `json:"DisableCredentialForm"`
 	EnableNewUI           bool  `json:"EnableNewUI"`
 	MaxPageSize           int   `json:"MaxPageSize"`
@@ -529,14 +429,16 @@ type SourceFieldConstraints struct {
 	Primary          bool                   `json:"Primary"`
 	Unique           bool                   `json:"Unique"`
 	Identity         bool                   `json:"Identity"`
-	DefaultValue     *string                `json:"DefaultValue,omitempty"`
-	AllowedValues    []string               `json:"AllowedValues"`
-	CheckMin         *float64               `json:"CheckMin,omitempty"`
-	CheckMax         *float64               `json:"CheckMax,omitempty"`
-	ForeignKey       *ForeignKeyDefinition  `json:"ForeignKey,omitempty"`
-	Length           *int                   `json:"Length,omitempty"`
-	Precision        *int                   `json:"Precision,omitempty"`
-	Scale            *int                   `json:"Scale,omitempty"`
+	// Whether the database manages this field and explicit insert values must be omitted.
+	Computed      bool                  `json:"Computed"`
+	DefaultValue  *string               `json:"DefaultValue,omitempty"`
+	AllowedValues []string              `json:"AllowedValues"`
+	CheckMin      *float64              `json:"CheckMin,omitempty"`
+	CheckMax      *float64              `json:"CheckMax,omitempty"`
+	ForeignKey    *ForeignKeyDefinition `json:"ForeignKey,omitempty"`
+	Length        *int                  `json:"Length,omitempty"`
+	Precision     *int                  `json:"Precision,omitempty"`
+	Scale         *int                  `json:"Scale,omitempty"`
 }
 
 type SourceLoginInput struct {
@@ -639,6 +541,12 @@ type SourceSSLMode struct {
 	Aliases []string `json:"aliases"`
 }
 
+type SourceSession struct {
+	ID         *string `json:"Id,omitempty"`
+	SourceType string  `json:"SourceType"`
+	Database   string  `json:"Database"`
+}
+
 type SourceSessionMetadata struct {
 	SourceType      string            `json:"SourceType"`
 	QueryLanguages  []string          `json:"QueryLanguages"`
@@ -711,52 +619,52 @@ type WhereCondition struct {
 	Or     *OperationWhereCondition `json:"Or,omitempty"`
 }
 
-type CloudProviderStatus string
+type AIDecisionAnswerType string
 
 const (
-	CloudProviderStatusConnected    CloudProviderStatus = "Connected"
-	CloudProviderStatusDiscovering  CloudProviderStatus = "Discovering"
-	CloudProviderStatusError        CloudProviderStatus = "Error"
-	CloudProviderStatusDisconnected CloudProviderStatus = "Disconnected"
+	AIDecisionAnswerTypePredicate AIDecisionAnswerType = "Predicate"
+	AIDecisionAnswerTypeChoice    AIDecisionAnswerType = "Choice"
+	AIDecisionAnswerTypeScore     AIDecisionAnswerType = "Score"
+	AIDecisionAnswerTypeRefusal   AIDecisionAnswerType = "Refusal"
 )
 
-var AllCloudProviderStatus = []CloudProviderStatus{
-	CloudProviderStatusConnected,
-	CloudProviderStatusDiscovering,
-	CloudProviderStatusError,
-	CloudProviderStatusDisconnected,
+var AllAIDecisionAnswerType = []AIDecisionAnswerType{
+	AIDecisionAnswerTypePredicate,
+	AIDecisionAnswerTypeChoice,
+	AIDecisionAnswerTypeScore,
+	AIDecisionAnswerTypeRefusal,
 }
 
-func (e CloudProviderStatus) IsValid() bool {
+func (e AIDecisionAnswerType) IsValid() bool {
 	switch e {
-	case CloudProviderStatusConnected, CloudProviderStatusDiscovering, CloudProviderStatusError, CloudProviderStatusDisconnected:
+	case AIDecisionAnswerTypePredicate, AIDecisionAnswerTypeChoice, AIDecisionAnswerTypeScore, AIDecisionAnswerTypeRefusal:
 		return true
 	}
 	return false
 }
 
-func (e CloudProviderStatus) String() string {
+func (e AIDecisionAnswerType) String() string {
 	return string(e)
 }
 
-func (e *CloudProviderStatus) UnmarshalGQL(v any) error {
+func (e *AIDecisionAnswerType) UnmarshalGQL(v any) error {
 	str, ok := v.(string)
 	if !ok {
 		return fmt.Errorf("enums must be strings")
 	}
 
-	*e = CloudProviderStatus(str)
+	*e = AIDecisionAnswerType(str)
 	if !e.IsValid() {
-		return fmt.Errorf("%s is not a valid CloudProviderStatus", str)
+		return fmt.Errorf("%s is not a valid AIDecisionAnswerType", str)
 	}
 	return nil
 }
 
-func (e CloudProviderStatus) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
+func (e AIDecisionAnswerType) MarshalGQL(w io.Writer) {
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
-func (e *CloudProviderStatus) UnmarshalJSON(b []byte) error {
+func (e *AIDecisionAnswerType) UnmarshalJSON(b []byte) error {
 	s, err := strconv.Unquote(string(b))
 	if err != nil {
 		return err
@@ -764,56 +672,56 @@ func (e *CloudProviderStatus) UnmarshalJSON(b []byte) error {
 	return e.UnmarshalGQL(s)
 }
 
-func (e CloudProviderStatus) MarshalJSON() ([]byte, error) {
+func (e AIDecisionAnswerType) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil
 }
 
-type CloudProviderType string
+type AIDecisionQuestionType string
 
 const (
-	CloudProviderTypeAWS   CloudProviderType = "AWS"
-	CloudProviderTypeAzure CloudProviderType = "Azure"
-	CloudProviderTypeGCP   CloudProviderType = "GCP"
+	AIDecisionQuestionTypePredicate AIDecisionQuestionType = "Predicate"
+	AIDecisionQuestionTypeChoice    AIDecisionQuestionType = "Choice"
+	AIDecisionQuestionTypeScore     AIDecisionQuestionType = "Score"
 )
 
-var AllCloudProviderType = []CloudProviderType{
-	CloudProviderTypeAWS,
-	CloudProviderTypeAzure,
-	CloudProviderTypeGCP,
+var AllAIDecisionQuestionType = []AIDecisionQuestionType{
+	AIDecisionQuestionTypePredicate,
+	AIDecisionQuestionTypeChoice,
+	AIDecisionQuestionTypeScore,
 }
 
-func (e CloudProviderType) IsValid() bool {
+func (e AIDecisionQuestionType) IsValid() bool {
 	switch e {
-	case CloudProviderTypeAWS, CloudProviderTypeAzure, CloudProviderTypeGCP:
+	case AIDecisionQuestionTypePredicate, AIDecisionQuestionTypeChoice, AIDecisionQuestionTypeScore:
 		return true
 	}
 	return false
 }
 
-func (e CloudProviderType) String() string {
+func (e AIDecisionQuestionType) String() string {
 	return string(e)
 }
 
-func (e *CloudProviderType) UnmarshalGQL(v any) error {
+func (e *AIDecisionQuestionType) UnmarshalGQL(v any) error {
 	str, ok := v.(string)
 	if !ok {
 		return fmt.Errorf("enums must be strings")
 	}
 
-	*e = CloudProviderType(str)
+	*e = AIDecisionQuestionType(str)
 	if !e.IsValid() {
-		return fmt.Errorf("%s is not a valid CloudProviderType", str)
+		return fmt.Errorf("%s is not a valid AIDecisionQuestionType", str)
 	}
 	return nil
 }
 
-func (e CloudProviderType) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
+func (e AIDecisionQuestionType) MarshalGQL(w io.Writer) {
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
-func (e *CloudProviderType) UnmarshalJSON(b []byte) error {
+func (e *AIDecisionQuestionType) UnmarshalJSON(b []byte) error {
 	s, err := strconv.Unquote(string(b))
 	if err != nil {
 		return err
@@ -821,70 +729,7 @@ func (e *CloudProviderType) UnmarshalJSON(b []byte) error {
 	return e.UnmarshalGQL(s)
 }
 
-func (e CloudProviderType) MarshalJSON() ([]byte, error) {
-	var buf bytes.Buffer
-	e.MarshalGQL(&buf)
-	return buf.Bytes(), nil
-}
-
-type ConnectionStatus string
-
-const (
-	ConnectionStatusAvailable ConnectionStatus = "Available"
-	ConnectionStatusStarting  ConnectionStatus = "Starting"
-	ConnectionStatusStopped   ConnectionStatus = "Stopped"
-	ConnectionStatusDeleting  ConnectionStatus = "Deleting"
-	ConnectionStatusFailed    ConnectionStatus = "Failed"
-	ConnectionStatusUnknown   ConnectionStatus = "Unknown"
-)
-
-var AllConnectionStatus = []ConnectionStatus{
-	ConnectionStatusAvailable,
-	ConnectionStatusStarting,
-	ConnectionStatusStopped,
-	ConnectionStatusDeleting,
-	ConnectionStatusFailed,
-	ConnectionStatusUnknown,
-}
-
-func (e ConnectionStatus) IsValid() bool {
-	switch e {
-	case ConnectionStatusAvailable, ConnectionStatusStarting, ConnectionStatusStopped, ConnectionStatusDeleting, ConnectionStatusFailed, ConnectionStatusUnknown:
-		return true
-	}
-	return false
-}
-
-func (e ConnectionStatus) String() string {
-	return string(e)
-}
-
-func (e *ConnectionStatus) UnmarshalGQL(v any) error {
-	str, ok := v.(string)
-	if !ok {
-		return fmt.Errorf("enums must be strings")
-	}
-
-	*e = ConnectionStatus(str)
-	if !e.IsValid() {
-		return fmt.Errorf("%s is not a valid ConnectionStatus", str)
-	}
-	return nil
-}
-
-func (e ConnectionStatus) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
-}
-
-func (e *ConnectionStatus) UnmarshalJSON(b []byte) error {
-	s, err := strconv.Unquote(string(b))
-	if err != nil {
-		return err
-	}
-	return e.UnmarshalGQL(s)
-}
-
-func (e ConnectionStatus) MarshalJSON() ([]byte, error) {
+func (e AIDecisionQuestionType) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil
@@ -934,7 +779,7 @@ func (e *DataShape) UnmarshalGQL(v any) error {
 }
 
 func (e DataShape) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
 func (e *DataShape) UnmarshalJSON(b []byte) error {
@@ -995,7 +840,7 @@ func (e *GraphUnitRelationshipType) UnmarshalGQL(v any) error {
 }
 
 func (e GraphUnitRelationshipType) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
 func (e *GraphUnitRelationshipType) UnmarshalJSON(b []byte) error {
@@ -1050,7 +895,7 @@ func (e *ImportFileFormat) UnmarshalGQL(v any) error {
 }
 
 func (e ImportFileFormat) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
 func (e *ImportFileFormat) UnmarshalJSON(b []byte) error {
@@ -1107,7 +952,7 @@ func (e *ImportMode) UnmarshalGQL(v any) error {
 }
 
 func (e ImportMode) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
 func (e *ImportMode) UnmarshalJSON(b []byte) error {
@@ -1162,7 +1007,7 @@ func (e *SortDirection) UnmarshalGQL(v any) error {
 }
 
 func (e SortDirection) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
 func (e *SortDirection) UnmarshalJSON(b []byte) error {
@@ -1241,7 +1086,7 @@ func (e *SourceAction) UnmarshalGQL(v any) error {
 }
 
 func (e SourceAction) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
 func (e *SourceAction) UnmarshalJSON(b []byte) error {
@@ -1302,7 +1147,7 @@ func (e *SourceCategory) UnmarshalGQL(v any) error {
 }
 
 func (e SourceCategory) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
 func (e *SourceCategory) UnmarshalJSON(b []byte) error {
@@ -1361,7 +1206,7 @@ func (e *SourceConnectionFieldKind) UnmarshalGQL(v any) error {
 }
 
 func (e SourceConnectionFieldKind) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
 func (e *SourceConnectionFieldKind) UnmarshalJSON(b []byte) error {
@@ -1416,7 +1261,7 @@ func (e *SourceConnectionFieldSection) UnmarshalGQL(v any) error {
 }
 
 func (e SourceConnectionFieldSection) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
 func (e *SourceConnectionFieldSection) UnmarshalJSON(b []byte) error {
@@ -1473,7 +1318,7 @@ func (e *SourceConnectionTransport) UnmarshalGQL(v any) error {
 }
 
 func (e SourceConnectionTransport) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
 func (e *SourceConnectionTransport) UnmarshalJSON(b []byte) error {
@@ -1530,7 +1375,7 @@ func (e *SourceHostInputMode) UnmarshalGQL(v any) error {
 }
 
 func (e SourceHostInputMode) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
 func (e *SourceHostInputMode) UnmarshalJSON(b []byte) error {
@@ -1587,7 +1432,7 @@ func (e *SourceHostInputURLParser) UnmarshalGQL(v any) error {
 }
 
 func (e SourceHostInputURLParser) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
 func (e *SourceHostInputURLParser) UnmarshalJSON(b []byte) error {
@@ -1652,7 +1497,7 @@ func (e *SourceMetadataFidelity) UnmarshalGQL(v any) error {
 }
 
 func (e SourceMetadataFidelity) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
 func (e *SourceMetadataFidelity) UnmarshalJSON(b []byte) error {
@@ -1715,7 +1560,7 @@ func (e *SourceModel) UnmarshalGQL(v any) error {
 }
 
 func (e SourceModel) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
 func (e *SourceModel) UnmarshalJSON(b []byte) error {
@@ -1790,7 +1635,7 @@ func (e *SourceObjectKind) UnmarshalGQL(v any) error {
 }
 
 func (e SourceObjectKind) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
 func (e *SourceObjectKind) UnmarshalJSON(b []byte) error {
@@ -1847,7 +1692,7 @@ func (e *SourceProfileLabelStrategy) UnmarshalGQL(v any) error {
 }
 
 func (e SourceProfileLabelStrategy) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
 func (e *SourceProfileLabelStrategy) UnmarshalJSON(b []byte) error {
@@ -1906,7 +1751,7 @@ func (e *SourceQueryExplainMode) UnmarshalGQL(v any) error {
 }
 
 func (e SourceQueryExplainMode) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
 func (e *SourceQueryExplainMode) UnmarshalJSON(b []byte) error {
@@ -1961,7 +1806,7 @@ func (e *SourceSchemaFidelity) UnmarshalGQL(v any) error {
 }
 
 func (e SourceSchemaFidelity) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
 func (e *SourceSchemaFidelity) UnmarshalJSON(b []byte) error {
@@ -2020,7 +1865,7 @@ func (e *SourceSurface) UnmarshalGQL(v any) error {
 }
 
 func (e SourceSurface) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
 func (e *SourceSurface) UnmarshalJSON(b []byte) error {
@@ -2085,7 +1930,7 @@ func (e *SourceView) UnmarshalGQL(v any) error {
 }
 
 func (e SourceView) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
 func (e *SourceView) UnmarshalJSON(b []byte) error {
@@ -2150,7 +1995,7 @@ func (e *TypeCategory) UnmarshalGQL(v any) error {
 }
 
 func (e TypeCategory) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
 func (e *TypeCategory) UnmarshalJSON(b []byte) error {
@@ -2207,7 +2052,7 @@ func (e *WhereConditionType) UnmarshalGQL(v any) error {
 }
 
 func (e WhereConditionType) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
 func (e *WhereConditionType) UnmarshalJSON(b []byte) error {

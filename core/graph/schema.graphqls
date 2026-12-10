@@ -164,6 +164,8 @@ type SourceFieldConstraints {
   Primary: Boolean!
   Unique: Boolean!
   Identity: Boolean!
+  "Whether the database manages this field and explicit insert values must be omitted."
+  Computed: Boolean!
   DefaultValue: String
   AllowedValues: [String!]!
   CheckMin: Float
@@ -372,10 +374,6 @@ type GraphUnit {
 
 type SettingsConfig {
   MetricsEnabled: Boolean
-  CloudProvidersEnabled: Boolean!
-  AWSProviderEnabled: Boolean!
-  AzureProviderEnabled: Boolean!
-  GCPProviderEnabled: Boolean!
   DisableCredentialForm: Boolean!
   EnableNewUI: Boolean!
   MaxPageSize: Int!
@@ -479,6 +477,8 @@ type AIChatMessage {
   Result: RowsResult
   Text: String!
   RequiresConfirmation: Boolean!
+  # Set on "decision" messages: the questions to answer about each row of Result.
+  Decision: AIChatDecision
 }
 
 type AIProvider {
@@ -654,6 +654,14 @@ type SourceSessionMetadata {
   AliasMap: [Record!]!
 }
 
+# Safe UI state for the active source session. Credentials and connection
+# details are excluded from normal session restoration.
+type SourceSession {
+  Id: String
+  SourceType: String!
+  Database: String!
+}
+
 type SourceQuerySuggestion {
   description: String!
   category: String!
@@ -666,209 +674,6 @@ type SourceQuerySuggestion {
 type SSLStatus {
   IsEnabled: Boolean!
   Mode: String!
-}
-
-# =============================================================================
-# Cloud Provider Types (Generic Infrastructure)
-# =============================================================================
-
-# Supported cloud provider types
-enum CloudProviderType {
-  AWS
-  Azure
-  GCP
-}
-
-# Provider status (shared across all cloud providers)
-enum CloudProviderStatus {
-  Connected
-  Discovering
-  Error
-  Disconnected
-}
-
-# Connection status for discovered resources
-enum ConnectionStatus {
-  Available
-  Starting
-  Stopped
-  Deleting
-  Failed
-  Unknown
-}
-
-# Common fields for all cloud providers
-interface CloudProvider {
-  Id: ID!
-  ProviderType: CloudProviderType!
-  Name: String!
-  Region: String!
-  Status: CloudProviderStatus!
-  LastDiscoveryAt: String
-  DiscoveredCount: Int!
-  Error: String
-}
-
-# =============================================================================
-# AWS Provider
-# =============================================================================
-
-type AWSProvider implements CloudProvider {
-  # Interface fields
-  Id: ID!
-  ProviderType: CloudProviderType!
-  Name: String!
-  Region: String!
-  Status: CloudProviderStatus!
-  LastDiscoveryAt: String
-  DiscoveredCount: Int!
-  Error: String
-  # AWS-specific fields
-  ProfileName: String
-  DiscoverRDS: Boolean!
-  DiscoverElastiCache: Boolean!
-  DiscoverDocumentDB: Boolean!
-  DiscoverS3: Boolean!
-}
-
-input AWSProviderInput {
-  Name: String!
-  Region: String!
-  ProfileName: String
-  DiscoverRDS: Boolean
-  DiscoverElastiCache: Boolean
-  DiscoverDocumentDB: Boolean
-  DiscoverS3: Boolean
-}
-
-# Local AWS profile discovered from ~/.aws/credentials and ~/.aws/config
-type LocalAWSProfile {
-  Name: String!
-  Region: String
-  Source: String!    # "credentials", "config", or "environment"
-  AuthType: String!  # "static", "sso", "assume-role", or "environment"
-  IsDefault: Boolean!
-}
-
-# AWS region with partition grouping
-type AWSRegion {
-  Id: String!
-  Description: String!
-  Partition: String!
-}
-
-# =============================================================================
-# Azure Provider
-# =============================================================================
-
-type AzureProvider implements CloudProvider {
-  # Interface fields
-  Id: ID!
-  ProviderType: CloudProviderType!
-  Name: String!
-  Region: String!
-  Status: CloudProviderStatus!
-  LastDiscoveryAt: String
-  DiscoveredCount: Int!
-  Error: String
-  # Azure-specific fields
-  SubscriptionID: String!
-  TenantID: String
-  ResourceGroup: String
-  DiscoverPostgreSQL: Boolean!
-  DiscoverMySQL: Boolean!
-  DiscoverRedis: Boolean!
-  DiscoverCosmosDB: Boolean!
-}
-
-input AzureProviderInput {
-  Name: String!
-  SubscriptionID: String!
-  TenantID: String
-  ClientID: String
-  ClientSecret: String
-  AuthMethod: String
-  ResourceGroup: String
-  DiscoverPostgreSQL: Boolean
-  DiscoverMySQL: Boolean
-  DiscoverRedis: Boolean
-  DiscoverCosmosDB: Boolean
-}
-
-# Azure subscription discovered via the ARM API
-type AzureSubscription {
-  Id: String!
-  DisplayName: String!
-  State: String!
-  TenantID: String!
-}
-
-# Azure region with geography grouping
-type AzureRegion {
-  Id: String!
-  DisplayName: String!
-  Geography: String!
-}
-
-# =============================================================================
-# GCP Provider
-# =============================================================================
-
-type GCPProvider implements CloudProvider {
-  # Interface fields
-  Id: ID!
-  ProviderType: CloudProviderType!
-  Name: String!
-  Region: String!
-  Status: CloudProviderStatus!
-  LastDiscoveryAt: String
-  DiscoveredCount: Int!
-  Error: String
-  # GCP-specific fields
-  ProjectID: String!
-  ServiceAccountKeyPath: String
-  DiscoverCloudSQL: Boolean!
-  DiscoverAlloyDB: Boolean!
-  DiscoverMemorystore: Boolean!
-}
-
-input GCPProviderInput {
-  Name: String!
-  ProjectID: String!
-  Region: String!
-  ServiceAccountKeyPath: String
-  DiscoverCloudSQL: Boolean
-  DiscoverAlloyDB: Boolean
-  DiscoverMemorystore: Boolean
-}
-
-# Local GCP project discovered from gcloud config and environment variables
-type LocalGCPProject {
-  ProjectID: String!
-  Name: String!
-  Source: String!
-  IsDefault: Boolean!
-}
-
-# GCP region
-type GCPRegion {
-  Id: String!
-  Description: String!
-}
-
-# =============================================================================
-# Discovered Connections (Generic - works with any provider)
-# =============================================================================
-
-type DiscoveredConnection {
-  Id: ID!
-  ProviderType: CloudProviderType!
-  ProviderID: String!
-  Name: String!
-  SourceType: String!
-  Region: String
-  Status: ConnectionStatus!
-  Metadata: [Record!]!
 }
 
 # =============================================================================
@@ -894,6 +699,7 @@ type Query {
   SourceProfiles: [SourceProfile!]!
   SourceTypes: [SourceType!]!
   SourceFieldOptions(sourceType: String!, fieldKey: String!, values: [RecordInput!]): [String!]!
+  SourceSession: SourceSession
   SourceSessionMetadata: SourceSessionMetadata
   SourceObjectCreationMetadata(parent: SourceObjectRefInput): ObjectCreationMetadata!
   SourceObjects(parent: SourceObjectRefInput, kinds: [SourceObjectKind!]): [SourceObject!]!
@@ -907,33 +713,14 @@ type Query {
   SourceGraph(ref: SourceObjectRefInput): [GraphUnit!]!
   AIProviders: [AIProvider!]!
   AIModel(providerId: String, modelType: String!, token: String): [String!]!
+  # Models that answer decisions for the provider type; empty when it has no Decisions API.
+  AIDecisionModels(modelType: String!): [String!]!
   SettingsConfig: SettingsConfig!
   MockDataMaxRowCount: Int!
   AnalyzeMockDataDependencies(ref: SourceObjectRefInput!, rowCount: Int!, fkDensityRatio: Int): MockDataDependencyAnalysis!
   SSLStatus: SSLStatus
   SourceQuerySuggestions(ref: SourceObjectRefInput): [SourceQuerySuggestion!]!
 
-  # Cloud Provider Queries (Generic)
-  CloudProviders: [CloudProvider!]!
-  CloudProvider(id: ID!): CloudProvider
-  DiscoveredConnections: [DiscoveredConnection!]!
-  ProviderConnections(providerID: ID!): [DiscoveredConnection!]!
-
-  # AWS-specific helpers
-  LocalAWSProfiles: [LocalAWSProfile!]!
-  AWSRegions: [AWSRegion!]!
-
-  # Azure-specific helpers
-  AzureProviders: [AzureProvider!]!
-  AzureProvider(id: ID!): AzureProvider
-  AzureSubscriptions: [AzureSubscription!]!
-  AzureRegions: [AzureRegion!]!
-
-  # GCP Provider Queries
-  GCPProviders: [GCPProvider!]!
-  GCPProvider(id: ID!): GCPProvider
-  LocalGCPProjects: [LocalGCPProject!]!
-  GCPRegions: [GCPRegion!]!
 }
 
 input GenerateChatTitleInput {
@@ -950,10 +737,116 @@ type GenerateChatTitleResponse {
   Title: String!
 }
 
+enum AIDecisionQuestionType {
+  Predicate
+  Choice
+  Score
+}
+
+input AIDecisionChoiceInput {
+  Value: String!
+  Description: String
+}
+
+input AIDecisionLevelInput {
+  Label: String!
+  Description: String
+}
+
+input AIDecisionQuestionInput {
+  Type: AIDecisionQuestionType!
+  Name: String!
+  Instructions: String!
+  # Choice questions only.
+  Choices: [AIDecisionChoiceInput!]
+  # Score questions only, ordered from lowest to highest.
+  Levels: [AIDecisionLevelInput!]
+}
+
+input AIDecisionInput {
+  ModelType: String!
+  ProviderId: String
+  Token: String
+  Model: String!
+  Endpoint: String
+  # Text evidence that every question is answered about.
+  Input: String!
+  Questions: [AIDecisionQuestionInput!]!
+}
+
+enum AIDecisionAnswerType {
+  Predicate
+  Choice
+  Score
+  Refusal
+}
+
+type AIDecisionChoiceProbability {
+  Value: String!
+  Probability: Float!
+}
+
+# Value is the zero-based index of the score level.
+type AIDecisionScoreProbability {
+  Value: Int!
+  Label: String!
+  Probability: Float!
+}
+
+# Predicate answers set Probability; Choice answers set Choice, Confidence, and
+# ChoiceProbabilities; Score answers set Score, Confidence, and ScoreProbabilities;
+# Refusal answers set only Name.
+type AIDecisionAnswer {
+  Type: AIDecisionAnswerType!
+  Name: String!
+  Probability: Float
+  Choice: String
+  Score: Float
+  Confidence: Float
+  ChoiceProbabilities: [AIDecisionChoiceProbability!]
+  ScoreProbabilities: [AIDecisionScoreProbability!]
+}
+
+type AIDecisionResponse {
+  Answers: [AIDecisionAnswer!]!
+}
+
+type AIDecisionChoice {
+  Value: String!
+  Description: String
+}
+
+type AIDecisionLevel {
+  Label: String!
+  Description: String
+}
+
+type AIDecisionQuestion {
+  Type: AIDecisionQuestionType!
+  Name: String!
+  Instructions: String!
+  # Choice questions only.
+  Choices: [AIDecisionChoice!]
+  # Score questions only, ordered from lowest to highest.
+  Levels: [AIDecisionLevel!]
+}
+
+# A planned Decisions run that nothing has been sent for yet. Query is the read-only
+# query whose rows are the evidence; Truncated is set when it returned more rows than
+# one run sends.
+type AIChatDecision {
+  Model: String!
+  Query: String!
+  Questions: [AIDecisionQuestion!]!
+  Truncated: Boolean!
+}
+
 type Mutation {
   LoginSource(credentials: SourceLoginInput!): StatusResponse!
   LoginWithSourceProfile(profile: SourceProfileLoginInput!): StatusResponse!
   Logout: StatusResponse!
+  # Explicitly exports the authenticated connection; secrets require consent.
+  ExportSourceConnection(id: String!, includeSecrets: Boolean!): [Record!]!
   TestSourceConnection(credentials: SourceLoginInput!): StatusResponse!
   UpdateSettings(newSettings: SettingsConfigInput!): StatusResponse!
 
@@ -976,31 +869,7 @@ type Mutation {
   # AI Chat Mutations
   ExecuteConfirmedSQL(query: String!, operationType: String!): AIChatMessage!
   GenerateChatTitle(input: GenerateChatTitleInput!): GenerateChatTitleResponse!
+  # Answers each question about Input, in order, with the provider's Decisions API (OpenAI only).
+  RunAIDecision(input: AIDecisionInput!): AIDecisionResponse!
 
-  # Cloud Provider Mutations
-  # AWS provider-specific add/update (type-safe inputs)
-  AddAWSProvider(input: AWSProviderInput!): AWSProvider!
-  UpdateAWSProvider(id: ID!, input: AWSProviderInput!): AWSProvider!
-  TestAWSCredentials(input: AWSProviderInput!): CloudProviderStatus!
-  # GCP provider-specific add/update (type-safe inputs)
-  AddGCPProvider(input: GCPProviderInput!): GCPProvider!
-  UpdateGCPProvider(id: ID!, input: GCPProviderInput!): GCPProvider!
-  TestGCPCredentials(input: GCPProviderInput!): CloudProviderStatus!
-  RefreshGCPProvider(id: ID!): GCPProvider!
-  # Generic operations (work with any provider type)
-  RemoveCloudProvider(id: ID!): StatusResponse!
-  TestCloudProvider(id: ID!): CloudProviderStatus!
-  RefreshCloudProvider(id: ID!): CloudProvider!
-  # AWS-specific: Generate a short-lived IAM auth token for RDS database authentication
-  GenerateRDSAuthToken(providerID: ID!, endpoint: String!, port: Int!, region: String!, username: String!): String!
-
-  # Azure provider-specific add/update (type-safe inputs)
-  AddAzureProvider(input: AzureProviderInput!): AzureProvider!
-  UpdateAzureProvider(id: ID!, input: AzureProviderInput!): AzureProvider!
-  TestAzureCredentials(input: AzureProviderInput!): CloudProviderStatus!
-  RefreshAzureProvider(id: ID!): AzureProvider!
-  # Azure-specific: Generate a short-lived Azure AD token for database authentication
-  GenerateAzureADToken(providerID: ID!, sourceType: String!): String!
-  # GCP-specific: Generate an OAuth2 access token for Cloud SQL IAM database authentication
-  GenerateCloudSQLIAMAuthToken(providerID: ID!, username: String!): String!
 }

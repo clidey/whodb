@@ -14,13 +14,36 @@
  * limitations under the License.
  */
 
-import type { LocalLoginProfile } from "@/store/auth";
+import type { LocalLoginProfile, SourceCredentialValue } from "@/store/auth";
+import { valuesToMap } from "./source-credentials";
 
 /** The WhoDB Platform (hosted) base URL. */
 export const PLATFORM_URL = "https://app.whodb.com";
 
 /** Endpoint that stages CE connections and returns a short-lived import token. */
 export const PLATFORM_IMPORT_ENDPOINT = `${PLATFORM_URL}/api/ce-import`;
+
+/** The CE surface a platform funnel interaction originated from. */
+export type PlatformFunnelTrigger =
+    | "sidebar"
+    | "source_picker"
+    | "backup_nudge";
+
+/**
+ * Builds an attributed WhoDB Platform URL. Every outbound platform link carries
+ * UTM parameters so hosted-side conversion can be traced back to the CE entry
+ * point that produced it.
+ */
+export const buildPlatformUrl = (trigger: PlatformFunnelTrigger, path = "/", extraParams?: Record<string, string>): string => {
+    const url = new URL(path, PLATFORM_URL);
+    for (const [key, value] of Object.entries(extraParams ?? {})) {
+        url.searchParams.set(key, value);
+    }
+    url.searchParams.set("utm_source", "ce");
+    url.searchParams.set("utm_medium", "app");
+    url.searchParams.set("utm_campaign", trigger);
+    return url.toString();
+};
 
 /** A key/value advanced field carried alongside a connection. */
 export type PlatformImportAdvanced = {
@@ -50,27 +73,46 @@ export type PlatformImportStageResult = {
     expiresAt: string;
 };
 
+// Inactive local profiles do not pass through the server's export resolver.
+// Keep only known connection options when the user leaves credentials unchecked.
+const publicAdvancedOptions = new Set([
+    "Search Path", "SSL Mode", "SSL Server Name", "Parse Time", "Loc",
+    "DNS Enabled", "HTTP Protocol", "Readonly", "Debug",
+]);
+
 /**
  * Maps a saved CE connection profile to the platform import shape. Port is
  * pulled out of the profile's advanced values (where connectors store it) and
- * the remaining advanced entries are carried through. The password travels only
- * when `includePassword` is true.
+ * the remaining advanced entries are carried through. Secret values travel only
+ * with consent; otherwise their keys remain with empty values for re-entry.
+ * For the active connection, sessionValues carries the server-authorized export.
  */
-export const buildImportConnection = (profile: LocalLoginProfile, includePassword: boolean): PlatformImportConnection => {
-    const advanced = profile.Advanced ?? [];
+export const buildImportConnection = (profile: LocalLoginProfile, includeCredentials: boolean, sessionValues?: SourceCredentialValue[]): PlatformImportConnection => {
+    const values = sessionValues ? valuesToMap(sessionValues) : null;
+    const advanced = sessionValues
+        ? sessionValues.filter(({ Key }) => !["Hostname", "Database", "Username", "Password"].includes(Key))
+        : profile.Advanced;
     const port = advanced.find(value => value.Key === "Port")?.Value ?? "";
-    const rest = advanced
-        .filter(value => value.Key !== "Port")
-        .map(value => ({ Key: value.Key, Value: value.Value }));
-    return {
+    const details = {
         name: profile.DisplayName ?? profile.Id,
         databaseType: profile.Type,
-        hostname: profile.Hostname,
+        hostname: values ? values.Hostname ?? "" : profile.Hostname,
         port,
-        username: profile.Username,
-        ...(includePassword && profile.Password ? { password: profile.Password } : {}),
-        database: profile.Database,
-        advanced: rest,
+        database: values ? values.Database ?? "" : profile.Database,
+    };
+    if (profile.Saved || profile.IsEnvironmentDefined || profile.Source) {
+        return { ...details, username: "", advanced: [] };
+    }
+
+    const password = values ? values.Password : profile.Password;
+    return {
+        ...details,
+        username: values ? values.Username ?? "" : profile.Username,
+        ...(includeCredentials && password ? { password } : {}),
+        advanced: advanced.filter(value => value.Key !== "Port").map(({ Key, Value }) => ({
+            Key,
+            Value: includeCredentials || publicAdvancedOptions.has(Key) ? Value : "",
+        })),
     };
 };
 
@@ -92,7 +134,6 @@ export const postConnectionsToPlatform = async (connections: PlatformImportConne
 };
 
 /** Builds the landing URL a CE user opens after staging connections. */
-export const buildPlatformImportLandingUrl = (token: string): string => {
-    const params = new URLSearchParams({ token });
-    return `${PLATFORM_URL}/import?${params.toString()}`;
+export const buildPlatformImportLandingUrl = (token: string, trigger: PlatformFunnelTrigger): string => {
+    return buildPlatformUrl(trigger, "/import", { token });
 };

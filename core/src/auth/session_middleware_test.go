@@ -23,7 +23,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/clidey/whodb/core/src"
+	"github.com/clidey/whodb/core/src/engine"
+	"github.com/clidey/whodb/core/src/env"
 	"github.com/clidey/whodb/core/src/source"
+	"github.com/clidey/whodb/core/src/types"
 )
 
 func TestAuthMiddlewareSessionCookieInjectsCredentials(t *testing.T) {
@@ -52,7 +56,60 @@ func TestAuthMiddlewareSessionCookieInjectsCredentials(t *testing.T) {
 	}
 }
 
-func TestAuthMiddlewareSessionCookieRejectsMissingCSRF(t *testing.T) {
+func TestAuthMiddlewareDisabledCredentialFormRequiresProfileSession(t *testing.T) {
+	newTestStore(t)
+	originalDisableCredentialForm := env.DisableCredentialForm
+	env.DisableCredentialForm = true
+	t.Cleanup(func() { env.DisableCredentialForm = originalDisableCredentialForm })
+	originalEngine := src.MainEngine
+	src.MainEngine = &engine.Engine{}
+	t.Cleanup(func() { src.MainEngine = originalEngine })
+	src.MainEngine.AddLoginProfile(types.DatabaseCredentials{
+		CustomId: "profile-1", Type: "Postgres", Source: "environment",
+		Hostname: "db.internal", Password: "s3cr3t",
+	})
+	_, profileCredentials, ok := src.FindSourceProfile("profile-1")
+	if !ok {
+		t.Fatal("configured profile was not found")
+	}
+
+	for _, tt := range []struct {
+		name       string
+		profile    bool
+		wantStatus int
+	}{
+		{name: "old manual session", wantStatus: http.StatusUnauthorized},
+		{name: "configured profile session", profile: true, wantStatus: http.StatusOK},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			credentials := testCredentials()
+			if tt.profile {
+				credentials = profileCredentials
+			}
+			token, csrf, _, err := CreateSession(credentials, time.Hour)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req := httptest.NewRequest(http.MethodPost, "/api/private", nil)
+			req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: token})
+			req.Header.Set(csrfHeaderName, csrf)
+			rr := httptest.NewRecorder()
+			called := false
+			AuthMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				called = true
+				if GetSourceCredentials(r.Context()) == nil {
+					t.Fatal("accepted session has no credentials")
+				}
+				w.WriteHeader(http.StatusOK)
+			})).ServeHTTP(rr, req)
+			if rr.Code != tt.wantStatus || called != tt.profile {
+				t.Fatalf("unexpected session result: status=%d, called=%v", rr.Code, called)
+			}
+		})
+	}
+}
+
+func TestAuthMiddlewareSessionCookieDefersGraphQLCSRF(t *testing.T) {
 	newTestStore(t)
 	token, _, _, err := CreateSession(testCredentials(), time.Hour)
 	if err != nil {
@@ -63,19 +120,27 @@ func TestAuthMiddlewareSessionCookieRejectsMissingCSRF(t *testing.T) {
 	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: token})
 	rr := httptest.NewRecorder()
 
+	var csrfFailed bool
 	AuthMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		csrfFailed, _ = r.Context().Value(csrfFailedKey{}).(bool)
+		if GetAuthenticatedSourceCredentials(r.Context()) != nil {
+			t.Fatal("a public login cannot inherit credentials when the session CSRF check fails")
+		}
 		w.WriteHeader(http.StatusOK)
 	})).ServeHTTP(rr, req)
 
-	if rr.Code != http.StatusForbidden {
-		t.Fatalf("expected 403 for missing CSRF, got %d", rr.Code)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("expected GraphQL CSRF authorization to be deferred, got %d", rr.Code)
+	}
+	if !csrfFailed {
+		t.Fatal("expected the GraphQL operation authorizer to receive the failed CSRF state")
 	}
 }
 
 func TestAuthMiddlewareSessionCookieInvalidClearsAndRejects(t *testing.T) {
 	newTestStore(t)
 
-	req := httptest.NewRequest(http.MethodPost, "/api/query", bytes.NewBufferString(`{"operationName":"Other"}`))
+	req := httptest.NewRequest(http.MethodPost, "/api/private", nil)
 	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "does-not-exist"})
 	req.Header.Set(csrfHeaderName, "whatever")
 	rr := httptest.NewRecorder()
@@ -124,7 +189,7 @@ func TestAuthMiddlewareSessionCookieTransientErrorDoesNotClearCookie(t *testing.
 		t.Fatalf("closing session db: %v", err)
 	}
 
-	req := httptest.NewRequest(http.MethodPost, "/api/query", bytes.NewBufferString(`{"operationName":"Other"}`))
+	req := httptest.NewRequest(http.MethodPost, "/api/private", nil)
 	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: token})
 	req.Header.Set(csrfHeaderName, "whatever")
 	rr := httptest.NewRecorder()

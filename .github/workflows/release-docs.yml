@@ -1,0 +1,119 @@
+name: Release Docs
+
+# Builds the docs/ site (via Dory) into a Docker image and publishes it to
+# Docker Hub as clidey/whodb-docs.
+#
+# The next version is calculated by reading existing tags from Docker Hub
+# itself (no version file in this repo) and bumping the minor version.
+# If clidey/whodb-docs has no tags yet, this starts at 0.1.0.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  calculate-version:
+    name: Calculate Version
+    runs-on: ubuntu-latest
+    environment: deploy-docker
+    outputs:
+      version: ${{ steps.calc.outputs.version }}
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: block
+          allowed-endpoints: >
+            hub.docker.com:443
+
+      - name: Calculate next minor version from Docker Hub tags
+        id: calc
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+
+          # clidey/whodb-docs is a private repo, so the tags API needs auth.
+          LOGIN_PAYLOAD=$(jq -n --arg u "$DOCKERHUB_USERNAME" --arg p "$DOCKERHUB_TOKEN" '{username: $u, password: $p}')
+          JWT=$(curl -s -H "Content-Type: application/json" -X POST \
+            -d "$LOGIN_PAYLOAD" \
+            "https://hub.docker.com/v2/users/login/" | jq -r '.token')
+
+          if [ -z "$JWT" ] || [ "$JWT" = "null" ]; then
+            echo "::error::Docker Hub login failed"
+            exit 1
+          fi
+          echo "::add-mask::${JWT}"
+
+          TAGS=""
+          URL="https://hub.docker.com/v2/repositories/clidey/whodb-docs/tags/?page_size=100"
+          while [ -n "$URL" ] && [ "$URL" != "null" ]; do
+            PAGE=$(curl -s -H "Authorization: Bearer ${JWT}" "$URL")
+            PAGE_TAGS=$(echo "$PAGE" | jq -r '.results[]?.name // empty')
+            TAGS=$(printf '%s\n%s' "$TAGS" "$PAGE_TAGS")
+            URL=$(echo "$PAGE" | jq -r '.next // empty')
+          done
+
+          LATEST=$(echo "$TAGS" | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -t. -k1,1n -k2,2n -k3,3n | tail -1)
+
+          if [ -z "$LATEST" ]; then
+            VERSION="0.1.0"
+          else
+            MAJOR=$(echo "$LATEST" | cut -d. -f1)
+            MINOR=$(echo "$LATEST" | cut -d. -f2)
+            VERSION="${MAJOR}.$((MINOR + 1)).0"
+          fi
+
+          echo "Latest tag on Docker Hub: ${LATEST:-none}"
+          echo "Next version: ${VERSION}"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+  build-and-push:
+    name: Build and Push Docs Image
+    needs: [ calculate-version ]
+    runs-on: ubuntu-latest
+    environment: deploy-docker
+    permissions:
+      contents: read
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: block
+          allowed-endpoints: >
+            auth.docker.io:443
+            docker-images-prod.s3.dualstack.us-east-1.amazonaws.com:443
+            github.com:443
+            index.docker.io:443
+            production.cloudflare.docker.com:443
+            production.cloudfront.docker.com:443
+            registry-1.docker.io:443
+            registry.npmjs.org:443
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: false
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Login to Docker Hub
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Build and push docs image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ./docs
+          file: ./docs/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            clidey/whodb-docs:${{ needs.calculate-version.outputs.version }}
+            clidey/whodb-docs:latest

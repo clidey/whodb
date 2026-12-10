@@ -17,7 +17,9 @@
 package common
 
 import (
-	mapset "github.com/deckarep/golang-set/v2"
+	mapset "github.com/deckarep/golang-set/v3"
+
+	"github.com/clidey/whodb/core/src/source"
 )
 
 // Shared database data type classifications across the backend.
@@ -50,12 +52,9 @@ var (
 		"DECIMAL32", "DECIMAL64", "DECIMAL128", "DECIMAL256",
 	)
 
-	FloatTypes = mapset.NewSet(
-		"REAL", "DOUBLE PRECISION",
-		"FLOAT", "DOUBLE",
-		"FLOAT32", "FLOAT64",
-		"BINARY_FLOAT", "BINARY_DOUBLE",
-	)
+	// FloatTypes is defined in source, which uses it for exports and cannot
+	// import common.
+	FloatTypes = source.FloatTypes
 
 	BoolTypes = mapset.NewSet(
 		"BOOLEAN",

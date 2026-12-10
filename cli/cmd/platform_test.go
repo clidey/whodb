@@ -53,6 +53,18 @@ func TestPlatformHostsWithLogin(t *testing.T) {
 	}
 }
 
+func TestPlatformLoginsForHostDoesNotReplaceOtherHosts(t *testing.T) {
+	cfg := &config.Config{CLISection: config.CLISection{Platform: config.PlatformConfig{Hosts: []config.PlatformHost{
+		{URL: "https://app.whodb.com", AccountID: "hosted-user"},
+		{URL: "http://localhost:8080", AccountID: "local-user"},
+	}}}}
+
+	hosts := platformLoginsForHost(cfg, "http://localhost:8080")
+	if len(hosts) != 1 || hosts[0].AccountID != "local-user" {
+		t.Fatalf("platformLoginsForHost() = %#v", hosts)
+	}
+}
+
 func TestConfirmPlatformLoginReplacementSkipsPromptWhenApprovedByFlag(t *testing.T) {
 	approved, err := confirmPlatformLoginReplacement(io.Discard, []config.PlatformHost{
 		{URL: "https://app.whodb.com", AccountID: "user-1"},
@@ -67,7 +79,7 @@ func TestConfirmPlatformLoginReplacementSkipsPromptWhenApprovedByFlag(t *testing
 
 func TestLocalLogoutHintIncludesHost(t *testing.T) {
 	hint := localLogoutHint("http://localhost:8080")
-	if !bytes.Contains([]byte(hint), []byte("whodb-cli logout --host http://localhost:8080 --local")) {
+	if !bytes.Contains([]byte(hint), []byte("whodb logout --host http://localhost:8080 --local")) {
 		t.Fatalf("localLogoutHint() = %q, want local logout command", hint)
 	}
 }
@@ -220,14 +232,14 @@ func TestPlatformResourceCommandsRegistered(t *testing.T) {
 	expected := map[string][]string{
 		"secrets":      {"list", "get", "create", "update", "delete"},
 		"ai-providers": {"list", "get", "models", "create", "update", "delete"},
-		"ontologies":   {"list", "get", "describe", "export", "clone", "fast-lookups", "fast-lookup-suggestions", "rows", "follow-link", "records", "create", "update", "delete"},
+		"ontologies":   {"list", "get", "export", "clone", "fast-lookups", "fast-lookup-suggestions", "rows", "follow-link", "records", "create", "update", "delete"},
 		"datasets":     {"list", "get", "describe", "schema", "export", "clone", "rows", "query", "create", "update", "delete"},
 		"lineage":      {"project", "root", "neighbors"},
 		"transforms":   {"list", "get", "describe", "export", "clone", "runs", "create", "update", "run", "delete"},
 		"functions":    {"list", "get", "describe", "export", "clone", "versions", "active", "promote", "set-active", "restore-draft", "run", "test", "preview", "create", "update", "deploy", "redeploy", "delete"},
 		"files":        {"list", "get", "describe", "preview", "inspect", "columns", "download", "search", "tabular", "storage-usage", "upload", "promote-to-dataset", "delete", "rename", "move"},
 		"folders":      {"list", "get", "tree", "create", "rename", "move", "delete"},
-		"resources":    {"specs", "shape", "export", "diff", "import", "create", "update", "delete", "action"},
+		"resources":    {"specs", "shape", "create", "update", "delete", "action"},
 	}
 
 	for parentName, childNames := range expected {
@@ -266,8 +278,8 @@ func TestTypedPlatformWriteCommandsHaveExamples(t *testing.T) {
 		if strings.TrimSpace(command.Example) == "" {
 			t.Fatalf("%s example is empty", command.CommandPath())
 		}
-		if !strings.Contains(command.Example, "whodb-cli") {
-			t.Fatalf("%s example = %q, want whodb-cli command", command.CommandPath(), command.Example)
+		if !strings.Contains(command.Example, "whodb") {
+			t.Fatalf("%s example = %q, want whodb command", command.CommandPath(), command.Example)
 		}
 	}
 }
@@ -286,7 +298,7 @@ func TestPlatformOntologyFastLookupSubcommandsRegistered(t *testing.T) {
 }
 
 func TestBuildGenericResourceVariablesInjectsProjectAndID(t *testing.T) {
-	spec, variables, err := buildGenericResourceVariables("proj-1", genericResourceWriteInput{
+	spec, variables, err := buildGenericResourceVariables("org-1", "proj-1", genericResourceWriteInput{
 		Resource: "dataset",
 		Action:   "update",
 		ID:       "dataset-1",
@@ -306,8 +318,30 @@ func TestBuildGenericResourceVariablesInjectsProjectAndID(t *testing.T) {
 	}
 }
 
+func TestBuildGenericResourceVariablesUsesConfiguredIdentityField(t *testing.T) {
+	payload := map[string]any{"document": map[string]any{"actions": map[string]any{}}, "expectedRevision": 1}
+	spec, variables, err := buildGenericResourceVariables("org-1", "proj-1", genericResourceWriteInput{
+		Resource: "ontology",
+		Action:   "save_behavior",
+		ID:       "ontology-1",
+	}, payload)
+	if err != nil {
+		t.Fatalf("buildGenericResourceVariables() error = %v", err)
+	}
+	if spec.Mutation != "SaveBehavior" {
+		t.Fatalf("mutation = %q, want SaveBehavior", spec.Mutation)
+	}
+	input, ok := variables["input"].(map[string]any)
+	if !ok {
+		t.Fatalf("variables = %#v, want input object", variables)
+	}
+	if input["projectId"] != "proj-1" || input["ontologyId"] != "ontology-1" || input["id"] != nil {
+		t.Fatalf("input = %#v, want projectId/ontologyId and no id", input)
+	}
+}
+
 func TestBuildGenericResourceVariablesSupportsHyphenatedTokens(t *testing.T) {
-	spec, variables, err := buildGenericResourceVariables("proj-1", genericResourceWriteInput{
+	spec, variables, err := buildGenericResourceVariables("org-1", "proj-1", genericResourceWriteInput{
 		Resource: "ai-provider",
 		Action:   "update",
 		ID:       "provider-1",
@@ -328,7 +362,7 @@ func TestBuildGenericResourceVariablesSupportsHyphenatedTokens(t *testing.T) {
 }
 
 func TestBuildGenericResourceVariablesFileUpload(t *testing.T) {
-	spec, variables, err := buildGenericResourceVariables("proj-1", genericResourceWriteInput{
+	spec, variables, err := buildGenericResourceVariables("org-1", "proj-1", genericResourceWriteInput{
 		Resource: "file",
 		Action:   "upload",
 	}, map[string]any{"file_path": "/tmp/report.csv", "folderId": "folder-1"})
@@ -348,7 +382,7 @@ func TestBuildGenericResourceVariablesFileUpload(t *testing.T) {
 }
 
 func TestBuildGenericResourceVariablesPromoteFileToDataset(t *testing.T) {
-	spec, variables, err := buildGenericResourceVariables("proj-1", genericResourceWriteInput{
+	spec, variables, err := buildGenericResourceVariables("org-1", "proj-1", genericResourceWriteInput{
 		Resource: "file",
 		Action:   "promote_to_dataset",
 		ID:       "file-1",
@@ -374,7 +408,7 @@ func TestBuildGenericResourceVariablesPromoteFileToDataset(t *testing.T) {
 }
 
 func TestBuildGenericResourceVariablesFolderDeleteConfirmsNestedDeletion(t *testing.T) {
-	spec, variables, err := buildGenericResourceVariables("proj-1", genericResourceWriteInput{
+	spec, variables, err := buildGenericResourceVariables("org-1", "proj-1", genericResourceWriteInput{
 		Resource: "folder",
 		Action:   "delete",
 		ID:       "folder-1",
@@ -391,12 +425,12 @@ func TestBuildGenericResourceVariablesFolderDeleteConfirmsNestedDeletion(t *test
 }
 
 func TestBuildGenericResourceVariablesOntologyRecordUsesEntityID(t *testing.T) {
-	spec, variables, err := buildGenericResourceVariables("proj-1", genericResourceWriteInput{
+	spec, variables, err := buildGenericResourceVariables("org-1", "proj-1", genericResourceWriteInput{
 		Resource: "ontology",
 		Action:   "add_record",
 		ID:       "ontology-1",
 	}, map[string]any{
-		"values": []map[string]any{{"key": "id", "value": "1"}},
+		"values": []map[string]any{{"Key": "id", "Value": "1"}},
 	})
 	if err != nil {
 		t.Fatalf("buildGenericResourceVariables() error = %v", err)
@@ -430,7 +464,7 @@ func TestParseOntologyRecordValues(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parseOntologyRecordValues() error = %v", err)
 	}
-	if len(values) != 2 || values[0]["key"] != "id" || values[0]["value"] != "1" || values[1]["key"] != "name" || values[1]["value"] != "Ada" {
+	if len(values) != 2 || values[0]["Key"] != "id" || values[0]["Value"] != "1" || values[1]["Key"] != "name" || values[1]["Value"] != "Ada" {
 		t.Fatalf("values = %#v, want record inputs", values)
 	}
 	if _, err := parseOntologyRecordValues([]string{"broken"}); err == nil {
@@ -460,6 +494,136 @@ func TestBuildOntologyFastLookupCreatePayload(t *testing.T) {
 	}
 	if payload["reason"] != "common lookup" {
 		t.Fatalf("reason = %#v, want reason", payload["reason"])
+	}
+}
+
+func TestBuildOntologyCreatePayloadDefaultsRequiredPropertyFields(t *testing.T) {
+	ontologyAPIName = "customer"
+	ontologyDisplayName = "Customer"
+	ontologyPluralName = "Customers"
+	ontologyPrimaryKey = "id"
+	ontologyTableName = "customers"
+	ontologySchemaName = ""
+	ontologyDescription = ""
+	ontologyIcon = ""
+	ontologyColor = ""
+	ontologyStatus = ""
+	ontologyPropertiesJSON = []string{`{"apiName":"id","displayName":"ID","columnName":"id","dataType":"String"}`}
+	ontologyLinksJSON = nil
+	t.Cleanup(func() {
+		ontologyAPIName = ""
+		ontologyDisplayName = ""
+		ontologyPluralName = ""
+		ontologyPrimaryKey = ""
+		ontologyTableName = ""
+		ontologySchemaName = ""
+		ontologyDescription = ""
+		ontologyIcon = ""
+		ontologyColor = ""
+		ontologyStatus = ""
+		ontologyPropertiesJSON = nil
+		ontologyLinksJSON = nil
+	})
+
+	payload, err := buildOntologyCreatePayload(&cobra.Command{})
+	if err != nil {
+		t.Fatalf("buildOntologyCreatePayload() error = %v", err)
+	}
+	properties, ok := payload["properties"].([]map[string]any)
+	if !ok || len(properties) != 1 {
+		t.Fatalf("properties = %#v, want one property", payload["properties"])
+	}
+	property := properties[0]
+	if payload["storageMode"] != platform.DefaultOntologyStorageMode {
+		t.Fatalf("storageMode = %#v, want %q", payload["storageMode"], platform.DefaultOntologyStorageMode)
+	}
+	if payload["schemaName"] != "" {
+		t.Fatalf("schemaName = %#v, want empty for project-managed ontology", payload["schemaName"])
+	}
+	if property["description"] != "" || property["isRequired"] != true {
+		t.Fatalf("property defaults = %#v, want empty description and required primary key", property)
+	}
+	if property["visibility"] != "normal" || property["isSearchable"] != true || property["isSortable"] != true || property["isEditOnly"] != false {
+		t.Fatalf("property defaults = %#v, want normal/true/true/false", property)
+	}
+}
+
+func TestBuildOntologyCreatePayloadRejectsMissingPropertyField(t *testing.T) {
+	ontologyAPIName = "customer"
+	ontologyDisplayName = "Customer"
+	ontologyPluralName = "Customers"
+	ontologyPrimaryKey = "id"
+	ontologyTableName = "customers"
+	ontologySchemaName = ""
+	ontologyPropertiesJSON = []string{`{"apiName":"id","displayName":"ID","dataType":"String"}`}
+	ontologyLinksJSON = nil
+	t.Cleanup(func() {
+		ontologyAPIName = ""
+		ontologyDisplayName = ""
+		ontologyPluralName = ""
+		ontologyPrimaryKey = ""
+		ontologyTableName = ""
+		ontologySchemaName = ""
+		ontologyPropertiesJSON = nil
+		ontologyLinksJSON = nil
+	})
+
+	_, err := buildOntologyCreatePayload(&cobra.Command{})
+	if err == nil || !strings.Contains(err.Error(), "--property-json item 1: columnName is required") {
+		t.Fatalf("buildOntologyCreatePayload() error = %v, want missing columnName", err)
+	}
+}
+
+func TestBuildOntologyCreatePayloadDefaultsOrdinaryPropertyFlagsToFalse(t *testing.T) {
+	ontologyAPIName = "customer"
+	ontologyDisplayName = "Customer"
+	ontologyPluralName = "Customers"
+	ontologyPrimaryKey = "id"
+	ontologyTableName = "customers"
+	ontologySchemaName = "public"
+	ontologyPropertiesJSON = []string{`{"apiName":"name","displayName":"Name","columnName":"name","dataType":"String"}`}
+	ontologyLinksJSON = nil
+	t.Cleanup(func() {
+		ontologyAPIName = ""
+		ontologyDisplayName = ""
+		ontologyPluralName = ""
+		ontologyPrimaryKey = ""
+		ontologyTableName = ""
+		ontologySchemaName = ""
+		ontologyPropertiesJSON = nil
+		ontologyLinksJSON = nil
+	})
+
+	payload, err := buildOntologyCreatePayload(&cobra.Command{})
+	if err != nil {
+		t.Fatalf("buildOntologyCreatePayload() error = %v", err)
+	}
+	property := payload["properties"].([]map[string]any)[0]
+	if property["isRequired"] != false || property["isSearchable"] != false || property["isSortable"] != false {
+		t.Fatalf("property flags = %#v, want required=false, searchable=false, and sortable=false", property)
+	}
+}
+
+func TestBuildDatasetCreatePayloadIncludesRequiredDescription(t *testing.T) {
+	datasetName = "Customers"
+	datasetDescription = ""
+	datasetSourceID = ""
+	datasetSchemaMode = "manual"
+	datasetColumns = []string{"id:text:primary"}
+	t.Cleanup(func() {
+		datasetName = ""
+		datasetDescription = ""
+		datasetSourceID = ""
+		datasetSchemaMode = ""
+		datasetColumns = nil
+	})
+
+	payload, err := buildDatasetCreatePayload(&cobra.Command{})
+	if err != nil {
+		t.Fatalf("buildDatasetCreatePayload() error = %v", err)
+	}
+	if description, ok := payload["description"].(string); !ok || description != "" {
+		t.Fatalf("description = %#v, want empty string", payload["description"])
 	}
 }
 
@@ -850,7 +1014,7 @@ func TestExplicitSourceConfigValuesRejectsUnknownFieldWithHint(t *testing.T) {
 	if err == nil {
 		t.Fatal("explicitSourceConfigValues() error = nil, want unknown field error")
 	}
-	if !strings.Contains(err.Error(), "whodb-cli sources fields Postgres") {
+	if !strings.Contains(err.Error(), "whodb sources fields Postgres") {
 		t.Fatalf("explicitSourceConfigValues() error = %q, want fields hint", err)
 	}
 }

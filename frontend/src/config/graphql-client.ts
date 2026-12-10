@@ -14,11 +14,13 @@
  * limitations under the License.
  */
 
-import {ApolloClient, InMemoryCache} from '@apollo/client';
+import {ApolloClient, type ApolloLink, InMemoryCache} from '@apollo/client';
 import {CombinedGraphQLErrors, CombinedProtocolErrors, ServerError} from '@apollo/client/errors';
 import {setContext} from '@apollo/client/link/context';
 import {onError} from '@apollo/client/link/error';
 import {HttpLink} from '@apollo/client/link/http';
+import {RetryLink} from '@apollo/client/link/retry';
+import {getMainDefinition, Observable} from '@apollo/client/utilities';
 import {toast} from '@clidey/ux';
 import {print} from 'graphql';
 import type {
@@ -33,10 +35,12 @@ import type {LocalLoginProfile} from '../store/auth';
 import {reduxStore} from '../store';
 import {addAuthHeader, addAuthHeaderAsync, isDesktopScheme} from '../utils/auth-headers';
 import {isOnRoute, navigateWithBasePath, withBasePath} from '../utils/base-path';
-import {isAwsHostname, isAzureHostname, isGcpHostname} from '../utils/cloud-connection-prefill';
 import {getTranslation, loadTranslationsSync} from '../utils/i18n';
 import {type SupportedLanguage, DEFAULT_LANGUAGE} from '../utils/languages';
 import {clearSourceSessionMetadata} from '../utils/source-session-metadata-cache';
+import {ANALYTICS_EVENTS} from './analytics-events';
+import {trackFrontendIntent} from './frontend-analytics';
+import {graphqlFetch} from '../utils/graphql-fetch';
 
 // Always use an application-relative URI so that:
 // - Desktop/Wails uses the embedded router handler
@@ -55,6 +59,20 @@ let onUnauthorizedHandler: (() => Promise<boolean>) | null = null;
 /** Registers an extension handler for 401 responses. */
 export const registerOnUnauthorized = (fn: () => Promise<boolean>): void => {
     onUnauthorizedHandler = fn;
+};
+
+let onCSRFRejectedHandler: (() => Promise<boolean>) | null = null;
+
+// extensions.reason the backend sets on a FORBIDDEN error caused by a missing or stale CSRF token.
+const CSRF_REJECTED_REASON = 'csrf_token_required';
+
+/**
+ * Registers a handler for operations the server rejected because their CSRF token was missing
+ * or stale. The handler should refresh the session token and resolve true; the failed operation
+ * is then retried once, with its headers rebuilt from the refreshed token.
+ */
+export const registerOnCSRFRejected = (fn: () => Promise<boolean>): void => {
+    onCSRFRejectedHandler = fn;
 };
 
 type GraphQLClientTranslationKey = 'sessionExpired' | 'autoLoginSuccess' | 'autoLoginFailed';
@@ -77,6 +95,7 @@ const redirectToLoginWithMessage = (
 
 const httpLink = new HttpLink({
   uri,
+  fetch: graphqlFetch,
   credentials: "include",
 });
 
@@ -100,18 +119,44 @@ const authLink = setContext(async (_, prevContext) => {
  *
  * This ensures seamless user experience when sessions expire.
  */
-const errorLink = onError(({error}) => {
+const handleUnauthorized = () => {
+    if (onUnauthorizedHandler) {
+        void onUnauthorizedHandler().then(handled => {
+            if (!handled) {
+                fallbackAutoLogin();
+            }
+        });
+        return;
+    }
+    fallbackAutoLogin();
+};
+
+const errorLink = onError(({error, operation, forward}) => {
+    if (CombinedGraphQLErrors.is(error)) {
+        if (error.errors.some(graphQLError => graphQLError.extensions?.code === 'UNAUTHENTICATED')) {
+            handleUnauthorized();
+            return;
+        }
+        const csrfRejected = error.errors.some(graphQLError => graphQLError.extensions?.reason === CSRF_REJECTED_REASON);
+        if (csrfRejected && onCSRFRejectedHandler && !operation.getContext().csrfRetried) {
+            const handler = onCSRFRejectedHandler;
+            // Retried once: forward() re-runs authLink, which rebuilds the headers with the refreshed token.
+            return new Observable<ApolloLink.Result>(observer => {
+                handler().then(refreshed => {
+                    if (!refreshed) {
+                        observer.error(error);
+                        return;
+                    }
+                    operation.setContext({...operation.getContext(), csrfRetried: true});
+                    forward(operation).subscribe(observer);
+                }).catch(() => { observer.error(error); });
+            });
+        }
+        return;
+    }
     if (ServerError.is(error)) {
         if (error.statusCode === 401) {
-            if (onUnauthorizedHandler) {
-                void onUnauthorizedHandler().then(handled => {
-                    if (!handled) {
-                        fallbackAutoLogin();
-                    }
-                });
-                return;
-            }
-            fallbackAutoLogin();
+            handleUnauthorized();
             return;
         }
 
@@ -119,12 +164,49 @@ const errorLink = onError(({error}) => {
             toast.error('Server error. Please try again.');
         }
         console.error('Network error:', error);
-    } else if (!CombinedGraphQLErrors.is(error) && !CombinedProtocolErrors.is(error)) {
+    } else if (!CombinedProtocolErrors.is(error)) {
         if (error && 'message' in error && (error as any).message?.includes('Failed to fetch')) {
-            toast.error('Connection lost. Check your network.');
+            // One toast per outage, not one per failed request.
+            toast.error('Connection lost. Check your network.', {id: 'connection-lost'});
         }
         console.error('Network error:', error);
     }
+});
+
+// Statuses that mean the request never reached the backend. 504 is
+// deliberately excluded: the server's own request timeout answers with 504,
+// and replaying a query that already took too long only adds load.
+const transientStatusCodes = new Set([502, 503]);
+const maxRequestAttempts = 3;
+
+// Retries read operations that failed before the server produced a GraphQL
+// response: network failures and 502/503. Mutations are never retried, and
+// GraphQL-level errors are not transient. Each retry is reported so transient
+// failures stay visible even when users never see them.
+const retryLink = new RetryLink({
+    delay: {initial: 500, max: 4000, jitter: true},
+    attempts: (attempt, operation, error) => {
+        if (attempt >= maxRequestAttempts) {
+            return false;
+        }
+        const definition = getMainDefinition(operation.query);
+        if (definition.kind !== 'OperationDefinition' || definition.operation !== 'query') {
+            return false;
+        }
+        if (CombinedGraphQLErrors.is(error) || CombinedProtocolErrors.is(error)) {
+            return false;
+        }
+        const isServerError = ServerError.is(error);
+        if (isServerError && !transientStatusCodes.has(error.statusCode)) {
+            return false;
+        }
+        trackFrontendIntent(ANALYTICS_EVENTS.UI_REQUEST_RETRIED, {
+            attempt_index: attempt,
+            error_code: isServerError ? 'server_error' : 'connection_failed',
+            ...(isServerError ? {status: error.statusCode} : {}),
+        });
+        return true;
+    },
 });
 
 function fallbackAutoLogin() {
@@ -153,17 +235,6 @@ function fallbackAutoLogin() {
 async function handleAutoLogin(currentProfile: LocalLoginProfile) {
     const t = getTranslator();
     try {
-        const settings = reduxStore.getState().settings;
-        if (isAwsHostname(currentProfile.Hostname) && !settings.awsProviderEnabled) {
-            return;
-        }
-        if (isAzureHostname(currentProfile.Hostname) && !settings.azureProviderEnabled) {
-            return;
-        }
-        if (isGcpHostname(currentProfile.Hostname) && !settings.gcpProviderEnabled) {
-            return;
-        }
-
         let response, result;
         if (currentProfile.Saved) {
             // Login with source profile
@@ -233,7 +304,7 @@ async function handleAutoLogin(currentProfile: LocalLoginProfile) {
 }
 
 export const graphqlClient = new ApolloClient({
-    link: errorLink.concat(authLink.concat(httpLink)),
+    link: errorLink.concat(retryLink.concat(authLink.concat(httpLink))),
   cache: new InMemoryCache(),
   defaultOptions: {
       watchQuery: {

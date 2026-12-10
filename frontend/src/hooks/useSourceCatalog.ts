@@ -60,15 +60,17 @@ export interface UseSourceTypeItemResult extends UseSourceTypeItemsResult {
  * @returns Decorated source type items plus loading/error state.
  */
 export function useSourceTypeItems(
-    options: SourceTypeFilterOptions = {}
+    options: SourceTypeFilterOptions & { skip?: boolean } = {}
 ): UseSourceTypeItemsResult {
     const [cachedCatalog] = useState<BackendSourceType[]>(() => readCachedSourceCatalog());
+    // The catalog is fixed for a given server build, so one fetch per page load is enough: every
+    // consumer (the sidebar remounts on each route) then reads it from the Apollo cache. A deploy
+    // reloads the app, which refetches it; the local-storage copy is keyed by app version too.
     const { data, loading, error } = useQuery(SourceTypesDocument, {
-        fetchPolicy: import.meta.env.DEV ? "network-only" : "cache-and-network",
-        nextFetchPolicy: "cache-first",
+        skip: options.skip,
+        fetchPolicy: import.meta.env.DEV ? "network-only" : "cache-first",
     });
-    const cloudProvidersEnabled = options.cloudProvidersEnabled;
-    const awsProviderEnabled = options.awsProviderEnabled;
+    const includePlatformOnly = options.includePlatformOnly;
 
     useEffect(() => {
         if (data?.SourceTypes) {
@@ -78,8 +80,8 @@ export function useSourceTypeItems(
 
     const items = useMemo(() => {
         const catalog = data?.SourceTypes ?? cachedCatalog;
-        return resolveSourceTypeItems(catalog, { cloudProvidersEnabled, awsProviderEnabled });
-    }, [awsProviderEnabled, cachedCatalog, cloudProvidersEnabled, data?.SourceTypes]);
+        return resolveSourceTypeItems(catalog, { includePlatformOnly });
+    }, [cachedCatalog, data?.SourceTypes, includePlatformOnly]);
 
     return {
         items,
@@ -99,7 +101,7 @@ export function useSourceTypeItem(
     sourceType: string | undefined,
     options: SourceTypeFilterOptions = {}
 ): UseSourceTypeItemResult {
-    const result = useSourceTypeItems(options);
+    const result = useSourceTypeItems({ ...options, skip: !sourceType });
 
     const item = useMemo(() => {
         return findSourceTypeItem(result.items, sourceType);

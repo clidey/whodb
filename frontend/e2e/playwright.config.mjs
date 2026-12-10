@@ -51,12 +51,14 @@ const EE_E2E_DIR = process.env.EE_E2E_DIR || "";
 /** Test files that mutate data (INSERT, UPDATE, DELETE, DROP, etc.). */
 const MUTATING_TESTS = [
   /crud\.spec/,
+  /inline-editing\.spec/,
   /mock-data\.spec/,
   /import\.spec/,
   /data-types\.spec/,
   /key-types\.spec/,
   /schema-management\.spec/,
   /chat\.spec/,
+  /protected-chat\.ce\.spec/,
   /keyboard-shortcuts\.spec/,
   /type-casting\.spec/,
 ];
@@ -76,7 +78,7 @@ function getEEOverrideIgnores() {
   }
 }
 
-const eeOverrides = getEEOverrideIgnores();
+const eeOverrides = [...getEEOverrideIgnores(), ...(EE_E2E_DIR ? [/\.ce\.spec\.mjs$/] : [])];
 
 /** Shared browser config for standalone projects (launches own Chromium). */
 const standaloneBrowser = {
@@ -97,6 +99,7 @@ const gatewayBrowser = {
 };
 
 export default defineConfig({
+  metadata: { uiFeatures: JSON.parse(process.env.WHODB_E2E_UI_FEATURES ?? "{}") },
   globalSetup: "./support/global-setup.mjs",
   testDir: "./tests",
   testIgnore: ["**/postgres-screenshots*", "**/accessibility*"],

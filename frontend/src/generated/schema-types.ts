@@ -10,12 +10,113 @@ export type Scalars = {
   Upload: { input: unknown; output: unknown; }
 };
 
+export type AiChatDecision = {
+  __typename?: 'AIChatDecision';
+  Model: Scalars['String']['output'];
+  Query: Scalars['String']['output'];
+  Questions: Array<AiDecisionQuestion>;
+  Truncated: Scalars['Boolean']['output'];
+};
+
 export type AiChatMessage = {
   __typename?: 'AIChatMessage';
+  Decision?: Maybe<AiChatDecision>;
   RequiresConfirmation: Scalars['Boolean']['output'];
   Result?: Maybe<RowsResult>;
   Text: Scalars['String']['output'];
   Type: Scalars['String']['output'];
+};
+
+export type AiDecisionAnswer = {
+  __typename?: 'AIDecisionAnswer';
+  Choice?: Maybe<Scalars['String']['output']>;
+  ChoiceProbabilities?: Maybe<Array<AiDecisionChoiceProbability>>;
+  Confidence?: Maybe<Scalars['Float']['output']>;
+  Name: Scalars['String']['output'];
+  Probability?: Maybe<Scalars['Float']['output']>;
+  Score?: Maybe<Scalars['Float']['output']>;
+  ScoreProbabilities?: Maybe<Array<AiDecisionScoreProbability>>;
+  Type: AiDecisionAnswerType;
+};
+
+export enum AiDecisionAnswerType {
+  Choice = 'Choice',
+  Predicate = 'Predicate',
+  Refusal = 'Refusal',
+  Score = 'Score'
+}
+
+export type AiDecisionChoice = {
+  __typename?: 'AIDecisionChoice';
+  Description?: Maybe<Scalars['String']['output']>;
+  Value: Scalars['String']['output'];
+};
+
+export type AiDecisionChoiceInput = {
+  Description?: InputMaybe<Scalars['String']['input']>;
+  Value: Scalars['String']['input'];
+};
+
+export type AiDecisionChoiceProbability = {
+  __typename?: 'AIDecisionChoiceProbability';
+  Probability: Scalars['Float']['output'];
+  Value: Scalars['String']['output'];
+};
+
+export type AiDecisionInput = {
+  Endpoint?: InputMaybe<Scalars['String']['input']>;
+  Input: Scalars['String']['input'];
+  Model: Scalars['String']['input'];
+  ModelType: Scalars['String']['input'];
+  ProviderId?: InputMaybe<Scalars['String']['input']>;
+  Questions: Array<AiDecisionQuestionInput>;
+  Token?: InputMaybe<Scalars['String']['input']>;
+};
+
+export type AiDecisionLevel = {
+  __typename?: 'AIDecisionLevel';
+  Description?: Maybe<Scalars['String']['output']>;
+  Label: Scalars['String']['output'];
+};
+
+export type AiDecisionLevelInput = {
+  Description?: InputMaybe<Scalars['String']['input']>;
+  Label: Scalars['String']['input'];
+};
+
+export type AiDecisionQuestion = {
+  __typename?: 'AIDecisionQuestion';
+  Choices?: Maybe<Array<AiDecisionChoice>>;
+  Instructions: Scalars['String']['output'];
+  Levels?: Maybe<Array<AiDecisionLevel>>;
+  Name: Scalars['String']['output'];
+  Type: AiDecisionQuestionType;
+};
+
+export type AiDecisionQuestionInput = {
+  Choices?: InputMaybe<Array<AiDecisionChoiceInput>>;
+  Instructions: Scalars['String']['input'];
+  Levels?: InputMaybe<Array<AiDecisionLevelInput>>;
+  Name: Scalars['String']['input'];
+  Type: AiDecisionQuestionType;
+};
+
+export enum AiDecisionQuestionType {
+  Choice = 'Choice',
+  Predicate = 'Predicate',
+  Score = 'Score'
+}
+
+export type AiDecisionResponse = {
+  __typename?: 'AIDecisionResponse';
+  Answers: Array<AiDecisionAnswer>;
+};
+
+export type AiDecisionScoreProbability = {
+  __typename?: 'AIDecisionScoreProbability';
+  Label: Scalars['String']['output'];
+  Probability: Scalars['Float']['output'];
+  Value: Scalars['Int']['output'];
 };
 
 export type AiProvider = {
@@ -28,93 +129,11 @@ export type AiProvider = {
   Type: Scalars['String']['output'];
 };
 
-export type AwsProvider = CloudProvider & {
-  __typename?: 'AWSProvider';
-  DiscoverDocumentDB: Scalars['Boolean']['output'];
-  DiscoverElastiCache: Scalars['Boolean']['output'];
-  DiscoverRDS: Scalars['Boolean']['output'];
-  DiscoverS3: Scalars['Boolean']['output'];
-  DiscoveredCount: Scalars['Int']['output'];
-  Error?: Maybe<Scalars['String']['output']>;
-  Id: Scalars['ID']['output'];
-  LastDiscoveryAt?: Maybe<Scalars['String']['output']>;
-  Name: Scalars['String']['output'];
-  ProfileName?: Maybe<Scalars['String']['output']>;
-  ProviderType: CloudProviderType;
-  Region: Scalars['String']['output'];
-  Status: CloudProviderStatus;
-};
-
-export type AwsProviderInput = {
-  DiscoverDocumentDB?: InputMaybe<Scalars['Boolean']['input']>;
-  DiscoverElastiCache?: InputMaybe<Scalars['Boolean']['input']>;
-  DiscoverRDS?: InputMaybe<Scalars['Boolean']['input']>;
-  DiscoverS3?: InputMaybe<Scalars['Boolean']['input']>;
-  Name: Scalars['String']['input'];
-  ProfileName?: InputMaybe<Scalars['String']['input']>;
-  Region: Scalars['String']['input'];
-};
-
-export type AwsRegion = {
-  __typename?: 'AWSRegion';
-  Description: Scalars['String']['output'];
-  Id: Scalars['String']['output'];
-  Partition: Scalars['String']['output'];
-};
-
 export type AtomicWhereCondition = {
   ColumnType: Scalars['String']['input'];
   Key: Scalars['String']['input'];
   Operator: Scalars['String']['input'];
   Value: Scalars['String']['input'];
-};
-
-export type AzureProvider = CloudProvider & {
-  __typename?: 'AzureProvider';
-  DiscoverCosmosDB: Scalars['Boolean']['output'];
-  DiscoverMySQL: Scalars['Boolean']['output'];
-  DiscoverPostgreSQL: Scalars['Boolean']['output'];
-  DiscoverRedis: Scalars['Boolean']['output'];
-  DiscoveredCount: Scalars['Int']['output'];
-  Error?: Maybe<Scalars['String']['output']>;
-  Id: Scalars['ID']['output'];
-  LastDiscoveryAt?: Maybe<Scalars['String']['output']>;
-  Name: Scalars['String']['output'];
-  ProviderType: CloudProviderType;
-  Region: Scalars['String']['output'];
-  ResourceGroup?: Maybe<Scalars['String']['output']>;
-  Status: CloudProviderStatus;
-  SubscriptionID: Scalars['String']['output'];
-  TenantID?: Maybe<Scalars['String']['output']>;
-};
-
-export type AzureProviderInput = {
-  AuthMethod?: InputMaybe<Scalars['String']['input']>;
-  ClientID?: InputMaybe<Scalars['String']['input']>;
-  ClientSecret?: InputMaybe<Scalars['String']['input']>;
-  DiscoverCosmosDB?: InputMaybe<Scalars['Boolean']['input']>;
-  DiscoverMySQL?: InputMaybe<Scalars['Boolean']['input']>;
-  DiscoverPostgreSQL?: InputMaybe<Scalars['Boolean']['input']>;
-  DiscoverRedis?: InputMaybe<Scalars['Boolean']['input']>;
-  Name: Scalars['String']['input'];
-  ResourceGroup?: InputMaybe<Scalars['String']['input']>;
-  SubscriptionID: Scalars['String']['input'];
-  TenantID?: InputMaybe<Scalars['String']['input']>;
-};
-
-export type AzureRegion = {
-  __typename?: 'AzureRegion';
-  DisplayName: Scalars['String']['output'];
-  Geography: Scalars['String']['output'];
-  Id: Scalars['String']['output'];
-};
-
-export type AzureSubscription = {
-  __typename?: 'AzureSubscription';
-  DisplayName: Scalars['String']['output'];
-  Id: Scalars['String']['output'];
-  State: Scalars['String']['output'];
-  TenantID: Scalars['String']['output'];
 };
 
 export type ChatInput = {
@@ -123,30 +142,6 @@ export type ChatInput = {
   Query: Scalars['String']['input'];
   Token?: InputMaybe<Scalars['String']['input']>;
 };
-
-export type CloudProvider = {
-  DiscoveredCount: Scalars['Int']['output'];
-  Error?: Maybe<Scalars['String']['output']>;
-  Id: Scalars['ID']['output'];
-  LastDiscoveryAt?: Maybe<Scalars['String']['output']>;
-  Name: Scalars['String']['output'];
-  ProviderType: CloudProviderType;
-  Region: Scalars['String']['output'];
-  Status: CloudProviderStatus;
-};
-
-export enum CloudProviderStatus {
-  Connected = 'Connected',
-  Disconnected = 'Disconnected',
-  Discovering = 'Discovering',
-  Error = 'Error'
-}
-
-export enum CloudProviderType {
-  Aws = 'AWS',
-  Azure = 'Azure',
-  Gcp = 'GCP'
-}
 
 export type Column = {
   __typename?: 'Column';
@@ -203,15 +198,6 @@ export type ColumnDefinitionInput = {
   Unique: Scalars['Boolean']['input'];
 };
 
-export enum ConnectionStatus {
-  Available = 'Available',
-  Deleting = 'Deleting',
-  Failed = 'Failed',
-  Starting = 'Starting',
-  Stopped = 'Stopped',
-  Unknown = 'Unknown'
-}
-
 export type CreationOptionDefinition = {
   __typename?: 'CreationOptionDefinition';
   Key: Scalars['String']['output'];
@@ -228,18 +214,6 @@ export enum DataShape {
   Tabular = 'Tabular'
 }
 
-export type DiscoveredConnection = {
-  __typename?: 'DiscoveredConnection';
-  Id: Scalars['ID']['output'];
-  Metadata: Array<Record>;
-  Name: Scalars['String']['output'];
-  ProviderID: Scalars['String']['output'];
-  ProviderType: CloudProviderType;
-  Region?: Maybe<Scalars['String']['output']>;
-  SourceType: Scalars['String']['output'];
-  Status: ConnectionStatus;
-};
-
 export type ForeignKeyDefinition = {
   __typename?: 'ForeignKeyDefinition';
   Column: Scalars['String']['output'];
@@ -249,39 +223,6 @@ export type ForeignKeyDefinition = {
 export type ForeignKeyDefinitionInput = {
   Column: Scalars['String']['input'];
   Table: Scalars['String']['input'];
-};
-
-export type GcpProvider = CloudProvider & {
-  __typename?: 'GCPProvider';
-  DiscoverAlloyDB: Scalars['Boolean']['output'];
-  DiscoverCloudSQL: Scalars['Boolean']['output'];
-  DiscoverMemorystore: Scalars['Boolean']['output'];
-  DiscoveredCount: Scalars['Int']['output'];
-  Error?: Maybe<Scalars['String']['output']>;
-  Id: Scalars['ID']['output'];
-  LastDiscoveryAt?: Maybe<Scalars['String']['output']>;
-  Name: Scalars['String']['output'];
-  ProjectID: Scalars['String']['output'];
-  ProviderType: CloudProviderType;
-  Region: Scalars['String']['output'];
-  ServiceAccountKeyPath?: Maybe<Scalars['String']['output']>;
-  Status: CloudProviderStatus;
-};
-
-export type GcpProviderInput = {
-  DiscoverAlloyDB?: InputMaybe<Scalars['Boolean']['input']>;
-  DiscoverCloudSQL?: InputMaybe<Scalars['Boolean']['input']>;
-  DiscoverMemorystore?: InputMaybe<Scalars['Boolean']['input']>;
-  Name: Scalars['String']['input'];
-  ProjectID: Scalars['String']['input'];
-  Region: Scalars['String']['input'];
-  ServiceAccountKeyPath?: InputMaybe<Scalars['String']['input']>;
-};
-
-export type GcpRegion = {
-  __typename?: 'GCPRegion';
-  Description: Scalars['String']['output'];
-  Id: Scalars['String']['output'];
 };
 
 export type GenerateChatTitleInput = {
@@ -391,23 +332,6 @@ export type ImportSqlInput = {
   Script?: InputMaybe<Scalars['String']['input']>;
 };
 
-export type LocalAwsProfile = {
-  __typename?: 'LocalAWSProfile';
-  AuthType: Scalars['String']['output'];
-  IsDefault: Scalars['Boolean']['output'];
-  Name: Scalars['String']['output'];
-  Region?: Maybe<Scalars['String']['output']>;
-  Source: Scalars['String']['output'];
-};
-
-export type LocalGcpProject = {
-  __typename?: 'LocalGCPProject';
-  IsDefault: Scalars['Boolean']['output'];
-  Name: Scalars['String']['output'];
-  ProjectID: Scalars['String']['output'];
-  Source: Scalars['String']['output'];
-};
-
 export type MockDataDependencyAnalysis = {
   __typename?: 'MockDataDependencyAnalysis';
   Error?: Maybe<Scalars['String']['output']>;
@@ -448,54 +372,24 @@ export type MockDataTableInfo = {
 
 export type Mutation = {
   __typename?: 'Mutation';
-  AddAWSProvider: AwsProvider;
-  AddAzureProvider: AzureProvider;
-  AddGCPProvider: GcpProvider;
   AddSourceRow: StatusResponse;
   CreateSourceObject: StatusResponse;
   CreateSourceObjectFromDefinition: StatusResponse;
   DeleteSourceRow: StatusResponse;
   ExecuteConfirmedSQL: AiChatMessage;
-  GenerateAzureADToken: Scalars['String']['output'];
+  ExportSourceConnection: Array<Record>;
   GenerateChatTitle: GenerateChatTitleResponse;
-  GenerateCloudSQLIAMAuthToken: Scalars['String']['output'];
   GenerateMockData: MockDataGenerationStatus;
-  GenerateRDSAuthToken: Scalars['String']['output'];
   ImportPreview: ImportPreview;
   ImportSQL: ImportResult;
   ImportSourceObjectFile: ImportResult;
   LoginSource: StatusResponse;
   LoginWithSourceProfile: StatusResponse;
   Logout: StatusResponse;
-  RefreshAzureProvider: AzureProvider;
-  RefreshCloudProvider: CloudProvider;
-  RefreshGCPProvider: GcpProvider;
-  RemoveCloudProvider: StatusResponse;
-  TestAWSCredentials: CloudProviderStatus;
-  TestAzureCredentials: CloudProviderStatus;
-  TestCloudProvider: CloudProviderStatus;
-  TestGCPCredentials: CloudProviderStatus;
+  RunAIDecision: AiDecisionResponse;
   TestSourceConnection: StatusResponse;
-  UpdateAWSProvider: AwsProvider;
-  UpdateAzureProvider: AzureProvider;
-  UpdateGCPProvider: GcpProvider;
   UpdateSettings: StatusResponse;
   UpdateSourceObject: StatusResponse;
-};
-
-
-export type MutationAddAwsProviderArgs = {
-  input: AwsProviderInput;
-};
-
-
-export type MutationAddAzureProviderArgs = {
-  input: AzureProviderInput;
-};
-
-
-export type MutationAddGcpProviderArgs = {
-  input: GcpProviderInput;
 };
 
 
@@ -530,9 +424,9 @@ export type MutationExecuteConfirmedSqlArgs = {
 };
 
 
-export type MutationGenerateAzureAdTokenArgs = {
-  providerID: Scalars['ID']['input'];
-  sourceType: Scalars['String']['input'];
+export type MutationExportSourceConnectionArgs = {
+  id: Scalars['String']['input'];
+  includeSecrets: Scalars['Boolean']['input'];
 };
 
 
@@ -541,23 +435,8 @@ export type MutationGenerateChatTitleArgs = {
 };
 
 
-export type MutationGenerateCloudSqliamAuthTokenArgs = {
-  providerID: Scalars['ID']['input'];
-  username: Scalars['String']['input'];
-};
-
-
 export type MutationGenerateMockDataArgs = {
   input: MockDataGenerationInput;
-};
-
-
-export type MutationGenerateRdsAuthTokenArgs = {
-  endpoint: Scalars['String']['input'];
-  port: Scalars['Int']['input'];
-  providerID: Scalars['ID']['input'];
-  region: Scalars['String']['input'];
-  username: Scalars['String']['input'];
 };
 
 
@@ -589,66 +468,13 @@ export type MutationLoginWithSourceProfileArgs = {
 };
 
 
-export type MutationRefreshAzureProviderArgs = {
-  id: Scalars['ID']['input'];
-};
-
-
-export type MutationRefreshCloudProviderArgs = {
-  id: Scalars['ID']['input'];
-};
-
-
-export type MutationRefreshGcpProviderArgs = {
-  id: Scalars['ID']['input'];
-};
-
-
-export type MutationRemoveCloudProviderArgs = {
-  id: Scalars['ID']['input'];
-};
-
-
-export type MutationTestAwsCredentialsArgs = {
-  input: AwsProviderInput;
-};
-
-
-export type MutationTestAzureCredentialsArgs = {
-  input: AzureProviderInput;
-};
-
-
-export type MutationTestCloudProviderArgs = {
-  id: Scalars['ID']['input'];
-};
-
-
-export type MutationTestGcpCredentialsArgs = {
-  input: GcpProviderInput;
+export type MutationRunAiDecisionArgs = {
+  input: AiDecisionInput;
 };
 
 
 export type MutationTestSourceConnectionArgs = {
   credentials: SourceLoginInput;
-};
-
-
-export type MutationUpdateAwsProviderArgs = {
-  id: Scalars['ID']['input'];
-  input: AwsProviderInput;
-};
-
-
-export type MutationUpdateAzureProviderArgs = {
-  id: Scalars['ID']['input'];
-  input: AzureProviderInput;
-};
-
-
-export type MutationUpdateGcpProviderArgs = {
-  id: Scalars['ID']['input'];
-  input: GcpProviderInput;
 };
 
 
@@ -681,25 +507,12 @@ export type OperationWhereCondition = {
 
 export type Query = {
   __typename?: 'Query';
+  AIDecisionModels: Array<Scalars['String']['output']>;
   AIModel: Array<Scalars['String']['output']>;
   AIProviders: Array<AiProvider>;
-  AWSRegions: Array<AwsRegion>;
   AnalyzeMockDataDependencies: MockDataDependencyAnalysis;
-  AzureProvider?: Maybe<AzureProvider>;
-  AzureProviders: Array<AzureProvider>;
-  AzureRegions: Array<AzureRegion>;
-  AzureSubscriptions: Array<AzureSubscription>;
-  CloudProvider?: Maybe<CloudProvider>;
-  CloudProviders: Array<CloudProvider>;
-  DiscoveredConnections: Array<DiscoveredConnection>;
-  GCPProvider?: Maybe<GcpProvider>;
-  GCPProviders: Array<GcpProvider>;
-  GCPRegions: Array<GcpRegion>;
   Health: HealthStatus;
-  LocalAWSProfiles: Array<LocalAwsProfile>;
-  LocalGCPProjects: Array<LocalGcpProject>;
   MockDataMaxRowCount: Scalars['Int']['output'];
-  ProviderConnections: Array<DiscoveredConnection>;
   RunSourceQuery: RowsResult;
   SSLStatus?: Maybe<SslStatus>;
   SettingsConfig: SettingsConfig;
@@ -715,10 +528,16 @@ export type Query = {
   SourceProfiles: Array<SourceProfile>;
   SourceQuerySuggestions: Array<SourceQuerySuggestion>;
   SourceRows: RowsResult;
+  SourceSession?: Maybe<SourceSession>;
   SourceSessionMetadata?: Maybe<SourceSessionMetadata>;
   SourceTypes: Array<SourceType>;
   UpdateInfo: UpdateInfo;
   Version: Scalars['String']['output'];
+};
+
+
+export type QueryAiDecisionModelsArgs = {
+  modelType: Scalars['String']['input'];
 };
 
 
@@ -733,26 +552,6 @@ export type QueryAnalyzeMockDataDependenciesArgs = {
   fkDensityRatio?: InputMaybe<Scalars['Int']['input']>;
   ref: SourceObjectRefInput;
   rowCount: Scalars['Int']['input'];
-};
-
-
-export type QueryAzureProviderArgs = {
-  id: Scalars['ID']['input'];
-};
-
-
-export type QueryCloudProviderArgs = {
-  id: Scalars['ID']['input'];
-};
-
-
-export type QueryGcpProviderArgs = {
-  id: Scalars['ID']['input'];
-};
-
-
-export type QueryProviderConnectionsArgs = {
-  providerID: Scalars['ID']['input'];
 };
 
 
@@ -850,12 +649,8 @@ export type SslStatus = {
 
 export type SettingsConfig = {
   __typename?: 'SettingsConfig';
-  AWSProviderEnabled: Scalars['Boolean']['output'];
-  AzureProviderEnabled: Scalars['Boolean']['output'];
-  CloudProvidersEnabled: Scalars['Boolean']['output'];
   DisableCredentialForm: Scalars['Boolean']['output'];
   EnableNewUI: Scalars['Boolean']['output'];
-  GCPProviderEnabled: Scalars['Boolean']['output'];
   MaxPageSize: Scalars['Int']['output'];
   MetricsEnabled?: Maybe<Scalars['Boolean']['output']>;
 };
@@ -985,6 +780,8 @@ export type SourceFieldConstraints = {
   AllowedValues: Array<Scalars['String']['output']>;
   CheckMax?: Maybe<Scalars['Float']['output']>;
   CheckMin?: Maybe<Scalars['Float']['output']>;
+  /** Whether the database manages this field and explicit insert values must be omitted. */
+  Computed: Scalars['Boolean']['output'];
   DefaultValue?: Maybe<Scalars['String']['output']>;
   ForeignKey?: Maybe<ForeignKeyDefinition>;
   Identity: Scalars['Boolean']['output'];
@@ -1173,6 +970,13 @@ export enum SourceSchemaFidelity {
   Exact = 'Exact',
   Sampled = 'Sampled'
 }
+
+export type SourceSession = {
+  __typename?: 'SourceSession';
+  Database: Scalars['String']['output'];
+  Id?: Maybe<Scalars['String']['output']>;
+  SourceType: Scalars['String']['output'];
+};
 
 export type SourceSessionMetadata = {
   __typename?: 'SourceSessionMetadata';

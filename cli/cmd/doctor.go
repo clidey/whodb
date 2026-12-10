@@ -42,10 +42,10 @@ var doctorCmd = &cobra.Command{
 The JSON output is redacted and does not include passwords or connection
 strings.`,
 	Example: `  # Run diagnostics for one connection
-  whodb-cli doctor --connection prod
+  whodb doctor --connection prod
 
   # Emit machine-readable diagnostics
-  whodb-cli doctor --connection prod --format json`,
+  whodb doctor --connection prod --format json`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		format, err := resolveDoctorFormat(doctorFormat)
 		if err != nil {
@@ -53,8 +53,12 @@ strings.`,
 		}
 		quiet := doctorQuiet || format == output.FormatJSON
 
+		target, err := doctorTarget(cmd, doctorConnection)
+		if err != nil {
+			return err
+		}
 		report, err := doctor.Run(context.Background(), doctor.Options{
-			Connection: doctorConnection,
+			Connection: target,
 			Schema:     doctorSchema,
 		})
 		if err != nil {
@@ -107,7 +111,8 @@ func init() {
 	doctorCmd.Flags().StringVarP(&doctorSchema, "schema", "s", "", "schema override for metadata checks")
 	doctorCmd.Flags().StringVarP(&doctorFormat, "format", "f", "table", "output format: table or json")
 	doctorCmd.Flags().BoolVarP(&doctorQuiet, "quiet", "q", false, "suppress informational messages")
-	platformDoctorCmd.Flags().StringVar(&platformHost, "host", "", "hosted WhoDB URL (default app.whodb.com)")
+	platformDoctorCmd.Flags().StringVar(&platformHost, "host", "", "hosted WhoDB URL (defaults to the shell or saved host)")
+	platformDoctorCmd.RegisterFlagCompletionFunc("host", completeSavedHosts)
 	platformDoctorCmd.Flags().StringVarP(&platformFormat, "format", "f", "auto", "output format: auto, table, plain, json, ndjson, csv")
 	platformDoctorCmd.Flags().BoolVarP(&platformQuiet, "quiet", "q", false, "suppress informational messages")
 

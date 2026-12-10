@@ -17,13 +17,17 @@
 package platform
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	coreaudit "github.com/clidey/whodb/core/src/audit"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestNormalizeHost(t *testing.T) {
@@ -58,34 +62,35 @@ func TestNormalizeHost(t *testing.T) {
 	}
 }
 
-func TestResolveAuthHost(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+func TestFetchAuthConfigV2(t *testing.T) {
+	var server *httptest.Server
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/auth-config" {
 			t.Fatalf("unexpected path %q", r.URL.Path)
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"mothergateUrl":"http://localhost:4000/"}`))
+		_, _ = w.Write([]byte(`{"version":2,"issuer":"` + server.URL + `/realms/mothergate","clientId":"whodb","flows":{"authorizationCodePkce":true,"deviceAuthorization":true}}`))
 	}))
 	defer server.Close()
 
-	got, err := ResolveAuthHost(context.Background(), server.URL)
+	got, err := FetchAuthConfig(context.Background(), server.URL)
 	if err != nil {
-		t.Fatalf("ResolveAuthHost() error = %v", err)
+		t.Fatalf("FetchAuthConfig() error = %v", err)
 	}
-	if got != "http://localhost:4000" {
-		t.Fatalf("ResolveAuthHost() = %q, want %q", got, "http://localhost:4000")
+	if got.Version != 2 || got.ClientID != "whodb" || !got.Flows.DeviceAuthorization {
+		t.Fatalf("FetchAuthConfig() = %#v", got)
 	}
 }
 
-func TestResolveAuthHostRequiresMothergateURL(t *testing.T) {
+func TestFetchAuthConfigRejectsLegacyContract(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{}`))
+		_, _ = w.Write([]byte(`{"mothergateUrl":"http://localhost:4000"}`))
 	}))
 	defer server.Close()
 
-	if _, err := ResolveAuthHost(context.Background(), server.URL); err == nil {
-		t.Fatalf("ResolveAuthHost() error = nil, want error")
+	if _, err := FetchAuthConfig(context.Background(), server.URL); err == nil {
+		t.Fatalf("FetchAuthConfig() error = nil, want error")
 	}
 }
 
@@ -118,6 +123,37 @@ func TestMeMatchesPlatformUserSchema(t *testing.T) {
 	}
 	if user.ID != "user-1" || user.Email != "ada@example.com" {
 		t.Fatalf("user = %#v, want Ada", user)
+	}
+}
+
+func TestOntologyReadPreservesCrossProjectLinkTarget(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var request struct {
+			Query string `json:"query"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			t.Fatalf("decode request: %v", err)
+		}
+		for _, field := range []string{"targetKind", "targetReferenceId"} {
+			if !strings.Contains(request.Query, field) {
+				t.Errorf("ontology query does not request %s", field)
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":{"OntologyEntity":{"id":"entity-1","links":[{"apiName":"product","targetOntologyApiName":"Product","targetKind":"reference","targetReferenceId":"ref-1"}]}}}`))
+	}))
+	defer server.Close()
+
+	client, err := NewClient(server.URL, "token")
+	if err != nil {
+		t.Fatalf("NewClient() error = %v", err)
+	}
+	entity, err := client.Ontology(context.Background(), "project-1", "entity-1")
+	if err != nil {
+		t.Fatalf("Ontology() error = %v", err)
+	}
+	if len(entity.Links) != 1 || entity.Links[0].TargetKind != "reference" || entity.Links[0].TargetReferenceID != "ref-1" {
+		t.Fatalf("Ontology() links = %#v, want cross-project reference", entity.Links)
 	}
 }
 
@@ -297,9 +333,11 @@ func TestProjectSourcesSendsProjectID(t *testing.T) {
 func TestGraphQLSendsWorkspaceContextHeaders(t *testing.T) {
 	var gotOrgID string
 	var gotProjectID string
+	var gotClient string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotOrgID = r.Header.Get(workspaceOrgHeader)
 		gotProjectID = r.Header.Get(workspaceProjectHeader)
+		gotClient = r.Header.Get(coreaudit.ClientHeader)
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"data":{"ProjectSecrets":[]}}`))
 	}))
@@ -318,6 +356,9 @@ func TestGraphQLSendsWorkspaceContextHeaders(t *testing.T) {
 	}
 	if gotProjectID != "proj-1" {
 		t.Fatalf("%s = %q, want proj-1", workspaceProjectHeader, gotProjectID)
+	}
+	if gotClient != "whodb-cli" {
+		t.Fatalf("expected %s header to identify the CLI, got %q", coreaudit.ClientHeader, gotClient)
 	}
 }
 
@@ -849,5 +890,130 @@ func TestSourceRowsMapsRefAndPagination(t *testing.T) {
 	}
 	if result.TotalCount != 1 || len(result.Rows) != 1 || result.Rows[0][0] != "1" {
 		t.Fatalf("result = %#v, want one row", result)
+	}
+}
+
+type testAccessTokenSource struct {
+	tokens      []string
+	index       int
+	invalidated int
+}
+
+func (s *testAccessTokenSource) Token(context.Context) (string, error) {
+	token := s.tokens[s.index]
+	if s.index < len(s.tokens)-1 {
+		s.index++
+	}
+	return token, nil
+}
+
+func (s *testAccessTokenSource) Invalidate() {
+	s.invalidated++
+}
+
+func TestAuthenticatedClientRefreshesOnceAfterUnauthorized(t *testing.T) {
+	var authorizations []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		authorizations = append(authorizations, r.Header.Get("Authorization"))
+		if r.Header.Get("Authorization") == "Bearer stale-token" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":{"Me":{"id":"user-1","email":"ada@example.com","displayName":"Ada"}}}`))
+	}))
+	defer server.Close()
+
+	source := &testAccessTokenSource{tokens: []string{"stale-token", "fresh-token"}}
+	client, err := NewAuthenticatedClient(server.URL, source)
+	if err != nil {
+		t.Fatalf("NewAuthenticatedClient() error = %v", err)
+	}
+	user, err := client.Me(context.Background())
+	if err != nil {
+		t.Fatalf("Me() error = %v", err)
+	}
+	if user.ID != "user-1" {
+		t.Fatalf("user id = %q, want user-1", user.ID)
+	}
+	if source.invalidated != 1 {
+		t.Fatalf("invalidations = %d, want 1", source.invalidated)
+	}
+	if !reflect.DeepEqual(authorizations, []string{"Bearer stale-token", "Bearer fresh-token"}) {
+		t.Fatalf("authorizations = %#v", authorizations)
+	}
+}
+
+func TestGraphQLRequestReportsOversizedResponses(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":{"ProjectFunctions":[{"content":"`))
+		filler := bytes.Repeat([]byte("x"), 64<<10)
+		for written := 0; written <= maxGraphQLResponseBytes; written += len(filler) {
+			_, _ = w.Write(filler)
+		}
+		_, _ = w.Write([]byte(`"}]}}`))
+	}))
+	defer server.Close()
+	client, err := NewClient(server.URL, "token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var target map[string]any
+	err = client.graphQL(context.Background(), "query CLIPlatformProjectFunctions($projectId: ID!) { ProjectFunctions(projectId: $projectId) { content } }", nil, &target)
+	if err == nil || !strings.Contains(err.Error(), "CLIPlatformProjectFunctions: platform response exceeded 4 MiB") {
+		t.Fatalf("error = %v, want an explicit response-size error", err)
+	}
+}
+
+func TestGraphQLRequestNamesOperationOnDecodeFailure(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":{"Me":`))
+	}))
+	defer server.Close()
+	client, err := NewClient(server.URL, "token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var target map[string]any
+	err = client.graphQL(context.Background(), "query CLIPlatformMe { Me { id } }", nil, &target)
+	if err == nil || !strings.Contains(err.Error(), "CLIPlatformMe: decode platform response (HTTP 200, 14 bytes): unexpected end of JSON input") {
+		t.Fatalf("error = %v, want operation, status and size in the decode error", err)
+	}
+}
+
+func TestGraphQLRequestLetsContextDeadlineOutliveClientTimeout(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		time.Sleep(150 * time.Millisecond)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":{"Me":{"id":"u-1"}}}`))
+	}))
+	defer server.Close()
+	client, err := NewClient(server.URL, "token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.httpClient.Timeout = 50 * time.Millisecond
+	var target struct {
+		Me struct {
+			ID string `json:"id"`
+		} `json:"Me"`
+	}
+	if err := client.graphQL(context.Background(), "query CLIPlatformMe { Me { id } }", nil, &target); err == nil {
+		t.Fatal("expected the client timeout to apply when the context has no deadline")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err := client.graphQL(ctx, "query CLIPlatformMe { Me { id } }", nil, &target); err != nil {
+		t.Fatalf("request with a longer context deadline failed: %v", err)
+	}
+	if target.Me.ID != "u-1" {
+		t.Fatalf("decoded id = %q", target.Me.ID)
+	}
+	short, cancelShort := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancelShort()
+	if err := client.graphQL(short, "query CLIPlatformMe { Me { id } }", nil, &target); err == nil {
+		t.Fatal("expected a short context deadline to cut the request")
 	}
 }

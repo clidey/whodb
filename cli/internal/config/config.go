@@ -17,6 +17,7 @@
 package config
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -24,16 +25,18 @@ import (
 	"sync"
 	"time"
 
+	"github.com/zalando/go-keyring"
+
 	"github.com/clidey/whodb/cli/pkg/identity"
 	"github.com/clidey/whodb/core/graph/model"
+	"github.com/clidey/whodb/core/src/analytics"
 	"github.com/clidey/whodb/core/src/common/config"
 	"github.com/clidey/whodb/core/src/common/datadir"
 	"github.com/clidey/whodb/core/src/env"
-	"github.com/zalando/go-keyring"
 )
 
 var (
-	globalUseKeyring                  bool
+	keyringMu                         sync.Mutex
 	keyringAvailable                  *bool // Cached result of keyring availability check
 	platformRefreshTokenStoreOverride platformRefreshTokenStore
 )
@@ -113,10 +116,13 @@ type PlatformHost struct {
 
 // PlatformManifestCache stores non-secret hosted platform contract metadata.
 type PlatformManifestCache struct {
-	PlatformVersion         string          `json:"platform_version"`
-	ManifestProtocolVersion string          `json:"manifest_protocol_version"`
-	FetchedAt               string          `json:"fetched_at"`
-	Raw                     json.RawMessage `json:"raw"`
+	PlatformVersion         string `json:"platform_version"`
+	ManifestProtocolVersion string `json:"manifest_protocol_version"`
+	FetchedAt               string `json:"fetched_at"`
+	// CheckedAt is when the cached manifest was last confirmed current against
+	// the server version; commands skip that check for a while afterwards.
+	CheckedAt string          `json:"checked_at,omitempty"`
+	Raw       json.RawMessage `json:"raw"`
 }
 
 // PlatformConfig stores hosted WhoDB CLI configuration.
@@ -194,8 +200,9 @@ type CLISection struct {
 
 type Config struct {
 	CLISection
-	useKeyring          bool // Not persisted
-	keyringWarningShown bool // Track if warning was shown
+	useKeyring          bool             // Not persisted
+	keyringWarningShown bool             // Track if warning was shown
+	loadedFields        config.RawConfig // Last local snapshot, before resolving keyring secrets.
 }
 
 func DefaultConfig() *Config {
@@ -236,6 +243,13 @@ func ResetPathsForTesting() {
 	config.ResetConfigPath()
 }
 
+// InstallID returns this install's anonymous analytics identifier, a random
+// UUID persisted in the CLI config directory. It identifies the install, not
+// the user or machine; deleting the config resets it.
+func InstallID() string {
+	return analytics.InstallID(getConfigOptions())
+}
+
 func getConfigOptions() datadir.Options {
 	return datadir.Options{
 		AppName:           "whodb",
@@ -262,6 +276,8 @@ func GetConfigPath() (string, error) {
 
 // isKeyringAvailable tests if the OS keyring is accessible
 func isKeyringAvailable() bool {
+	keyringMu.Lock()
+	defer keyringMu.Unlock()
 	if keyringAvailable != nil {
 		return *keyringAvailable
 	}
@@ -290,7 +306,6 @@ func loadConfig(includeSecrets, showWarnings bool) (*Config, error) {
 	}
 
 	useKeyring := isKeyringAvailable()
-	globalUseKeyring = useKeyring
 
 	cfg := DefaultConfig()
 	cfg.useKeyring = useKeyring
@@ -299,6 +314,12 @@ func loadConfig(includeSecrets, showWarnings bool) (*Config, error) {
 	if err := config.ReadSection(config.SectionCLI, &cfg.CLISection, opts); err != nil {
 		return nil, fmt.Errorf("error reading config: %w", err)
 	}
+
+	fields, err := sectionFields(cfg.CLISection)
+	if err != nil {
+		return nil, err
+	}
+	cfg.loadedFields = fields
 
 	// Load secrets only when the caller needs them.
 	if includeSecrets && cfg.useKeyring {
@@ -329,14 +350,22 @@ func (c *Config) UsesKeyring() bool {
 func (c *Config) showKeyringWarning() {
 	if !c.useKeyring && !c.keyringWarningShown {
 		fmt.Fprintf(os.Stderr, "\n⚠️  WARNING: OS keyring not available.\n")
-		fmt.Fprintf(os.Stderr, "   Database and SSH passwords will be stored in plaintext in config file.\n")
+		fmt.Fprintf(os.Stderr, "   Saving database and SSH passwords requires a keyring or explicit WHODB_CLI_ALLOW_PLAINTEXT_CREDENTIALS=true.\n")
 		fmt.Fprintf(os.Stderr, "   File permissions: 0600 (user read/write only)\n\n")
 		c.keyringWarningShown = true
 	}
 }
 
 func (c *Config) Save() error {
-	globalUseKeyring = c.useKeyring
+	useKeyring := c.useKeyring
+	if !useKeyring && os.Getenv("WHODB_CLI_ALLOW_PLAINTEXT_CREDENTIALS") != "true" {
+		for i := range c.Connections {
+			conn := &c.Connections[i]
+			if conn.Password != "" || conn.SSHPassword != "" {
+				return errors.New("OS keyring is unavailable; to explicitly allow plaintext database and SSH passwords in the config file, set WHODB_CLI_ALLOW_PLAINTEXT_CREDENTIALS=true")
+			}
+		}
+	}
 
 	if c.useKeyring {
 		for _, conn := range c.Connections {
@@ -345,16 +374,12 @@ func (c *Config) Save() error {
 			}
 			if conn.Password != "" {
 				if err := keyring.Set(identity.Current().KeyringService, "connection:"+conn.Name, conn.Password); err != nil {
-					fmt.Fprintf(os.Stderr, "Warning: Could not save password to keyring for %s: %v\n", conn.Name, err)
-					fmt.Fprintf(os.Stderr, "Password will be saved in config file.\n")
-					globalUseKeyring = false
+					return fmt.Errorf("cannot save password to keyring for %s: %w", conn.Name, err)
 				}
 			}
 			if conn.SSHPassword != "" {
 				if err := keyring.Set(identity.Current().KeyringService, "connection-ssh:"+conn.Name, conn.SSHPassword); err != nil {
-					fmt.Fprintf(os.Stderr, "Warning: Could not save SSH password to keyring for %s: %v\n", conn.Name, err)
-					fmt.Fprintf(os.Stderr, "SSH password will be saved in config file.\n")
-					globalUseKeyring = false
+					return fmt.Errorf("cannot save SSH password to keyring for %s: %w", conn.Name, err)
 				}
 			}
 		}
@@ -362,7 +387,7 @@ func (c *Config) Save() error {
 
 	// Prepare section for saving (strip secrets if using keyring)
 	section := c.CLISection
-	if globalUseKeyring {
+	if useKeyring {
 		// Create a copy with secrets stripped so they are not written to disk.
 		section.Connections = make([]Connection, len(c.Connections))
 		for i, conn := range c.Connections {
@@ -372,11 +397,51 @@ func (c *Config) Save() error {
 		}
 	}
 
-	opts := getConfigOptions()
-	if err := config.WriteSection(config.SectionCLI, section, opts); err != nil {
+	current, err := sectionFields(section)
+	if err != nil {
+		return err
+	}
+	edits := config.RawConfig{}
+	for key, value := range current {
+		if !bytes.Equal(c.loadedFields[key], value) {
+			edits[key] = value
+		}
+	}
+	for key := range c.loadedFields {
+		if _, ok := current[key]; !ok {
+			edits[key] = nil
+		}
+	}
+	if err := config.PatchSection(config.SectionCLI, edits, getConfigOptions()); err != nil {
 		return fmt.Errorf("error writing config: %w", err)
 	}
+	c.loadedFields = current
+	return nil
+}
 
+func sectionFields(section CLISection) (config.RawConfig, error) {
+	data, err := json.Marshal(section)
+	if err != nil {
+		return nil, err
+	}
+	var fields config.RawConfig
+	err = json.Unmarshal(data, &fields)
+	return fields, err
+}
+
+// SavePlatform writes the platform settings without resolving or rewriting unrelated credentials.
+func (c *Config) SavePlatform() error {
+	data, err := json.Marshal(c.Platform)
+	if err != nil {
+		return err
+	}
+	if err := config.PatchSection(config.SectionCLI, config.RawConfig{"platform": data}, getConfigOptions()); err != nil {
+		return err
+	}
+	if c.loadedFields == nil {
+		c.loadedFields = config.RawConfig{}
+	}
+	c.loadedFields["platform"] = data
 	return nil
 }
 
@@ -414,14 +479,31 @@ func (c *Config) RemovePlatformHost(url string) bool {
 			c.Platform.Hosts = append(c.Platform.Hosts[:i], c.Platform.Hosts[i+1:]...)
 			if c.Platform.DefaultHost == url {
 				c.Platform.DefaultHost = ""
-				if len(c.Platform.Hosts) > 0 {
-					c.Platform.DefaultHost = c.Platform.Hosts[0].URL
-				}
 			}
 			return true
 		}
 	}
 	return false
+}
+
+// ErrNoActivePlatformHost means saved logins exist but the user has not selected one.
+var ErrNoActivePlatformHost = errors.New("no active host; run whodb use or pass --host URL")
+
+// SelectedPlatformHost returns an empty URL for a fresh install. Once logins
+// exist, an unset default requires an explicit choice, even for the public host.
+func (c *Config) SelectedPlatformHost() (string, error) {
+	if c == nil {
+		return "", nil
+	}
+	if c.Platform.DefaultHost != "" {
+		return c.Platform.DefaultHost, nil
+	}
+	for _, h := range c.Platform.Hosts {
+		if h.URL != "" && h.AccountID != "" {
+			return "", ErrNoActivePlatformHost
+		}
+	}
+	return "", nil
 }
 
 // SetDefaultPlatformHost updates the hosted WhoDB host used by default.
@@ -563,10 +645,11 @@ func (c *Config) SetPageSize(size int) {
 }
 
 // GetThemeName returns the configured theme name.
-// Returns "default" if unset or set to the legacy "dark" value.
+// Returns "default" if unset or set to a legacy/removed theme name
+// ("dark", "light").
 func (c *Config) GetThemeName() string {
 	name := c.Display.Theme
-	if name == "" || name == "dark" {
+	if name == "" || name == "dark" || name == "light" {
 		return "default"
 	}
 	return name
@@ -575,6 +658,30 @@ func (c *Config) GetThemeName() string {
 // SetThemeName updates the configured theme name and persists to disk.
 func (c *Config) SetThemeName(name string) {
 	c.Display.Theme = name
+}
+
+// UpdateSavedQueries applies a bookmark change to the current list without loading connection credentials.
+func UpdateSavedQueries(change func(*Config) error) error {
+	return config.EditSectionFields(config.SectionCLI, getConfigOptions(), func(fields config.RawConfig) error {
+		var current Config
+		if data := fields["saved_queries"]; len(data) > 0 {
+			if err := json.Unmarshal(data, &current.SavedQueries); err != nil {
+				return err
+			}
+		}
+		if err := change(&current); err != nil {
+			return err
+		}
+		if len(current.SavedQueries) == 0 {
+			delete(fields, "saved_queries")
+			return nil
+		}
+		data, err := json.Marshal(current.SavedQueries)
+		if err == nil {
+			fields["saved_queries"] = data
+		}
+		return err
+	})
 }
 
 // AddSavedQuery adds a bookmarked query. If a query with the same name

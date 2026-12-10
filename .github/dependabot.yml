@@ -1,93 +1,195 @@
+# Version updates come from Renovate. Every entry has
+# open-pull-requests-limit: 0, which stops Dependabot version updates while
+# keeping this file (and its registries) for security updates.
 version: 2
-
-#multi-ecosystem-groups:
-#  all-go:
-#    schedule:
-#      interval: "daily"
-#
-#  all-docker:
-#    schedule:
-#      interval: "weekly"
 
 updates:
   - package-ecosystem: "gomod"
+    open-pull-requests-limit: 0
     directory: "/core"
-#    multi-ecosystem-group: "all-go"
-#    patterns: ["*"]
-#    open-pull-requests-limit: 20
     schedule:
       interval: "daily"
     cooldown:
       default-days: 7
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      minor-and-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
 
   - package-ecosystem: "gomod"
+    open-pull-requests-limit: 0
     directory: "/desktop-ce"
-#    multi-ecosystem-group: "all-go"
-#    patterns: ["*"]
-#    open-pull-requests-limit: 20
     schedule:
       interval: "daily"
     cooldown:
       default-days: 7
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      minor-and-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
 
   - package-ecosystem: "gomod"
+    open-pull-requests-limit: 0
     directory: "/desktop-common"
-#    multi-ecosystem-group: "all-go"
-#    patterns: ["*"]
-#    open-pull-requests-limit: 20
     schedule:
       interval: "daily"
     cooldown:
       default-days: 7
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      minor-and-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
 
   - package-ecosystem: "gomod"
+    open-pull-requests-limit: 0
     directory: "/cli"
-#    multi-ecosystem-group: "all-go"
-#    patterns: ["*"]
-#    open-pull-requests-limit: 20
     schedule:
       interval: "daily"
     cooldown:
       default-days: 7
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      minor-and-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
 
   - package-ecosystem: "npm"
+    open-pull-requests-limit: 0
     directory: "/frontend"
-#    open-pull-requests-limit: 20
     schedule:
       interval: "daily"
     cooldown:
       default-days: 7
-#    groups:
-#      all-npm:
-#        patterns: ["*"]
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      minor-and-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+
+  # Platform SDK workspace (tools deps: graphql, yaml; TS package devDeps).
+  - package-ecosystem: "npm"
+    open-pull-requests-limit: 0
+    directory: "/sdk"
+    schedule:
+      interval: "daily"
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      minor-and-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+
+  # Python SDK (runtime dep: httpx).
+  - package-ecosystem: "pip"
+    open-pull-requests-limit: 0
+    directory: "/sdk/packages/python"
+    schedule:
+      interval: "daily"
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      minor-and-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+
+  # Go SDK (zero deps today; covers any future additions).
+  - package-ecosystem: "gomod"
+    open-pull-requests-limit: 0
+    directory: "/sdk/packages/go"
+    schedule:
+      interval: "daily"
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      minor-and-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+
+  # Rust SDK (runtime deps: serde, serde_json, ureq).
+  - package-ecosystem: "cargo"
+    open-pull-requests-limit: 0
+    directory: "/sdk/packages/rust"
+    schedule:
+      interval: "daily"
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      minor-and-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+
+  # Java SDK (runtime dep: jackson-databind; build plugins).
+  - package-ecosystem: "maven"
+    open-pull-requests-limit: 0
+    directory: "/sdk/packages/java"
+    schedule:
+      interval: "daily"
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      minor-and-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
 
   - package-ecosystem: "docker"
+    open-pull-requests-limit: 0
     directory: "/core"
-#    multi-ecosystem-group: "all-docker"
-#    patterns: ["*"]
-#    open-pull-requests-limit: 20
     schedule:
       interval: "weekly"
+      day: "monday"
     cooldown:
       default-days: 7
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      minor-and-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
 
   - package-ecosystem: "docker"
+    open-pull-requests-limit: 0
     directory: "/docs"
-#    multi-ecosystem-group: "all-docker"
-#    patterns: ["*"]
-#    open-pull-requests-limit: 20
     schedule:
       interval: "weekly"
+      day: "monday"
     cooldown:
       default-days: 7
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      minor-and-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
 
   - package-ecosystem: "github-actions"
-    directory: "/.github"
-#    open-pull-requests-limit: 20
+    open-pull-requests-limit: 0
+    directory: "/"
     schedule:
       interval: "weekly"
+      day: "monday"
     cooldown:
       default-days: 7
-#    groups:
-#      all-actions:
-#        patterns: ["*"]
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      minor-and-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]

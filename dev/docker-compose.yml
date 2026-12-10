@@ -58,7 +58,7 @@ services:
       - db
 
   e2e_mysql_842:
-    image: mysql:8.4.2
+    image: mysql:8.4.13
     environment:
       MYSQL_USER: user
       MYSQL_PASSWORD: password
@@ -160,6 +160,7 @@ services:
     volumes:
       - e2e_clickhouse:/var/lib/clickhouse
       - ./sample-data/clickhouse/data.sql:/docker-entrypoint-initdb.d/init.sql
+      - ./conf/clickhouse_e2e.xml:/etc/clickhouse-server/config.d/e2e.xml:ro
     networks:
       - db
 
@@ -213,7 +214,7 @@ services:
 
   # todo: this version is old, need to look into upgrading to a newer
   e2e_elasticsearch:
-    image: elasticsearch:8.11.1
+    image: elasticsearch:9.5.5
     container_name: e2e_elasticsearch
     platform: linux/amd64
     environment:
@@ -379,7 +380,7 @@ services:
       - db
 
   e2e_opensearch:
-    image: opensearchproject/opensearch:2
+    image: opensearchproject/opensearch:3
     container_name: e2e_opensearch
     environment:
       - discovery.type=single-node
@@ -678,11 +679,11 @@ services:
         cp /certs-src/client-key.pem /certs/client.root.key &&
         chmod 600 /certs/node.key /certs/client.root.key &&
         chmod 644 /certs/ca.crt /certs/node.crt /certs/client.root.crt &&
-        exec /cockroach/cockroach start --certs-dir=/certs --listen-addr=e2e_cockroachdb_ssl:26357 --advertise-addr=e2e_cockroachdb_ssl:26357 --sql-addr=e2e_cockroachdb_ssl:26257 --http-addr=e2e_cockroachdb_ssl:8080 --join=e2e_cockroachdb_ssl:26357 --max-offset=5s
+        exec /cockroach/cockroach start-single-node --certs-dir=/certs --listen-addr=e2e_cockroachdb_ssl:26357 --advertise-addr=e2e_cockroachdb_ssl:26357 --sql-addr=e2e_cockroachdb_ssl:26257 --http-addr=e2e_cockroachdb_ssl:8080 --cache=128MiB --max-sql-memory=128MiB
     ports:
       - "26258:26257"
     volumes:
-      - e2e_cockroachdb_ssl:/cockroach/cockroach-data
+      - e2e_cockroachdb_ssl_single_node:/cockroach/cockroach-data
       - ./certs/ca/cockroachdb/ca.pem:/certs-src/ca.pem:ro
       - ./certs/server/cockroachdb/server-cert.pem:/certs-src/server-cert.pem:ro
       - ./certs/server/cockroachdb/server-key.pem:/certs-src/server-key.pem:ro
@@ -705,6 +706,7 @@ services:
     environment:
       COCKROACH_HOST: e2e_cockroachdb_ssl
       COCKROACH_PORT: "26257"
+      COCKROACH_SKIP_INIT: "true"
     entrypoint: >
       sh -c "
         cp /certs/client.root.key /tmp/client.root.key &&
@@ -780,13 +782,14 @@ services:
       - ./certs/server/clickhouse/server-cert.pem:/etc/clickhouse-server/certs/server-cert.pem:ro
       - ./certs/server/clickhouse/server-key.pem:/etc/clickhouse-server/certs/server-key.pem:ro
       - ./conf/clickhouse_ssl.xml:/etc/clickhouse-server/config.d/ssl.xml:ro
+      - ./conf/clickhouse_e2e.xml:/etc/clickhouse-server/config.d/e2e.xml:ro
     networks:
       - db
 
   # SSL-enabled Elasticsearch for SSL E2E tests
   e2e_elasticsearch_ssl:
     profiles: ["ssl"]
-    image: elasticsearch:8.11.1
+    image: elasticsearch:9.5.5
     container_name: e2e_elasticsearch_ssl
     platform: linux/amd64
     environment:
@@ -836,6 +839,26 @@ services:
     networks:
       - db
 
+  # Disposable ClickHouse for the protected-read (readguard) integration test.
+  # Matches the manual setup in docs/read-only-execution.md.
+  readguard_clickhouse:
+    profiles: ["readguard"]
+    image: clickhouse/clickhouse-server:25.5
+    ports:
+      - "127.0.0.1:59009:9000"
+    environment:
+      CLICKHOUSE_USER: guard
+      CLICKHOUSE_PASSWORD: guard-local
+      CLICKHOUSE_DB: guard
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+    networks:
+      - db
+    healthcheck:
+      test: ["CMD-SHELL", "clickhouse-client --user guard --password guard-local --query 'SELECT 1' || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
 networks:
   db:
     driver: bridge
@@ -852,7 +875,7 @@ volumes:
   e2e_mongo_noauth:
   e2e_mongo_ssl:
   e2e_cockroachdb:
-  e2e_cockroachdb_ssl:
+  e2e_cockroachdb_ssl_single_node:
   e2e_clickhouse:
   e2e_clickhouse_ssl:
   e2e_redis:

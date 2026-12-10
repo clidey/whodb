@@ -424,16 +424,18 @@ func (s *DatabaseSession) RunQuery(ctx context.Context, sql string, params ...an
 	return s.plugin.RawExecute(config, sql, params...)
 }
 
-// RunReadOnlyQuery executes a query the caller has classified as a read, asking
-// the engine to refuse writes as well. Sources whose engine cannot enforce that
-// run the query normally — classification remains the gate for them.
+// RunReadOnlyQuery validates and executes SQL through the source's protected path.
 func (s *DatabaseSession) RunReadOnlyQuery(ctx context.Context, sql string, params ...any) (*source.RowsResult, error) {
 	if err := s.ensureSurface(source.SurfaceQuery); err != nil {
 		return nil, err
 	}
-
-	config := s.pluginConfig(ctx, nil)
-	config.ReadOnly = s.spec.Traits.Query.SupportsReadOnlyExecution
+	if !s.spec.Traits.Query.SupportsReadOnlyExecution {
+		return nil, fmt.Errorf("protected read-only execution is not supported for %s", s.spec.Label)
+	}
+	config, err := plugins.ReadOnlyConfig(s.pluginConfig(ctx, nil), sql)
+	if err != nil {
+		return nil, err
+	}
 	return s.plugin.RawExecute(config, sql, params...)
 }
 
@@ -589,7 +591,7 @@ func (s *DatabaseSession) IsAvailable(ctx context.Context) bool {
 }
 
 // ExportRows streams tabular rows for one source object.
-func (s *DatabaseSession) ExportRows(ctx context.Context, ref source.ObjectRef, writer func([]string) error, selectedRows []map[string]any) error {
+func (s *DatabaseSession) ExportRows(ctx context.Context, ref source.ObjectRef, writer source.ExportWriter, selection *source.ExportSelection) error {
 	if err := s.ensureObjectAction(ref.Kind, source.ActionViewRows); err != nil {
 		return err
 	}
@@ -597,7 +599,7 @@ func (s *DatabaseSession) ExportRows(ctx context.Context, ref source.ObjectRef, 
 	config := s.pluginConfig(ctx, &ref)
 	namespace := s.namespaceForRef(&ref)
 	name := objectName(ref)
-	return s.plugin.ExportData(config, namespace, name, writer, selectedRows)
+	return s.plugin.ExportData(config, namespace, name, writer, selection)
 }
 
 // ExportRowsNDJSON streams NDJSON rows for one source object.

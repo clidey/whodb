@@ -35,7 +35,7 @@ jobs:
     environment: deploy-apple
     steps:
       - name: Harden Runner
-        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
           egress-policy: block
           allowed-endpoints: >
@@ -94,17 +94,17 @@ jobs:
             xp.apple.com:443
 
       - name: Checkout
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Download macOS DMG
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           digest-mismatch: warn
           name: desktop-darwin-dmg
           path: desktop-builds/
 
       - name: Download macOS App Bundle (MAS)
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           digest-mismatch: warn
           name: desktop-darwin-mas-app
@@ -115,11 +115,11 @@ jobs:
       - name: Check for MAS app bundle
         id: check_app
         run: |
-          # Look for the MAS app bundle (should be WhoDB.app with proper case)
+          # Look for the MAS app bundle (WhoDB Community.app)
           APP_PATHS=(
-            "desktop-builds/WhoDB.app"
-            "desktop-builds/build/darwin/universal/WhoDB.app"
-            "desktop-builds/darwin/universal/WhoDB.app"
+            "desktop-builds/WhoDB Community.app"
+            "desktop-builds/build/darwin/universal/WhoDB Community.app"
+            "desktop-builds/darwin/universal/WhoDB Community.app"
           )
 
           APP_PATH=""
@@ -260,7 +260,7 @@ jobs:
           fi
 
       - name: Upload Mac App Store package
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mac-app-store-package
           path: "*.pkg"
@@ -284,7 +284,7 @@ jobs:
     continue-on-error: ${{ inputs.stage-only }}
     steps:
       - name: Harden Runner
-        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
           egress-policy: block
           allowed-endpoints: >
@@ -353,7 +353,7 @@ jobs:
             xp.apple.com:443
 
       - name: Checkout for scripts
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Check Apple Store credentials
         id: check_creds
@@ -377,7 +377,7 @@ jobs:
 
       - name: Download Mac App Store package
         if: steps.check_creds.outputs.has_creds == 'true'
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           digest-mismatch: warn
           name: mac-app-store-package
@@ -595,14 +595,14 @@ jobs:
                 echo "  • Verify API key ID and Issuer ID are correct"
                 echo "  • Check API key has 'App Manager' or 'Admin' role"
                 echo "  • Ensure API key hasn't been revoked"
-              elif grep -q "network" "$LOG_FILE" || grep -q "timed out" "$LOG_FILE"; then
-                echo ""
-                echo "🔍 Network error detected - will retry"
-              elif grep -q "Package already exists" "$LOG_FILE"; then
+              elif grep -q "Package already exists" "$LOG_FILE" || grep -q "ENTITY_ERROR.ATTRIBUTE.INVALID.DUPLICATE" "$LOG_FILE"; then
                 echo ""
                 echo "🔍 Package version already exists in App Store Connect"
                 echo "This may be expected if re-running the workflow"
                 UPLOAD_SUCCESS=true  # Don't fail on duplicate upload
+              elif grep -q "network" "$LOG_FILE" || grep -q "timed out" "$LOG_FILE"; then
+                echo ""
+                echo "🔍 Network error detected - will retry"
               elif grep -q "Invalid package" "$LOG_FILE" || grep -q "not valid" "$LOG_FILE"; then
                 echo ""
                 echo "🔍 Invalid package error detected"
@@ -650,7 +650,7 @@ jobs:
           echo ""
           echo "Even though the upload reported success, please verify:"
           echo "  1. Go to https://appstoreconnect.apple.com/apps"
-          echo "  2. Click on 'WhoDB'"
+          echo "  2. Click on 'WhoDB Community'"
           echo "  3. Go to 'TestFlight' or 'App Store' tab"
           echo "  4. Look for build version ${{ inputs.version }}"
           echo ""

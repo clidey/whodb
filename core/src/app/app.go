@@ -35,6 +35,7 @@ import (
 
 	"github.com/clidey/whodb/core/src"
 	"github.com/clidey/whodb/core/src/analytics"
+	"github.com/clidey/whodb/core/src/auditlog"
 	"github.com/clidey/whodb/core/src/auth"
 	"github.com/clidey/whodb/core/src/common/datadir"
 	"github.com/clidey/whodb/core/src/engine"
@@ -120,6 +121,10 @@ type AppConfig struct {
 	// Schema is the GraphQL executable schema.
 	Schema graphql.ExecutableSchema
 
+	// GraphQLAuthorization authorizes a parsed GraphQL operation before any
+	// resolver executes. CE authorization is used when this is nil.
+	GraphQLAuthorization graphql.OperationMiddleware
+
 	// HTTPHandlers maps additional HTTP paths to handlers.
 	HTTPHandlers map[string]http.Handler
 
@@ -138,6 +143,12 @@ type AppConfig struct {
 	// Analytics fields attached to every PostHog event from this instance.
 	AnalyticsDeployment string
 	AnalyticsEdition    string
+
+	// OnShutdown runs, in order, once the termination signal is received and
+	// before the HTTP server starts draining. Hooks share the shutdown deadline
+	// and must return promptly; they exist to hand off work to other
+	// instances, not to finish it.
+	OnShutdown []func(context.Context)
 }
 
 // Run starts the WhoDB server with the given configuration.
@@ -154,6 +165,9 @@ func Run(config AppConfig, staticFiles embed.FS) {
 	PopulateActiveDatabases()
 
 	defer log.CloseLogFile()
+	if !env.IsEnterpriseEdition {
+		defer auditlog.Initialize()()
+	}
 	appVersion := applicationVersion()
 	log.Alwaysf("Starting WhoDB %s (log level: %s, set WHODB_LOG_LEVEL=warn or WHODB_LOG_LEVEL=error for quieter output)", appVersion, log.GetLevel())
 
@@ -187,35 +201,17 @@ func Run(config AppConfig, staticFiles embed.FS) {
 	})
 
 	src.InitializeEngine()
-
-	// Load persisted AWS providers from disk (if any)
-	if err := settings.LoadProvidersFromFile(); err != nil {
-		log.Warnf("Failed to load persisted AWS providers: %v", err)
-	}
-
-	// Initialize AWS providers from environment variables (may add or override persisted)
-	if err := settings.InitAWSProvidersFromEnv(); err != nil {
-		log.Warnf("Failed to initialize AWS providers from environment: %v", err)
-	}
-
-	// Load persisted Azure providers from disk (if any)
-	if err := settings.LoadAzureProvidersFromFile(); err != nil {
-		log.Warnf("Failed to load persisted Azure providers: %v", err)
-	}
-
-	// Initialize Azure providers from environment variables (may add or override persisted)
-	if err := settings.InitAzureProvidersFromEnv(); err != nil {
-		log.Warnf("Failed to initialize Azure providers from environment: %v", err)
-	}
-
-	// Load persisted GCP providers from disk (if any)
-	if err := settings.LoadGCPProvidersFromFile(); err != nil {
-		log.Warnf("Failed to load persisted GCP providers: %v", err)
-	}
-
-	// Initialize GCP providers from environment variables (may add or override persisted)
-	if err := settings.InitGCPProvidersFromEnv(); err != nil {
-		log.Warnf("Failed to initialize GCP providers from environment: %v", err)
+	if !env.IsEnterpriseEdition && mode == "server" {
+		profileCount := 0
+		profiles := src.GetLoginProfiles()
+		for i := range profiles {
+			if profiles[i].Source != "builtin" {
+				profileCount++
+			}
+		}
+		if profileCount > 0 {
+			log.Warnf("Configured connection profiles grant database access to anyone who can reach this WhoDB CE instance; restrict instance access to trusted users (profiles=%d)", profileCount)
+		}
 	}
 
 	// Initialize the encrypted session store and capture its cleanup-ticker stop
@@ -223,7 +219,7 @@ func Run(config AppConfig, staticFiles embed.FS) {
 	// calls it — and is a no-op in desktop/CLI mode.
 	stopSessionCleanup := auth.EnsureSessionStore()
 
-	r := router.InitializeRouter(config.Schema, config.HTTPHandlers, config.Middlewares, config.PublicPaths, staticFiles)
+	r := router.InitializeRouter(config.Schema, config.GraphQLAuthorization, config.HTTPHandlers, config.Middlewares, config.PublicPaths, staticFiles)
 
 	port := resolvePort()
 
@@ -233,7 +229,11 @@ func Run(config AppConfig, staticFiles embed.FS) {
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      10 * time.Minute,
-		IdleTimeout:       30 * time.Second,
+		// Reverse proxies and load balancers commonly hold backend keepalive
+		// connections for up to 600s. Staying above that means we never close
+		// an idle connection the proxy is about to reuse, which would fail the
+		// request before it reaches a handler.
+		IdleTimeout: 620 * time.Second,
 	}
 
 	go func() {
@@ -254,13 +254,17 @@ func Run(config AppConfig, staticFiles embed.FS) {
 	<-quit
 	log.Info("Shutting down server...")
 
-	if stopSessionCleanup != nil {
-		stopSessionCleanup()
-	}
-
 	// Create a deadline for graceful shutdown
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
+
+	for _, hook := range config.OnShutdown {
+		hook(ctx)
+	}
+
+	if stopSessionCleanup != nil {
+		stopSessionCleanup()
+	}
 
 	// Shutdown HTTP server and close DB connections in parallel
 	var wg sync.WaitGroup

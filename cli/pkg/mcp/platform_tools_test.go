@@ -30,6 +30,8 @@ import (
 )
 
 type fakePlatformClient struct {
+	workspaceOrgID          string
+	workspaceProjectID      string
 	projectSourcesOrgID     string
 	projectSourcesProjectID string
 	sourceRowsOrgID         string
@@ -39,6 +41,8 @@ type fakePlatformClient struct {
 	sourceContentFields     []string
 	functionsFields         []string
 	functionFields          []string
+	functionRunStatuses     []string
+	functionRunPolls        int
 	folderContentsFields    []string
 	filePreviewFields       []string
 	createdSourceName       string
@@ -52,6 +56,27 @@ type fakePlatformClient struct {
 	platformQueryOperation  string
 	platformQueryVariables  map[string]any
 	platformQueryResult     any
+	// platformQueryResults answers specific operations; platformQueryCalls records every call.
+	platformQueryResults map[string]any
+	platformQueryCalls   []platformQueryCall
+
+	ontologyQueryProjectID        string
+	ontologyQueryInput            *platformapi.OntologyQueryInput
+	ontologyQueryResult           *platformapi.DatasetQueryResult
+	ontologyAggregateInput        *platformapi.OntologyAggregateInput
+	ontologyStatsProperty         string
+	ontologyDescribeEntities      []string
+	ontologyDescribeInferred      bool
+	ontologySimilarInput          *platformapi.OntologySimilarInput
+	ontologyCapabilitiesRecordKey string
+	ontologyActionPreviewInput    *platformapi.PreviewOntologyActionInput
+	ontologyExecutionsLimit       int
+	transformPreviewGraph         string
+}
+
+func (f *fakePlatformClient) SetWorkspaceContext(orgID, projectID string) {
+	f.workspaceOrgID = orgID
+	f.workspaceProjectID = projectID
 }
 
 func (f *fakePlatformClient) Me(context.Context) (*platformapi.User, error) {
@@ -74,6 +99,32 @@ func (f *fakePlatformClient) Projects(ctx context.Context, orgID string) ([]plat
 		{ID: "proj-1", OrgID: orgID, Name: "Customer", Slug: "customer", Description: "Customer data"},
 		{ID: "proj-2", OrgID: orgID, Name: "Internal", Slug: "internal"},
 	}, nil
+}
+
+func TestApplyPlatformToolSessionScopeResolvesNamesWithoutChangingSavedHost(t *testing.T) {
+	saved := config.PlatformHost{
+		URL:                "https://app.whodb.com",
+		DefaultOrgID:       "org-1",
+		DefaultOrgName:     "Clidey",
+		DefaultProjectID:   "proj-1",
+		DefaultProjectName: "Customer",
+	}
+	client := &fakePlatformClient{}
+	session := &platformToolSession{Host: saved, Client: client}
+
+	scoped, err := applyPlatformToolSessionScope(context.Background(), session, platformapi.SessionScope{Org: "acme", Project: "internal"})
+	if err != nil {
+		t.Fatalf("applyPlatformToolSessionScope() error = %v", err)
+	}
+	if scoped.Host.DefaultOrgID != "org-2" || scoped.Host.DefaultProjectID != "proj-2" {
+		t.Fatalf("scoped host = %#v", scoped.Host)
+	}
+	if client.workspaceOrgID != "org-2" || client.workspaceProjectID != "proj-2" {
+		t.Fatalf("client workspace = %s/%s", client.workspaceOrgID, client.workspaceProjectID)
+	}
+	if saved.DefaultOrgID != "org-1" || saved.DefaultProjectID != "proj-1" {
+		t.Fatalf("saved host changed = %#v", saved)
+	}
 }
 
 func (f *fakePlatformClient) ProjectSources(ctx context.Context, orgID, projectID string) ([]platformapi.Source, error) {
@@ -130,7 +181,11 @@ func (f *fakePlatformClient) DeleteSource(ctx context.Context, orgID, projectID,
 func (f *fakePlatformClient) PlatformMutation(ctx context.Context, operation string, variables map[string]any) (*platformapi.PlatformMutationResult, error) {
 	f.mutationName = operation
 	f.mutationVariables = variables
-	return &platformapi.PlatformMutationResult{Operation: operation, Data: json.RawMessage(`{"id":"result-1","name":"Result"}`)}, nil
+	result := json.RawMessage(`{"id":"result-1","name":"Result"}`)
+	if operation == "AuthorizeOAuthSecret" {
+		result = json.RawMessage(`"https://app.whodb.com/api/secrets/oauth/handoff?state=Zm9v"`)
+	}
+	return &platformapi.PlatformMutationResult{Operation: operation, Data: result}, nil
 }
 
 func (f *fakePlatformClient) UploadProjectFile(ctx context.Context, projectID string, folderID *string, filePath string) (*platformapi.ProjectFile, error) {
@@ -185,8 +240,8 @@ func testPlatformSession(client platformClient) *platformToolSession {
 
 func TestPlatformToolDefinitions(t *testing.T) {
 	tools := platformToolDefinitions()
-	if len(tools) != 119 {
-		t.Fatalf("len(platformToolDefinitions()) = %d, want 119", len(tools))
+	if len(tools) != 184 {
+		t.Fatalf("len(platformToolDefinitions()) = %d, want 184", len(tools))
 	}
 	for _, tool := range tools {
 		if tool.Annotations == nil {
@@ -205,10 +260,59 @@ func TestHandlePlatformSetupStatusReportsLoginCommandWithoutConfig(t *testing.T)
 	if output.Status != "needs_login" || output.Authenticated {
 		t.Fatalf("setup status = %#v, want needs_login without auth", output)
 	}
-	for _, expected := range []string{"whodb-cli login --host https://app.whodb.com", "whodb-cli use --host https://app.whodb.com --org <org> --project <project>"} {
+	for _, expected := range []string{"whodb login --host https://app.whodb.com", "whodb use --host https://app.whodb.com --org <org> --project <project>"} {
 		if !slices.Contains(output.Commands, expected) {
 			t.Fatalf("commands = %#v, want %q", output.Commands, expected)
 		}
+	}
+}
+
+func TestHandlePlatformSetupStatusUsesProcessScopeWithoutChangingGlobalDefaults(t *testing.T) {
+	setupTestEnv(t)
+	t.Setenv(platformapi.SessionHostEnv, "http://localhost:8080")
+	t.Setenv(platformapi.SessionOrgEnv, "acme")
+	t.Setenv(platformapi.SessionProjectEnv, "analysis")
+
+	_, output, err := HandlePlatformSetupStatus(context.Background(), nil, PlatformSetupStatusInput{})
+	if err != nil {
+		t.Fatalf("HandlePlatformSetupStatus() error = %v", err)
+	}
+	if output.Host != "http://localhost:8080" || output.OrgSelector != "acme" || output.ProjectSelector != "analysis" {
+		t.Fatalf("setup status scope = %#v", output)
+	}
+	if !output.WorkspaceSelected || output.Status != "needs_login" {
+		t.Fatalf("setup status = %#v, want scoped workspace awaiting login", output)
+	}
+	if len(output.Commands) != 1 || output.Commands[0] != "whodb login --host http://localhost:8080" {
+		t.Fatalf("commands = %#v, want only the scoped host login command", output.Commands)
+	}
+}
+
+func TestHandlePlatformSetupStatusRejectsPartialProcessScope(t *testing.T) {
+	setupTestEnv(t)
+	t.Setenv(platformapi.SessionOrgEnv, "acme")
+
+	_, output, err := HandlePlatformSetupStatus(context.Background(), nil, PlatformSetupStatusInput{})
+	if err != nil {
+		t.Fatalf("HandlePlatformSetupStatus() error = %v", err)
+	}
+	if output.Status != "config_error" || !strings.Contains(output.Error, platformapi.SessionProjectEnv) {
+		t.Fatalf("setup status = %#v, want partial-scope configuration error", output)
+	}
+}
+
+func TestApplyPlatformSessionScopeToSetupStatusClearsSavedWorkspace(t *testing.T) {
+	output := PlatformSetupStatusOutput{
+		OrgID: "saved-org", OrgName: "Saved org",
+		ProjectID: "saved-project", ProjectName: "Saved project",
+	}
+	applyPlatformSessionScopeToSetupStatus(&output, platformapi.SessionScope{Org: "acme", Project: "analysis"})
+
+	if output.OrgID != "" || output.OrgName != "" || output.ProjectID != "" || output.ProjectName != "" {
+		t.Fatalf("saved workspace leaked into scoped status: %#v", output)
+	}
+	if output.OrgSelector != "acme" || output.ProjectSelector != "analysis" || !output.WorkspaceSelected {
+		t.Fatalf("scoped status = %#v", output)
 	}
 }
 
@@ -243,10 +347,10 @@ func TestHandlePlatformDoctorIncludesSetupGuidanceOnSessionError(t *testing.T) {
 	if output.Error != "not logged in" {
 		t.Fatalf("doctor error = %q, want loader error", output.Error)
 	}
-	if len(output.Commands) == 0 || !strings.Contains(output.Commands[0], "whodb-cli login") {
+	if len(output.Commands) == 0 || !strings.Contains(output.Commands[0], "whodb login") {
 		t.Fatalf("doctor commands = %#v, want login command", output.Commands)
 	}
-	if !strings.Contains(strings.Join(output.NextSteps, " "), "whodb-cli login") {
+	if !strings.Contains(strings.Join(output.NextSteps, " "), "whodb login") {
 		t.Fatalf("doctor next steps = %#v, want login guidance", output.NextSteps)
 	}
 }
@@ -284,7 +388,7 @@ func TestHandlePlatformSourcesReportsMissingWorkspaceAction(t *testing.T) {
 	if err != nil {
 		t.Fatalf("HandlePlatformSources() error = %v", err)
 	}
-	want := "whodb-cli use --host https://app.whodb.com --org <org> --project <project>"
+	want := "whodb use --host https://app.whodb.com --org <org> --project <project>"
 	if !strings.Contains(output.Error, want) {
 		t.Fatalf("output.Error = %q, want %q", output.Error, want)
 	}
@@ -451,6 +555,23 @@ func TestHandlePlatformSourceRowsCapsLimit(t *testing.T) {
 	}
 }
 
+func TestParsePlatformRequiredRefUsesGraphQLEnumKind(t *testing.T) {
+	ref, err := parsePlatformRequiredRef("table:public.users")
+	if err != nil {
+		t.Fatalf("parsePlatformRequiredRef() error = %v", err)
+	}
+	if ref.Kind != "Table" {
+		t.Fatalf("ref.Kind = %q, want Table", ref.Kind)
+	}
+	item, err := parsePlatformRequiredRef("item:notes/report.txt")
+	if err != nil {
+		t.Fatalf("parsePlatformRequiredRef() item error = %v", err)
+	}
+	if item.Kind != "Item" || len(item.Path) != 2 || item.Path[0] != "notes" || item.Path[1] != "report.txt" {
+		t.Fatalf("item ref = %#v, want Item notes/report.txt", item)
+	}
+}
+
 func TestHandlePlatformSourceDeleteAllowWriteExecutesImmediately(t *testing.T) {
 	client := &fakePlatformClient{}
 	withPlatformSessionLoader(t, func(context.Context) (*platformToolSession, error) {
@@ -469,6 +590,40 @@ func TestHandlePlatformSourceDeleteAllowWriteExecutesImmediately(t *testing.T) {
 	}
 	if output.Status != "ok" || client.deletedSourceID != "src-1" {
 		t.Fatalf("output/client = %#v deleted=%q, want immediate delete", output, client.deletedSourceID)
+	}
+}
+
+func TestOAuthConsentRequiresConfirmationAndReturnsOneTimeLink(t *testing.T) {
+	client := &fakePlatformClient{}
+	withPlatformSessionLoader(t, func(context.Context) (*platformToolSession, error) {
+		return testPlatformSession(client), nil
+	})
+	ctx := context.Background()
+	input := PlatformGenericWriteInput{Resource: "oauth_secret", Action: "authorize", ID: "secret-1"}
+	_, preview, err := handlePlatformGenericWrite(ctx, "whodb_platform_action", input, "action", true)
+	if err != nil || preview.Error != "" || !preview.ConfirmationRequired || preview.AuthorizationURL != "" || client.mutationName != "" {
+		t.Fatalf("OAuth authorization ran before confirmation: %#v, %v", preview, err)
+	}
+	if preview.ConfirmationPreview == nil || !strings.Contains(preview.ConfirmationPreview.Summary, "secret-1") {
+		t.Fatal("OAuth authorization preview did not identify the secret")
+	}
+	action := &PendingPlatformAction{
+		Operation: "AuthorizeOAuthSecret", Mutation: "AuthorizeOAuthSecret",
+		Resource: "oauth_secret", Action: "authorize", Host: "https://app.whodb.com",
+		OrgID: "org-1", ProjectID: "proj-1", Variables: map[string]any{"id": "secret-1", "projectId": "proj-1"},
+	}
+	confirmed, err := executePendingPlatformAction(ctx, action, "oauth-test")
+	if err != nil || len(confirmed.Columns) != 1 || confirmed.Columns[0] != "authorization_url" ||
+		len(confirmed.Rows) != 1 || confirmed.Rows[0][0] != "https://app.whodb.com/api/secrets/oauth/handoff?state=Zm9v" {
+		t.Fatalf("no usable OAuth authorization link: %#v, %v", confirmed, err)
+	}
+	if client.mutationName != "AuthorizeOAuthSecret" || client.mutationVariables["projectId"] != "proj-1" || client.mutationVariables["id"] != "secret-1" {
+		t.Fatalf("OAuth authorization targeted the wrong secret: %#v", client.mutationVariables)
+	}
+	input.IdempotencyKey = "old-consent-attempt"
+	_, rejected, err := handlePlatformGenericWrite(ctx, "whodb_platform_action", input, "action", true)
+	if err != nil || !strings.Contains(rejected.Error, "one-time URL") {
+		t.Fatalf("OAuth authorization allowed idempotency replay: %#v, %v", rejected, err)
 	}
 }
 
@@ -567,7 +722,7 @@ func TestHandlePlatformGenericFolderDeleteConfirmsNestedDeletion(t *testing.T) {
 	}
 }
 
-func TestHandlePlatformGenericFileUploadConfirmWritesRedactsPreview(t *testing.T) {
+func TestHandlePlatformGenericFileUploadConfirmWritesShowsSourcePath(t *testing.T) {
 	client := &fakePlatformClient{}
 	withPlatformSessionLoader(t, func(context.Context) (*platformToolSession, error) {
 		return testPlatformSession(client), nil
@@ -587,18 +742,19 @@ func TestHandlePlatformGenericFileUploadConfirmWritesRedactsPreview(t *testing.T
 	if !output.ConfirmationRequired || output.ConfirmationToken == "" {
 		t.Fatalf("output = %#v, want confirmation token", output)
 	}
+	t.Cleanup(func() { consumePendingPlatformAction(output.ConfirmationToken) })
 	raw, err := json.Marshal(output)
 	if err != nil {
 		t.Fatalf("json.Marshal(output) error = %v", err)
 	}
-	if strings.Contains(string(raw), "/tmp/private.csv") {
-		t.Fatalf("confirmation preview leaked local file path: %s", raw)
+	if !strings.Contains(string(raw), "/tmp/private.csv") {
+		t.Fatalf("confirmation preview omitted local file path: %s", raw)
 	}
 	if output.ConfirmationPreview == nil || output.ConfirmationPreview.Resource != "file" || output.ConfirmationPreview.Action != "upload" {
 		t.Fatalf("preview = %#v, want file upload preview", output.ConfirmationPreview)
 	}
-	if output.ConfirmationPreview.Summary != "Upload file" {
-		t.Fatalf("preview summary = %q, want generic upload summary", output.ConfirmationPreview.Summary)
+	if output.ConfirmationPreview.Summary != `Upload file "/tmp/private.csv"` {
+		t.Fatalf("preview summary = %q, want upload source path", output.ConfirmationPreview.Summary)
 	}
 	if client.mutationName != "" {
 		t.Fatalf("mutation executed in confirm-writes mode: %q", client.mutationName)
@@ -689,6 +845,57 @@ func TestHandlePlatformCreateDatasetTypedConfirmWrites(t *testing.T) {
 	}
 }
 
+func TestHandlePlatformCreateDatasetSourceObjectRefAllowWrite(t *testing.T) {
+	client := &fakePlatformClient{}
+	withPlatformSessionLoader(t, func(context.Context) (*platformToolSession, error) {
+		return testPlatformSession(client), nil
+	})
+
+	_, output, err := handlePlatformCreateDataset(context.Background(), PlatformCreateDatasetInput{
+		Name:            "Spam Emails",
+		SourceID:        "src-1",
+		SourceObjectRef: "Collection:Spam",
+	}, false)
+	if err != nil {
+		t.Fatalf("handlePlatformCreateDataset() error = %v", err)
+	}
+	if output.Error != "" {
+		t.Fatalf("handlePlatformCreateDataset() output error = %q", output.Error)
+	}
+	if output.ConfirmationRequired {
+		t.Fatalf("ConfirmationRequired = true, want false in allow-write mode")
+	}
+	ref, ok := client.mutationVariables["input"].(map[string]any)["sourceObjectRef"].(map[string]any)
+	if !ok {
+		t.Fatalf("mutationVariables = %#v, want sourceObjectRef map", client.mutationVariables)
+	}
+	if ref["Kind"] != "Collection" {
+		t.Fatalf("sourceObjectRef.Kind = %#v, want Collection", ref["Kind"])
+	}
+	path, ok := ref["Path"].([]any)
+	if !ok || len(path) != 1 || path[0] != "Spam" {
+		t.Fatalf("sourceObjectRef.Path = %#v, want [Spam]", ref["Path"])
+	}
+}
+
+func TestHandlePlatformCreateDatasetInvalidSourceObjectRef(t *testing.T) {
+	client := &fakePlatformClient{}
+	withPlatformSessionLoader(t, func(context.Context) (*platformToolSession, error) {
+		return testPlatformSession(client), nil
+	})
+
+	_, output, err := handlePlatformCreateDataset(context.Background(), PlatformCreateDatasetInput{
+		Name:            "Spam Emails",
+		SourceObjectRef: "not-a-valid-ref",
+	}, false)
+	if err != nil {
+		t.Fatalf("handlePlatformCreateDataset() error = %v", err)
+	}
+	if output.Error == "" {
+		t.Fatal("output.Error = \"\", want validation error for malformed source_object_ref")
+	}
+}
+
 func TestHandlePlatformOntologyRecordTypedAllowWriteUsesEntityID(t *testing.T) {
 	client := &fakePlatformClient{}
 	withPlatformSessionLoader(t, func(context.Context) (*platformToolSession, error) {
@@ -720,17 +927,17 @@ func TestHandlePlatformOntologyRecordTypedAllowWriteUsesEntityID(t *testing.T) {
 func TestHandlePlatformSourcesReportsActionableLoginError(t *testing.T) {
 	setupTestEnv(t)
 	withPlatformSessionLoader(t, func(context.Context) (*platformToolSession, error) {
-		return nil, errors.New("hosted WhoDB is not logged in for https://app.whodb.com. Run: whodb-cli login --host https://app.whodb.com")
+		return nil, errors.New("hosted WhoDB is not logged in for https://app.whodb.com. Run: whodb login --host https://app.whodb.com")
 	})
 
 	_, output, err := HandlePlatformSources(context.Background(), nil, PlatformSourcesInput{})
 	if err != nil {
 		t.Fatalf("HandlePlatformSources() error = %v", err)
 	}
-	if output.Error == "" || !containsAll(output.Error, "whodb-cli login", "app.whodb.com") {
+	if output.Error == "" || !containsAll(output.Error, "whodb login", "app.whodb.com") {
 		t.Fatalf("output error = %q, want login guidance", output.Error)
 	}
-	assertPlatformSetupGuidance(t, output.PlatformSetupGuidance, "needs_login", "whodb-cli login --host https://app.whodb.com")
+	assertPlatformSetupGuidance(t, output.PlatformSetupGuidance, "needs_login", "whodb login --host https://app.whodb.com")
 }
 
 func TestHandlePlatformProjectHealthReportsSetupGuidanceOnSessionError(t *testing.T) {
@@ -746,7 +953,7 @@ func TestHandlePlatformProjectHealthReportsSetupGuidanceOnSessionError(t *testin
 	if output.Error == "" {
 		t.Fatal("HandlePlatformProjectHealth() output error is empty, want session error")
 	}
-	assertPlatformSetupGuidance(t, output.PlatformSetupGuidance, "needs_login", "whodb-cli login --host https://app.whodb.com")
+	assertPlatformSetupGuidance(t, output.PlatformSetupGuidance, "needs_login", "whodb login --host https://app.whodb.com")
 }
 
 func TestHandlePlatformGenericWriteReportsSetupGuidanceOnSessionError(t *testing.T) {
@@ -765,7 +972,7 @@ func TestHandlePlatformGenericWriteReportsSetupGuidanceOnSessionError(t *testing
 	if output.Error == "" {
 		t.Fatal("handlePlatformGenericWrite() output error is empty, want session error")
 	}
-	assertPlatformSetupGuidance(t, output.PlatformSetupGuidance, "needs_login", "whodb-cli login --host https://app.whodb.com")
+	assertPlatformSetupGuidance(t, output.PlatformSetupGuidance, "needs_login", "whodb login --host https://app.whodb.com")
 }
 
 func TestHandlePlatformSourceConfigRedactsSecrets(t *testing.T) {
@@ -981,7 +1188,7 @@ func TestHandlePlatformConfirmReportsSetupGuidanceOnSessionError(t *testing.T) {
 	if output.Error == "" {
 		t.Fatal("HandlePlatformConfirm() output error is empty, want session error")
 	}
-	assertPlatformSetupGuidance(t, output.PlatformSetupGuidance, "needs_login", "whodb-cli login --host https://app.whodb.com")
+	assertPlatformSetupGuidance(t, output.PlatformSetupGuidance, "needs_login", "whodb login --host https://app.whodb.com")
 }
 
 func assertPlatformSetupGuidance(t *testing.T, guidance PlatformSetupGuidance, wantStatus, wantCommand string) {
@@ -999,13 +1206,13 @@ func assertPlatformSetupGuidance(t *testing.T, guidance PlatformSetupGuidance, w
 
 func clearPendingPlatformActions(t *testing.T) {
 	t.Helper()
-	platformPendingMutex.Lock()
-	pendingPlatformActions = map[string]*PendingPlatformAction{}
-	platformPendingMutex.Unlock()
+	defaultPlatformState.mu.Lock()
+	defaultPlatformState.Pending = map[string]*PendingPlatformAction{}
+	defaultPlatformState.mu.Unlock()
 	t.Cleanup(func() {
-		platformPendingMutex.Lock()
-		pendingPlatformActions = map[string]*PendingPlatformAction{}
-		platformPendingMutex.Unlock()
+		defaultPlatformState.mu.Lock()
+		defaultPlatformState.Pending = map[string]*PendingPlatformAction{}
+		defaultPlatformState.mu.Unlock()
 	})
 }
 

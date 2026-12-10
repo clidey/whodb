@@ -26,6 +26,7 @@ export type AnalyticsRuntimeContext = {
     buildEnvironment: string;
     appType: string;
     platform: string;
+    appVersion: string;
     deployment?: string | null;
 };
 
@@ -58,21 +59,44 @@ const isSafePropertyKey = (key: string) => {
     return SAFE_ANALYTICS_PROPERTY_KEYS.has(key) || SAFE_ANALYTICS_PROPERTY_SUFFIXES.some(suffix => key.endsWith(suffix));
 };
 
+const STACK_LOCATION_PATTERN = /([^/\\\s()]+\.[cm]?js):(\d+):(\d+)/;
+
+/**
+ * Reduces an error stack to the bundle file name, line and column of the first
+ * in-app frame, e.g. "index-abc123.js:120:45". Frames from other origins and the
+ * message line are skipped so no URL, origin or message text is reported.
+ */
+export const summarizeErrorLocation = (stack: unknown, origin: string): string | undefined => {
+    if (typeof stack !== 'string' || !origin) {
+        return undefined;
+    }
+    for (const line of stack.split('\n')) {
+        if (!line.includes(origin)) {
+            continue;
+        }
+        const match = STACK_LOCATION_PATTERN.exec(line);
+        if (match) {
+            return `${match[1]}:${match[2]}:${match[3]}`;
+        }
+    }
+    return undefined;
+};
+
+/** Returns the innermost component name from a React component stack. */
+export const summarizeComponentStack = (componentStack: unknown): string | undefined => {
+    if (typeof componentStack !== 'string') {
+        return undefined;
+    }
+    const match = /^\s*(?:at\s+|in\s+)([A-Za-z_$][\w$.]*)/m.exec(componentStack.trim());
+    return match?.[1];
+};
+
 /** Sanitizes event properties and attaches non-sensitive runtime context. */
 export const sanitizeAnalyticsProperties = (
     properties: Record<string, unknown> | undefined,
     context: AnalyticsRuntimeContext
 ): Record<string, SafeAnalyticsPropertyValue> => {
-    const base: Record<string, SafeAnalyticsPropertyValue> = {
-        source: 'web',
-        build_edition: context.buildEdition,
-        build_environment: context.buildEnvironment,
-        app_type: context.appType,
-        platform: context.platform,
-    };
-    if (context.deployment) {
-        base.deployment = context.deployment;
-    }
+    const base: Record<string, SafeAnalyticsPropertyValue> = {};
 
     for (const [key, value] of Object.entries(properties ?? {})) {
         if (!isSafePropertyKey(key)) {
@@ -82,6 +106,20 @@ export const sanitizeAnalyticsProperties = (
         if (safeValue !== undefined) {
             base[key] = safeValue;
         }
+    }
+    Object.assign(base, {
+        source: 'web',
+        build_edition: context.buildEdition,
+        build_environment: context.buildEnvironment,
+        app_type: context.appType,
+        platform: context.platform,
+        app_version: context.appVersion,
+        client_type: context.appType === 'desktop' ? 'desktop' : context.appType === 'mobile' ? 'mobile' : 'browser',
+    });
+    if (context.deployment) {
+        base.deployment = context.deployment;
+    } else {
+        delete base.deployment;
     }
     return base;
 };

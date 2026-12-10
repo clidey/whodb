@@ -39,9 +39,17 @@ import {
     SheetContent,
     Separator,
     SheetFooter,
-    toast
-} from "@clidey/ux";
-import { SearchSelect } from "./ux";
+    toast,
+    IconRefresh as ArrowPathIcon,
+    IconExternal as ArrowTopRightOnSquareIcon,
+    IconChevronDown as ChevronDownIcon,
+    IconAlertCircle as ExclamationCircleIcon,
+    IconLock as LockClosedIcon,
+    IconPlusCircle as PlusCircleIcon,
+    IconAi as SparklesIcon,
+    IconTrash as TrashIcon,
+    SearchSelect,
+} from '@clidey/ux';
 import type { FC, ReactElement, ReactNode} from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { GetAiModelsDocument, GetAiProvidersDocument } from "@graphql";
@@ -49,23 +57,11 @@ import { AIModelsActions, availableExternalModelTypes, type IAIModelType } from 
 import { useAppDispatch, useAppSelector } from "../store/hooks";
 import { findAIProviderCatalogEntry } from "../config/ai-provider-catalog";
 import { ensureModelsArray, ensureModelTypesArray } from "../utils/ai-models-helper";
-import { ExternalLink } from "../utils/external-links";
 import { v4 as uuidv4 } from 'uuid';
 import { useTranslation } from "../hooks/use-translation";
 import { getAIProviderOverrides } from "../config/ai-provider-registry";
 import { persistAISelection } from "../config/ai-persistence";
-import {
-    ArrowPathIcon,
-    ArrowTopRightOnSquareIcon,
-    CheckCircleIcon,
-    ChevronDownIcon,
-    ExclamationCircleIcon,
-    LockClosedIcon,
-    PlusCircleIcon,
-    SparklesIcon,
-    TrashIcon,
-    XMarkIcon
-} from "./heroicons";
+import { ExternalLink } from "../utils/external-links";
 import { Icons } from "./icons";
 
 export const externalModelTypes = availableExternalModelTypes.map((model) => ({
@@ -304,6 +300,13 @@ export const useAI = () => {
             return;
         }
 
+        if (finalModelTypes.length === 0) {
+            dispatch(AIModelsActions.setCurrentModelType({ id: "" }));
+            dispatch(AIModelsActions.setModels([]));
+            dispatch(AIModelsActions.setCurrentModel(undefined));
+            return;
+        }
+
         // Restore selection if available
         let selectedProvider = currentType && finalModelTypes.some(m => m.id === currentType.id)
             ? currentType
@@ -431,12 +434,15 @@ export const useAI = () => {
     }
 }
 
+/** Renders provider and model selection with provider management actions. */
 export const AIProvider: FC<ReturnType<typeof useAI> & {
     disableNewChat?: boolean;
     disableClear?: boolean;
     onClear?: () => void;
     onAddExternalModel?: () => void;
     footerAction?: ReactNode;
+    /** Keeps the provider and model on one row, truncating long names. */
+    inlineSelectors?: boolean;
 }> = ({
     modelType,
     modelTypes: _modelTypes,
@@ -462,6 +468,7 @@ export const AIProvider: FC<ReturnType<typeof useAI> & {
     onClear,
     onAddExternalModel,
     footerAction,
+    inlineSelectors = false,
 }) => {
     const { t } = useTranslation('components/ai');
     const newUIEnabled = useAppSelector(state => state.settings.newUIEnabled);
@@ -603,40 +610,17 @@ export const AIProvider: FC<ReturnType<typeof useAI> & {
 
     return <div className="flex w-full min-w-0 flex-col gap-4" data-testid="ai-provider">
         <Sheet open={addExternalModel} onOpenChange={setAddExternalModel}>
-            <SheetContent className={cn("max-w-md mx-auto w-full flex flex-col gap-4", {
-                "px-8 py-10": !newUIEnabled,
-            })} footer={
-                <SheetFooter className="p-0">
-                    <div className="text-xs text-neutral-500 flex flex-col gap-2">
-                        <div className="font-bold">{t('localSetup')}</div>
-                        <div>
-                            {t('ollamaSetupText').split('<0>')[0]}
-                            <ExternalLink href="https://ollama.com/" className="font-semibold underline text-blue-600 hover:text-blue-800">Ollama</ExternalLink>
-                            {t('ollamaSetupText').split('</0>')[1]}
-                        </div>
-                        <div className="font-semibold">{t('downloadingModel')}</div>
-                        <div>
-                            {t('ollamaDownloadText').split('<0>')[0]}
-                            <ExternalLink href="https://ollama.com/library/llama3.1" className="font-semibold underline text-blue-600 hover:text-blue-800">Llama3.1 8b</ExternalLink>
-                            {t('ollamaDownloadText').split('</0>')[1]}
-                        </div>
-                        <div className="font-mono bg-neutral-100 dark:bg-neutral-900 rounded px-2 py-1 mb-1">
-                            {t('ollamaRunCommand')}
-                        </div>
-                        <div>
-                            {t('ollamaDocsText')}
-                        </div>
-                        <Button variant="secondary" className="w-full mt-2" onClick={handleOpenDocs}>
-                            {t('docs')}
-                            <ArrowTopRightOnSquareIcon className="w-4 h-4" />
-                        </Button>
-                    </div>
+            <SheetContent className="ce-provider-sheet max-w-md w-full flex flex-col gap-4" footer={
+                <SheetFooter className="ce-provider-sheet-footer">
+                    <span>{t('storedLocally')}</span>
+                    <Button onClick={handleCloseExternalModel} data-testid="external-model-cancel" variant="outline">{t('cancel')}</Button>
+                    <Button onClick={handleExternalModelSubmit} disabled={getAIModelsLoading} data-testid="external-model-submit">{t('addProvider')}</Button>
                 </SheetFooter>
             }>
                 <div className="flex flex-col gap-4">
-                    <div className="text-lg font-semibold mb-2">{t('addExternalModel')}</div>
+                    <div className="ce-provider-sheet-heading"><small>{t('providerEyebrow')}</small><h2>{t('addProvider')}</h2></div>
                     <div className="flex flex-col gap-2">
-                        <Label>{t('modelType')}</Label>
+                        <Label>{t('providerLabel')}</Label>
                         <Select
                             value={externalModelType}
                             onValueChange={handleExternalModelChange}
@@ -657,49 +641,55 @@ export const AIProvider: FC<ReturnType<typeof useAI> & {
                         </Select>
                     </div>
                     <div className="flex flex-col gap-2">
-                        <Label>{t('name')}</Label>
+                        <Label>{t('providerName')}</Label>
                         <Input
                             value={externalModelName ?? ""}
                             onChange={e =>{  setExternalModelName(e.target.value); }}
                             placeholder={externalModelType}
                         />
+                        <p className="ce-provider-hint">{t('providerNameHint')}</p>
                     </div>
                     <div className="flex flex-col gap-2">
-                        <Label>{t('token')}</Label>
+                        <Label>{t('apiKey')}</Label>
                         <Input
                             value={externalModelToken ?? ""}
                             onChange={e =>{  setExternalModelToken(e.target.value); }}
                             type="password"
                         />
+                        <p className="ce-provider-hint">{t('localProviderHint')}</p>
                     </div>
-                </div>
-                <div className="flex items-center gap-sm self-end mt-4">
-                    <Button
-                        onClick={handleCloseExternalModel}
-                        data-testid="external-model-cancel"
-                        variant="secondary"
-                    >
-                        <XMarkIcon className="w-4 h-4" /> {t('cancel')}
-                    </Button>
-                    <Button
-                        onClick={handleExternalModelSubmit}
-                        disabled={getAIModelsLoading}
-                        data-testid="external-model-submit"
-                    >
-                        <CheckCircleIcon className="w-4 h-4" /> {t('submit')}
-                    </Button>
+                    <div className="ce-provider-local-setup flex flex-col gap-2 text-xs text-muted-foreground" data-testid="ollama-setup-help">
+                        <div className="font-bold">{t('localSetup')}</div>
+                        <div>
+                            {t('ollamaSetupText').split('<0>')[0]}
+                            <ExternalLink href="https://ollama.com/" className="font-semibold underline text-primary hover:text-primary/80">Ollama</ExternalLink>
+                            {t('ollamaSetupText').split('</0>')[1]}
+                        </div>
+                        <div className="font-semibold">{t('downloadingModel')}</div>
+                        <div>
+                            {t('ollamaDownloadText').split('<0>')[0]}
+                            <ExternalLink href="https://ollama.com/library/llama3.1" className="font-semibold underline text-primary hover:text-primary/80">Llama3.1 8b</ExternalLink>
+                            {t('ollamaDownloadText').split('</0>')[1]}
+                        </div>
+                        <code className="font-mono bg-muted rounded px-2 py-1 w-fit">{t('ollamaRunCommand')}</code>
+                        <div>{t('ollamaDocsText')}</div>
+                        <Button variant="secondary" className="w-fit" onClick={handleOpenDocs}>
+                            {t('docs')}
+                            <ArrowTopRightOnSquareIcon className="w-4 h-4" />
+                        </Button>
+                    </div>
                 </div>
             </SheetContent>
         </Sheet>
         <div className="flex w-full flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap gap-2">
+            <div className={cn("flex flex-wrap gap-2", inlineSelectors && "min-w-0 flex-1 flex-nowrap")}>
                 <SearchSelect
                     options={modelTypesDropdownItems.map(item => ({
                         value: item.id,
                         label: item.label,
                         icon: item.icon,
                         rightIcon: <span className="flex items-center gap-1">
-                            {unavailableProviders.has(item.id) && <span title={t('providerUnavailable')}><ExclamationCircleIcon className="w-3 h-3 text-amber-500" /></span>}
+                            {unavailableProviders.has(item.id) && <span title={t('providerUnavailable')}><ExclamationCircleIcon className="w-3 h-3 text-[var(--brand-readable)]" /></span>}
                             {item.extra?.isEnvironmentDefined && <span title={t('environmentDefined')}><LockClosedIcon className="w-3 h-3 text-muted-foreground" /></span>}
                         </span>,
                     }))}
@@ -737,6 +727,7 @@ export const AIProvider: FC<ReturnType<typeof useAI> & {
                         )
                     }
                     rightIcon={<ChevronDownIcon className="w-4 h-4" />}
+                    className={cn("w-auto", inlineSelectors && "min-w-0 flex-1")}
                     buttonProps={{
                         "data-testid": "ai-provider-select",
                     }}
@@ -747,9 +738,8 @@ export const AIProvider: FC<ReturnType<typeof useAI> & {
                         size="sm"
                         onClick={() =>{  retryProvider(modelType.id); }}
                         title={t('providerUnavailable')}
-                        className="px-2"
                     >
-                        <ArrowPathIcon className="w-4 h-4 text-amber-500" />
+                        <ArrowPathIcon className="w-4 h-4 text-[var(--brand-readable)]" />
                     </Button>
                 )}
                 {!(modelType && unavailableProviders.has(modelType.id)) && (
@@ -769,6 +759,7 @@ export const AIProvider: FC<ReturnType<typeof useAI> & {
                         side="right"
                         align="start"
                         rightIcon={<ChevronDownIcon className="w-4 h-4" />}
+                        className={cn("w-auto", inlineSelectors && "min-w-0 flex-1")}
                         buttonProps={{
                             "data-testid": "ai-model-select",
                         }}
@@ -786,12 +777,12 @@ export const AIProvider: FC<ReturnType<typeof useAI> & {
                 {footerAction}
                 <div className="ml-auto">
                     <AlertDialog>
-                        <AlertDialogTrigger asChild>
+                        <AlertDialogTrigger>
                             <Button
                                 data-testid="chat-delete-provider"
                                 variant="secondary"
                                 className={cn({
-                                    "hidden": disableNewChat ?? modelType?.isEnvironmentDefined ?? modelType?.isPlatformProvider,
+                                    "hidden": modelType?.isEnvironmentDefined ?? modelType?.isPlatformProvider,
                                 })}
                             >
                                 <TrashIcon className="w-4 h-4" /> {t('deleteProvider')}

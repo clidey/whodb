@@ -24,9 +24,10 @@ import {getStoredConsentState, optInUser, optOutUser, resetAnalyticsIdentity} fr
 import {getRoutes, PrivateRoute, PublicRoutes} from './config/routes';
 import {getRegisteredPublicRoutes, getRegisteredScopedRoutes, getScopedLayout} from './config/route-registry';
 import {NavigateToDefault} from "./pages/chat/default-chat-route";
+import {NotFoundPage} from "./pages/not-found/not-found-page";
 import {useAppDispatch, useAppSelector} from "./store/hooks";
 import {SettingsActions} from "./store/settings";
-import {settingsDefaults} from "./config/features";
+import {featureFlags, settingsDefaults} from "./config/features";
 import {useThemeCustomization} from "./hooks/use-theme-customization";
 import {useDesktopMenu} from "./hooks/useDesktop";
 import {useSidebarShortcuts} from "./hooks/useSidebarShortcuts";
@@ -38,13 +39,19 @@ import {ServerDownOverlay, DatabaseDownOverlay} from "./components/health/health
 import {HealthActions} from "./store/health";
 import {PageTitleUpdater} from "./hooks/use-page-title";
 import {getEdition} from "./config/edition";
+import {LoadingPage} from "./components/loading";
+import {LanguageSwitchOverlay} from "./components/language-switch";
+import {useTranslation} from "./hooks/use-translation";
+import {SourceImport} from "./components/source-import";
 
 export const App = () => {
+    const {t} = useTranslation('common');
     const [updateSettings] = useMutation(UpdateSettingsDocument);
     const {data: settingsConfigData} = useQuery(SettingsConfigDocument);
     const dispatch = useAppDispatch();
   const metricsEnabled = useAppSelector(state => state.settings.metricsEnabled);
   const authStatus = useAppSelector(state => state.auth.status);
+  const serverStatus = useAppSelector(state => state.health.serverStatus);
   const settingsConfig = settingsConfigData?.SettingsConfig;
   const newUIEnabled = settingsDefaults.newUIEnabled === true || settingsConfig?.EnableNewUI === true;
   const telemetryRequired = getEdition() === 'ee';
@@ -72,14 +79,6 @@ export const App = () => {
           document.body.classList.remove('whodb-new-ui-enabled');
       };
   }, [dispatch, newUIEnabled]);
-
-  useEffect(() => {
-      if (!settingsConfig) return;
-      dispatch(SettingsActions.setCloudProvidersEnabled(settingsConfig.CloudProvidersEnabled));
-      dispatch(SettingsActions.setAWSProviderEnabled(settingsConfig.AWSProviderEnabled));
-      dispatch(SettingsActions.setAzureProviderEnabled(settingsConfig.AzureProviderEnabled));
-      dispatch(SettingsActions.setGCPProviderEnabled(settingsConfig.GCPProviderEnabled));
-  }, [dispatch, settingsConfig]);
 
   useEffect(() => {
       if (telemetryRequired) {
@@ -149,7 +148,10 @@ export const App = () => {
   // Start health check service when user logs in, stop when they log out
 
   useEffect(() => {
-    if (authStatus === 'logged-in') {
+    if (!featureFlags.healthMonitoring) {
+      return;
+    }
+    if (authStatus === 'logged-in' || serverStatus === 'error') {
       healthCheckService.start();
     } else {
       healthCheckService.stop();
@@ -157,19 +159,26 @@ export const App = () => {
       dispatch(HealthActions.resetHealth());
     }
 
-    return () => {
-      healthCheckService.stop();
-    };
-  }, [authStatus, dispatch]);
+  }, [authStatus, serverStatus, dispatch]);
+
+  useEffect(() => () => {
+    healthCheckService.stop();
+  }, []);
 
   return (
     <TourProvider>
-      {createPortal(<Toaster position="bottom-center" />, document.body)}
+      {createPortal(<Toaster position="bottom-right" richColors={false} toastOptions={{closeButtonAriaLabel: t('close')}} />, document.body)}
+      <LanguageSwitchOverlay />
       <div className="h-[100vh] w-[100vw]" id="whodb-app-container">
         {KeyboardShortcutsHelpModal}
         {CommandPaletteModal}
-        <ServerDownOverlay />
-        <DatabaseDownOverlay />
+        <SourceImport />
+        {featureFlags.healthMonitoring && (
+          <>
+            <ServerDownOverlay />
+            <DatabaseDownOverlay />
+          </>
+        )}
         <PageTitleUpdater />
         <Routes>
           <Route path="/" element={<PrivateRoute />}>
@@ -178,10 +187,11 @@ export const App = () => {
               const scopedRoutes = getRegisteredScopedRoutes();
               if (layout && scopedRoutes.length > 0) {
                 return (
-                  <Route path={layout.pathPattern} element={<Suspense fallback={null}><layout.lazyComponent /></Suspense>}>
+                  <Route path={layout.pathPattern} element={<Suspense fallback={layout.loadingFallback === undefined ? <LoadingPage /> : layout.loadingFallback}><layout.lazyComponent /></Suspense>}>
                     {scopedRoutes.map(route => (
-                      <Route key={route.path} path={route.path} element={<Suspense fallback={null}><route.lazyComponent /></Suspense>} />
+                      <Route key={route.path} path={route.path} element={<Suspense fallback={route.loadingFallback === undefined ? <LoadingPage /> : route.loadingFallback}><route.lazyComponent /></Suspense>} />
                     ))}
+                    <Route path="*" element={<NotFoundPage />} />
                   </Route>
                 );
               }
@@ -191,6 +201,7 @@ export const App = () => {
               <Route key={route.path} path={route.path} element={route.component} />
             ))}
             <Route path="/" element={<NavigateToDefault />} />
+            <Route path="*" element={<NotFoundPage />} />
           </Route>
           <Route path={PublicRoutes.Login.path} element={PublicRoutes.Login.component} />
           {getRegisteredPublicRoutes().map(route => (

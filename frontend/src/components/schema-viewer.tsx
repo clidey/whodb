@@ -15,20 +15,16 @@
  */
 
 import { skipToken, useQuery } from "@apollo/client/react";
-import type {
-    TreeDataItem} from "@clidey/ux";
 import {
+    Button,
     SearchInput,
-    Sidebar as SidebarComponent,
     SidebarContent,
     SidebarGroup,
     SidebarHeader,
-    toTitleCase,
-    Tree
 } from "@clidey/ux";
 import type { GetStorageUnitsQuery, SourceObjectRefInput} from "@graphql";
-import {GetStorageUnitsDocument, SourceAction} from "@graphql";
-import {FolderIcon, TableCellsIcon} from "./heroicons";
+import {GetStorageUnitRowsDocument, GetStorageUnitsDocument, SourceAction} from "@graphql";
+import {WhoDBChatIcon} from "./whodb-chat-icon";
 import type {FC} from "react";
 import { useCallback, useEffect, useMemo, useState} from "react";
 import {useLocation, useNavigate} from "react-router-dom";
@@ -46,20 +42,32 @@ type SchemaViewerProps = {
     parentRef?: SourceObjectRefInput;
     selectedName?: string;
     trail?: SourceBrowserObject[];
+    onSelect?: () => void;
 };
 
-function groupByType(units: SourceBrowserObject[]) {
-    const groups: Record<string, any[]> = {};
-    for (const unit of units) {
-        const type = toTitleCase(unit.Attributes.find(a => a.Key === "Type")?.Value ?? "");
-        if (type === "") continue; // Ignore grouping if empty
-        if (!groups[type]) groups[type] = [];
-        groups[type].push(unit);
-    }
-    return groups;
-}
+const SchemaViewerUnit: FC<{unit: SourceBrowserObject; selected: boolean; onSelect: (name: string) => void}> = ({unit, selected, onSelect}) => {
+    const metadataCount = unit.Attributes.find(attribute => attribute.Key === 'Count')?.Value;
+    const knownCount = metadataCount != null && metadataCount !== 'unknown' ? metadataCount : undefined;
+    const {data} = useQuery(GetStorageUnitRowsDocument, knownCount == null && unit.Actions.includes(SourceAction.ViewRows)
+        ? {variables: {ref: unit.Ref, pageSize: 1, pageOffset: 0}}
+        : skipToken);
+    const count = knownCount ?? data?.Row.TotalCount;
 
-export const SchemaViewer: FC<SchemaViewerProps> = ({ parentRef: explicitParentRef, selectedName, trail = [] }) => {
+    return <Button
+        type="button"
+        variant={selected ? 'secondary' : 'ghost'}
+        className="w-full justify-start text-left"
+        onClick={() => { onSelect(unit.Name); }}
+        aria-current={selected ? 'page' : undefined}
+    >
+        <WhoDBChatIcon name="table" />
+        <span className="min-w-0 flex-1 truncate" title={unit.Name}>{unit.Name}</span>
+        {count != null && <span className="ce-schema-row-count">{count}</span>}
+    </Button>;
+};
+
+/** Renders searchable source objects beside the selected object. */
+export const SchemaViewer: FC<SchemaViewerProps> = ({ parentRef: explicitParentRef, selectedName, trail = [], onSelect }) => {
     const { t } = useTranslation('components/schema-viewer');
     const current = useAppSelector(state => state.auth.current);
     const currentType = current?.Type;
@@ -96,54 +104,32 @@ export const SchemaViewer: FC<SchemaViewerProps> = ({ parentRef: explicitParentR
         return (data?.StorageUnit ?? []) as SourceBrowserObject[];
     }, [data?.StorageUnit]);
 
-    // Group storage units by type for tree display, with search filter
-    const treeData: TreeDataItem[] = useMemo(() => {
-        if (storageUnits.length === 0) return [];
-        const grouped = groupByType(storageUnits);
+    const filteredUnits = useMemo(() => storageUnits.filter(unit =>
+        (unit.Name ?? "").toLowerCase().includes(search.trim().toLowerCase())
+    ), [search, storageUnits]);
 
-        // If searching, flatten all units and filter by name, then group again
-        if (search.trim() !== "") {
-            const searchLower = search.trim().toLowerCase();
-            // Flatten all units
-            const filteredUnits = storageUnits.filter(unit =>
-                (unit.Name ?? "").toLowerCase().includes(searchLower)
-            );
-            const filteredGrouped = groupByType(filteredUnits);
-            return Object.entries(filteredGrouped).map(([type, units]) => ({
-                id: type,
-                name: type,
-                icon: FolderIcon as TreeDataItem["icon"],
-                children: units.map(unit => ({
-                    id: unit.Name,
-                    name: unit.Name,
-                    icon: TableCellsIcon as TreeDataItem["icon"],
-                })),
-            }));
+    // Group by the object's "Type" attribute (e.g. base table vs view); objects without one share a single group.
+    const groupedUnits = useMemo(() => {
+        const groups = new Map<string, SourceBrowserObject[]>();
+        for (const unit of filteredUnits) {
+            const type = unit.Attributes.find(attribute => attribute.Key === "Type")?.Value?.trim() ?? "";
+            const list = groups.get(type) ?? [];
+            list.push(unit);
+            groups.set(type, list);
         }
+        return [...groups.entries()];
+    }, [filteredUnits]);
 
-        // Default: show all grouped
-        return Object.entries(grouped).map(([type, units]) => ({
-            id: type,
-            name: type,
-            icon: FolderIcon as TreeDataItem["icon"],
-            children: units.map(unit => ({
-                id: unit.Name,
-                name: unit.Name,
-                icon: TableCellsIcon as TreeDataItem["icon"],
-            })),
-        }));
-    }, [search, storageUnits]);
-
-    const handleSelect = useCallback((item: TreeDataItem | undefined) => {
-        // Only leaf nodes (tables) are selectable
-        const tableId = item?.id;
+    const handleSelect = useCallback((tableId: string) => {
         if (tableId == null || tableId === (selectedName ?? state?.unit?.Name)) {
+            onSelect?.();
             return
         }
         const unit = storageUnits.find(u => u.Name === tableId);
         if (unit == null) {
             return;
         }
+        onSelect?.();
         if (unit.Actions.includes(SourceAction.Browse) && unit.HasChildren) {
             void navigate(InternalRoutes.Dashboard.StorageUnit.path, {
                 state: {
@@ -160,7 +146,7 @@ export const SchemaViewer: FC<SchemaViewerProps> = ({ parentRef: explicitParentR
                 trail,
             },
         });
-    }, [navigate, parentRef, selectedName, state?.unit?.Name, storageUnits, trail]);
+    }, [navigate, onSelect, parentRef, selectedName, state?.unit?.Name, storageUnits, trail]);
 
     // Only hide sidebar if there's truly no data (no connection, no schema, etc.)
     // Don't hide when search returns empty results
@@ -169,45 +155,48 @@ export const SchemaViewer: FC<SchemaViewerProps> = ({ parentRef: explicitParentR
     }
 
     return (
-        <div className="flex h-full dark" data-testid="schema-viewer">
-            <SidebarComponent variant="embed" className="w-64 h-full flex flex-col">
-                <SidebarContent>
-                    <SidebarHeader>
-                        <h1 className="text-lg font-semibold pt-8 px-4">
-                            {storageUnitLabel}
-                        </h1>
-                    </SidebarHeader>
-                    <div className="px-4">
-                        <SearchInput
-                            value={search}
-                            onChange={(e) => { setSearch(e.target.value); }}
-                            placeholder={t('searchTables')}
-                            aria-label={t('searchTables')}
-                        />
-                    </div>
-                    <SidebarGroup>
-                        {
-                            loading ? (
-                                <div className="flex-1 flex items-center justify-center">
-                                    <Loading />
-                                </div>
-                            ) : treeData.length === 0 ? (
-                                <div className="flex-1 flex items-center justify-center px-4 text-center text-sm text-muted-foreground mt-4">
-                                    {t('noResults')}
-                                </div>
-                            ) : (
-                                <Tree
-                                    className={`flex-1 overflow-y-auto ${ph.mask}`}
-                                    data={treeData}
-                                    initialSelectedItemId={selectedName ?? state?.unit?.Name}
-                                    onSelectChange={handleSelect}
-                                    expandAll
-                                />
-                            )
-                        }
-                    </SidebarGroup>
-                </SidebarContent>
-            </SidebarComponent>
-        </div>
+        <aside className="ce-secondary-panel ce-schema-viewer flex h-full w-full flex-col" data-testid="schema-viewer" aria-label={storageUnitLabel}>
+            <SidebarContent>
+                <SidebarHeader>
+                    <h1 className="text-sm font-semibold">
+                        {storageUnitLabel}
+                    </h1>
+                </SidebarHeader>
+                <div className="px-4">
+                    <SearchInput
+                        value={search}
+                        onChange={(e) => { setSearch(e.target.value); }}
+                        placeholder={t('searchTables')}
+                        aria-label={t('searchTables')}
+                    />
+                </div>
+                <SidebarGroup>
+                    {
+                        loading ? (
+                            <div className="flex-1 flex items-center justify-center">
+                                <Loading />
+                            </div>
+                        ) : filteredUnits.length === 0 ? (
+                            <div className="flex-1 flex items-center justify-center px-4 text-center text-sm text-muted-foreground mt-4">
+                                {t('noResults')}
+                            </div>
+                        ) : (
+                            <div className={`ce-schema-list ${ph.mask}`}>
+                                <p className="ce-schema-list-label">{currentDatabase} · {storageUnits.length}</p>
+                                {groupedUnits.map(([type, units]) => <div key={type} className="ce-schema-group" data-testid="schema-viewer-group" data-group-type={type}>
+                                    {groupedUnits.length > 1 && type !== "" && <p className="ce-schema-list-label ce-schema-group-label">{type}</p>}
+                                    {units.map(unit => <SchemaViewerUnit
+                                        key={unit.Name}
+                                        unit={unit}
+                                        selected={unit.Name === (selectedName ?? state?.unit?.Name)}
+                                        onSelect={handleSelect}
+                                    />)}
+                                </div>)}
+                            </div>
+                        )
+                    }
+                </SidebarGroup>
+            </SidebarContent>
+        </aside>
     );
 };

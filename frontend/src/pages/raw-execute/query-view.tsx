@@ -14,16 +14,18 @@
  * limitations under the License.
  */
 
-import {useLazyQuery} from "@apollo/client/react";
+import {useApolloClient} from "@apollo/client/react";
 import type {FC} from "react";
 import React, { useEffect} from "react";
 import {StorageUnitTable} from "../../components/table";
-import {RawExecuteDocument} from "../../generated/graphql";
-import {CheckCircleIcon} from "../../components/heroicons";
+import {RawExecuteDocument} from "@graphql";
+import type {RowsResult} from "@graphql";
+import { Alert, AlertTitle, IconInfo } from '@clidey/ux';
+import {useTranslation} from '@/hooks/use-translation';
 import {useAppSelector} from "../../store/hooks";
 import {isDestructiveQuery} from "../../utils/query-utils";
 
-type PromiseFunction = (code: string) => Promise<any>;
+type PromiseFunction = (code: string, signal?: AbortSignal) => Promise<any>;
 
 export type IPluginProps = {
     code: string;
@@ -33,30 +35,30 @@ export type IPluginProps = {
     token?: string;
     schema: string;
     containerWidth?: number;
+    rowsResult?: RowsResult | null;
 }
 
-export const QueryView: FC<IPluginProps> = ({ code, handleExecuteRef, containerWidth }) => {
-    const [rawExecute, { data }] = useLazyQuery(RawExecuteDocument, {
-        fetchPolicy: 'network-only',
-    });
+/** Renders source query rows or the completed-statement information alert. */
+export const QueryView: FC<IPluginProps> = ({ code, handleExecuteRef, containerWidth, rowsResult: data }) => {
+    const client = useApolloClient();
+    const {t} = useTranslation('pages/raw-execute');
     const currentType = useAppSelector(state => state.auth.current?.Type);
 
     // Set the ref to a function that executes the query and returns a promise
     useEffect(() => {
-        handleExecuteRef.current = async (code: string) => {
-            const result = await rawExecute({
+        handleExecuteRef.current = async (code: string, signal?: AbortSignal) => {
+            const result = await client.query({
+                query: RawExecuteDocument,
                 variables: { query: code },
+                context: { fetchOptions: { signal } },
+                fetchPolicy: 'network-only',
             });
             if (result.error) {
                 throw result.error;
             }
-            const data = result.data;
-            if (!isDestructiveQuery(code, currentType)) {
-                return data?.RawExecute ?? null;
-            }
-            return null;
+            return result.data?.RawExecute ?? null;
         };
-    }, [rawExecute, handleExecuteRef, currentType]);
+    }, [client, handleExecuteRef]);
 
     if (data == null) {
         return null;
@@ -66,18 +68,18 @@ export const QueryView: FC<IPluginProps> = ({ code, handleExecuteRef, containerW
         return (
             <div className="flex flex-col w-full" data-testid="cell-query-output">
                 {
-                    data.RawExecute.Columns.length > 0 && (
+                    data.Columns.length > 0 && (
                         <StorageUnitTable
                             key={containerWidth}
-                            columns={data.RawExecute.Columns.map((c: any) => c.Name)}
-                            columnTypes={data.RawExecute.Columns.map((c: any) => c.Type)}
-                            rows={data.RawExecute.Rows}
+                            columns={data.Columns.map((c: any) => c.Name)}
+                            columnTypes={data.Columns.map((c: any) => c.Type)}
+                            rows={data.Rows}
                             disableEdit={true}
                             limitContextMenu={true}
                             height={250}
                             databaseType={currentType}
                             rawQuery={code}
-                            totalCount={data.RawExecute.TotalCount}
+                            totalCount={data.TotalCount}
                         />
                     )
                 }
@@ -86,9 +88,11 @@ export const QueryView: FC<IPluginProps> = ({ code, handleExecuteRef, containerW
     }
 
     return (
-        <div className="bg-white/10 text-neutral-800 dark:text-neutral-300 rounded-lg p-2 flex gap-sm self-start items-center my-4" data-testid="cell-action-output">
-            Action Executed
-            <CheckCircleIcon className="w-4 h-4" />
+        <div className="my-4 w-fit max-w-full self-start" data-testid="cell-action-output">
+            <Alert variant="info">
+                <IconInfo />
+                <AlertTitle>{t('actionExecuted')}</AlertTitle>
+            </Alert>
         </div>
     );
 };

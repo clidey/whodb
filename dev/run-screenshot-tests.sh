@@ -17,6 +17,11 @@
 
 set -e
 
+# Separate compose project so teardown never touches the dev stack
+export COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME:-whodb-screenshot}"
+BACKEND_PORT="${WHODB_SCREENSHOT_BACKEND_PORT:-8086}"
+FRONTEND_PORT="${WHODB_SCREENSHOT_FRONTEND_PORT:-3106}"
+
 # Get the script directory
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
@@ -28,6 +33,15 @@ FRONTEND_LOG="$LOG_DIR/screenshot-frontend.log"
 echo "📸 WhoDB Screenshot Generation Environment"
 echo "=========================================="
 echo ""
+
+# Print every descendant PID of the given process, deepest first.
+descendant_pids() {
+    local child
+    for child in $(pgrep -P "$1" || true); do
+        descendant_pids "$child"
+        echo "$child"
+    done
+}
 
 # Cleanup function
 cleanup() {
@@ -55,14 +69,18 @@ cleanup() {
     fi
     rm -f "$PROJECT_ROOT/core/tmp/screenshot-server.pid"
 
-    # Stop frontend dev server
+    # Stop frontend dev server. FRONTEND_PID is the pnpm wrapper; Vite runs below
+    # it and survives the wrapper being killed, so stop its descendants too.
     if [ -n "${FRONTEND_PID:-}" ] && ps -p "$FRONTEND_PID" > /dev/null 2>&1; then
         echo "   Stopping frontend dev server (PID: $FRONTEND_PID)..."
-        kill "$FRONTEND_PID" || true
+        FRONTEND_PIDS="$(descendant_pids "$FRONTEND_PID") $FRONTEND_PID"
+        kill $FRONTEND_PIDS 2>/dev/null || true
         sleep 2
-        if ps -p "$FRONTEND_PID" > /dev/null 2>&1; then
-            kill -9 "$FRONTEND_PID" || true
-        fi
+        for pid in $FRONTEND_PIDS; do
+            if ps -p "$pid" > /dev/null 2>&1; then
+                kill -9 "$pid" || true
+            fi
+        done
     fi
 
     # Stop Docker services
@@ -86,7 +104,7 @@ mkdir -p "$GOCACHE" "$GOTMPDIR"
 # Always rebuild the test binary to ensure the latest schema changes are included
 BINARY_PATH="$PROJECT_ROOT/core/server.test"
 echo "   Building test binary..."
-go test -coverpkg=./... -c -o server.test ./cmd/whodb
+go test -c -o server.test ./cmd/whodb
 echo "   ✅ Test binary built"
 
 # Step 2: Setup SQLite database
@@ -145,9 +163,14 @@ fi
 # Step 4: Start backend server
 echo ""
 echo "🚀 Starting backend test server..."
+# Drop WhoDB settings inherited from the caller's shell (connection profiles, AI
+# keys) so the screenshots show a clean install.
+for var in $(compgen -e | grep '^WHODB_'); do
+    unset "$var"
+done
 cd "$PROJECT_ROOT/core"
 mkdir -p "$LOG_DIR" "$SCREENSHOT_DIR"
-ENVIRONMENT=dev WHODB_DISABLE_MOCK_DATA_GENERATION='' \
+PORT="$BACKEND_PORT" ENVIRONMENT=dev WHODB_DISABLE_MOCK_DATA_GENERATION='' \
     ./server.test -test.run=^TestMain$ \
     > "$BACKEND_LOG" 2>&1 &
 TEST_SERVER_PID=$!
@@ -164,7 +187,7 @@ while [ $COUNTER -lt $MAX_WAIT ]; do
         tail -n 80 "$BACKEND_LOG" || true
         exit 1
     fi
-    if curl -sf http://localhost:8080/health >/dev/null 2>&1; then
+    if curl -sf "http://localhost:$BACKEND_PORT/health" >/dev/null 2>&1; then
         echo "   ✅ Backend server is ready (PID: $TEST_SERVER_PID)"
         break
     fi
@@ -181,7 +204,7 @@ fi
 echo ""
 echo "🎨 Starting frontend dev server..."
 cd "$PROJECT_ROOT/frontend"
-VITE_E2E_TEST=true NODE_ENV=test pnpm exec vite --host 127.0.0.1 --port 3000 --strictPort > "$FRONTEND_LOG" 2>&1 &
+VITE_BACKEND_PORT="$BACKEND_PORT" VITE_E2E_TEST=true NODE_ENV=test pnpm exec vite --host 127.0.0.1 --port "$FRONTEND_PORT" --strictPort > "$FRONTEND_LOG" 2>&1 &
 FRONTEND_PID=$!
 
 # Wait for frontend to be ready
@@ -195,7 +218,7 @@ while [ $COUNTER -lt $MAX_WAIT ]; do
         tail -n 80 "$FRONTEND_LOG" || true
         exit 1
     fi
-    if curl -sf http://localhost:3000 >/dev/null 2>&1; then
+    if curl -sf "http://localhost:$FRONTEND_PORT" >/dev/null 2>&1; then
         echo "   ✅ Frontend server is ready (PID: $FRONTEND_PID)"
         break
     fi
@@ -218,9 +241,9 @@ echo "   Test spec: tests/postgres-screenshots.spec.mjs"
 
 cd "$PROJECT_ROOT/frontend/e2e"
 set +e
-WHODB_SCREENSHOT_DIR="$SCREENSHOT_DIR" NODE_ENV=test pnpm exec playwright test \
+BASE_URL="http://localhost:$FRONTEND_PORT" WHODB_SCREENSHOT_DIR="$SCREENSHOT_DIR" NODE_ENV=test pnpm exec playwright test \
     --config=playwright.screenshot.config.mjs \
-    --project=screenshots \
+    --project=screenshots-light --project=screenshots-dark \
     tests/postgres-screenshots.spec.mjs
 PW_EXIT_CODE=$?
 set -e

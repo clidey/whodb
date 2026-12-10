@@ -20,10 +20,12 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/clidey/whodb/cli/internal/config"
+	platformapi "github.com/clidey/whodb/cli/internal/platform"
 	"github.com/clidey/whodb/cli/internal/tui"
 	"github.com/clidey/whodb/cli/pkg/analytics"
 	"github.com/clidey/whodb/cli/pkg/identity"
@@ -37,47 +39,26 @@ import (
 )
 
 var cfgFile string
+var startTUI bool
 
 var rootCmd = &cobra.Command{
-	Use:   "whodb-cli",
-	Short: "WhoDB CLI - Interactive database management tool",
-	Long: `WhoDB CLI is an interactive, production-ready command-line interface for navigating SQL and NoSQL databases.
+	Use:           "whodb",
+	Short:         "WhoDB platform and database command-line interface",
+	SilenceErrors: true,
+	Long: `Sign in with whodb login. List your saved hosts with whodb status --all,
+switch with whodb use, and sign out with whodb logout.
 
-Features:
-  - Split-pane TUI layouts (Single, Explore, Query, Full) — Ctrl+L to cycle
-  - 8 color themes (Default, Monokai, Dracula, Nord, etc.) — Ctrl+T to cycle
-  - Multi-database support (PostgreSQL, MySQL, SQLite, MongoDB, Redis, ClickHouse, etc.)
-  - SQL editor with context-aware autocomplete, formatting (Ctrl+F), multi-tab buffers
-  - External editor support (Ctrl+O opens $EDITOR)
-  - ER diagram visualization (Ctrl+K) plus scriptable graph output (erd)
-  - EXPLAIN query plan viewer (Ctrl+X) plus CLI explain output (explain)
-  - Data import/export (CSV, Excel) — Ctrl+G for import wizard
-  - FK-aware mock data generation (mock-data) with dependency analysis
-  - Schema diff between saved connections in the TUI (Ctrl+V) and CLI (diff)
-  - Cloud provider discovery commands (cloud) when provider support is enabled
-  - Connect/save flows from discovered cloud resources (connect --discovered, connections add --from-discovered)
-  - Backend-generated query suggestions (suggestions + editor empty state)
-  - AI chat with streaming responses (OpenAI, Anthropic, Ollama, LM Studio)
-  - SSH tunnel support for remote databases
-  - SSL mode + certificate file support in commands and the TUI
-  - Docker container auto-detection
-  - Query bookmarks in the TUI (Ctrl+B) and CLI (bookmarks), history (Ctrl+H), command log (Ctrl+D)
-  - Nested WHERE builder with AND/OR grouping
-  - Connection profiles in the TUI (Ctrl+P) and CLI (profiles) — bundle connection + theme + settings
-  - Workspace restore — resumes your last reconnectable TUI session on startup
-  - Data quality audit with configurable thresholds (Ctrl+U)
-  - Agent capability manifest (agent schema), connection diagnostics (doctor), and built-in runbooks
-  - Bundled assistant skills and MCP integration installation (skills)
-  - Read-only mode (Ctrl+Y)
-  - JSON cell viewer, fish-style history suggestions
-
-Press ? in any view for keyboard shortcuts.`,
+Run whodb for your current target, whodb --tui for the database terminal,
+or whodb mcp setup to connect an assistant. See whodb guide for TUI shortcuts.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		profileName := viper.GetString("profile")
 		if profileName != "" {
 			return runWithProfile(profileName)
 		}
-		// Start TUI directly
+		if !startTUI {
+			return showPlatformLanding(cmd)
+		}
+		// Start the explicitly requested database TUI
 		m := tui.NewMainModel()
 		p := tea.NewProgram(m)
 		finalModel, err := p.Run()
@@ -111,10 +92,30 @@ Press ? in any view for keyboard shortcuts.`,
 func Execute() {
 	defer analytics.Shutdown()
 	configureRuntime()
+	warnIfInvokedAsLegacyName()
 	if err := rootCmd.Execute(); err != nil {
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		os.Exit(1)
 	}
+}
+
+// legacyCommandName is the CLI's previous command/binary name, kept around as
+// a deprecated alias so existing installs and scripts keep working.
+const legacyCommandName = "whodb-cli"
+
+// warnIfInvokedAsLegacyName prints a one-time deprecation notice to stderr
+// when the binary is run under its old name (e.g. via a symlink, a stale
+// install, or an npm/Docker/Homebrew alias), pointing users at the new name.
+func warnIfInvokedAsLegacyName() {
+	if len(os.Args) == 0 {
+		return
+	}
+	invokedName := strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe")
+	if invokedName != legacyCommandName {
+		return
+	}
+	fmt.Fprintf(os.Stderr, "Warning: %q is deprecated; use %q instead. %q will be removed in a future release.\n",
+		legacyCommandName, identity.Current().CommandName, legacyCommandName)
 }
 
 // runWithProfile loads a named profile, applies its settings, and connects.
@@ -172,24 +173,48 @@ func persistWorkspace(model tea.Model) error {
 }
 
 func init() {
-	cobra.OnInitialize(initConfig, initColorMode, initAnalytics)
+	cobra.OnInitialize(initConfig, initColorMode, initClientName)
+	rootCmd.PersistentPreRun = func(cmd *cobra.Command, _ []string) {
+		if cmd.Name() == "validate" && cmd.Parent() != nil && cmd.Parent().Name() == "setup" {
+			return
+		}
+		if cmd == appsSyncPlanCmd && !appSyncApply {
+			return
+		}
+		for _, name := range []string{"dry-run", "preview"} {
+			if f := cmd.Flags().Lookup(name); f != nil && f.Value.String() == "true" {
+				return
+			}
+		}
+		if cmd.Name() == "__complete" {
+			return
+		}
+		initAnalytics()
+	}
 
 	// Disable Cobra's default completion command; we provide our own with install support
 	rootCmd.CompletionOptions.DisableDefaultCmd = true
 
-	rootCmd.PersistentFlags().String("profile", "", "load a named connection profile")
+	rootCmd.Flags().BoolVar(&startTUI, "tui", false, "open the interactive database terminal UI")
+	rootCmd.Flags().String("profile", "", "load a named connection profile")
 	rootCmd.PersistentFlags().Bool("debug", false, "enable debug mode")
 	rootCmd.PersistentFlags().Bool("no-color", false, "disable colored output")
 	rootCmd.PersistentFlags().Bool("no-analytics", false, "disable anonymous usage analytics")
 	rootCmd.PersistentFlags().Bool("no-update-check", false, "disable update check notifications")
 
-	viper.BindPFlag("profile", rootCmd.PersistentFlags().Lookup("profile"))
+	viper.BindPFlag("profile", rootCmd.Flags().Lookup("profile"))
 	viper.BindPFlag("debug", rootCmd.PersistentFlags().Lookup("debug"))
 	viper.BindPFlag("no-color", rootCmd.PersistentFlags().Lookup("no-color"))
 	viper.BindPFlag("no-analytics", rootCmd.PersistentFlags().Lookup("no-analytics"))
 	viper.BindPFlag("no-update-check", rootCmd.PersistentFlags().Lookup("no-update-check"))
 
 	rootCmd.RegisterFlagCompletionFunc("profile", completeProfileNames)
+}
+
+// initClientName labels this process's platform requests so the hosted audit
+// ledger and analytics can tell CLI traffic from browser and MCP traffic.
+func initClientName() {
+	platformapi.SetClientName("whodb-cli/" + version.Version)
 }
 
 func initAnalytics() {
@@ -212,7 +237,10 @@ func shouldSkipStartupSideEffects() bool {
 func startupCommandName() string {
 	command := firstNonFlagArg(os.Args[1:])
 	if command == "" {
-		return "tui"
+		if startTUI || viper.GetString("profile") != "" {
+			return "tui"
+		}
+		return "platform"
 	}
 	return command
 }

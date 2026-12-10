@@ -86,6 +86,7 @@ func FindSourceProfile(id string) (*source.Profile, *source.Credentials, bool) {
 		}
 		credentials := GetSourceCredentials(profile)
 		credentials.ID = &sourceProfile.ID
+		credentials.PreconfiguredProfile = profile.Source != ""
 		return sourceProfile, credentials, true
 	}
 
@@ -128,12 +129,6 @@ func displayValuesForProfile(profile types.DatabaseCredentials) map[string]strin
 	}
 	if profile.Port != "" {
 		values["Port"] = profile.Port
-	}
-	for key, value := range profile.Advanced {
-		if key == ssl.KeySSLCACertContent || key == ssl.KeySSLClientCertContent || key == ssl.KeySSLClientKeyContent {
-			continue
-		}
-		values[key] = value
 	}
 	return values
 }

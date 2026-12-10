@@ -19,13 +19,16 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
 
-	platformapi "github.com/clidey/whodb/cli/internal/platform"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	platformapi "github.com/clidey/whodb/cli/internal/platform"
 )
 
 // PlatformGenericWriteInput describes a hosted platform create, update, delete, or action request.
@@ -48,11 +51,12 @@ type PlatformDatasetColumnInput struct {
 
 // PlatformCreateDatasetInput is the input for whodb_platform_create_dataset.
 type PlatformCreateDatasetInput struct {
-	Name        string                       `json:"name" jsonschema:"Dataset name"`
-	Description string                       `json:"description,omitempty" jsonschema:"Optional dataset description"`
-	SchemaMode  string                       `json:"schema_mode,omitempty" jsonschema:"Dataset schema mode, for example manual"`
-	SourceID    string                       `json:"source_id,omitempty" jsonschema:"Optional hosted source id for source-backed datasets"`
-	Columns     []PlatformDatasetColumnInput `json:"columns,omitempty" jsonschema:"Manual schema columns"`
+	Name            string                       `json:"name" jsonschema:"Dataset name"`
+	Description     string                       `json:"description,omitempty" jsonschema:"Optional dataset description"`
+	SchemaMode      string                       `json:"schema_mode,omitempty" jsonschema:"Dataset schema mode, for example manual"`
+	SourceID        string                       `json:"source_id,omitempty" jsonschema:"Optional hosted source id for source-backed datasets"`
+	SourceObjectRef string                       `json:"source_object_ref,omitempty" jsonschema:"Optional source object ref as kind:path, for example Collection:Spam, binding the dataset to one table/object on the source"`
+	Columns         []PlatformDatasetColumnInput `json:"columns,omitempty" jsonschema:"Manual schema columns"`
 }
 
 // PlatformFileColumnMapInput describes one file-to-dataset promotion column.
@@ -94,7 +98,7 @@ type PlatformEntityWriteInput struct {
 
 // PlatformRestoreInput restores a soft-deleted hosted platform resource.
 type PlatformRestoreInput struct {
-	Resource string `json:"resource" jsonschema:"Soft-deletable resource: source, ontology, dataset, transform, function, app, folder, or file"`
+	Resource string `json:"resource" jsonschema:"Soft-deletable resource: project, source, ontology, dataset, transform, function, app, folder, or file. Find candidates with whodb_platform_deleted_resources."`
 	ID       string `json:"id" jsonschema:"Deleted resource id"`
 }
 
@@ -110,6 +114,7 @@ type PlatformGenericWriteOutput struct {
 	Status               string                  `json:"status,omitempty"`
 	IdempotencyReplayed  bool                    `json:"idempotency_replayed,omitempty"`
 	ResultJSON           string                  `json:"result_json,omitempty"`
+	AuthorizationURL     string                  `json:"authorization_url,omitempty"`
 	Error                string                  `json:"error,omitempty"`
 	ErrorCode            string                  `json:"error_code,omitempty"`
 	Retryable            bool                    `json:"retryable,omitempty"`
@@ -121,51 +126,55 @@ type PlatformGenericWriteOutput struct {
 func registerPlatformGenericWriteTool(server *mcp.Server, tool *mcp.Tool, secOpts *SecurityOptions) bool {
 	switch tool.Name {
 	case "whodb_platform_restore":
-		mcp.AddTool(server, tool, func(ctx context.Context, req *mcp.CallToolRequest, input PlatformRestoreInput) (*mcp.CallToolResult, any, error) {
+		addPlatformTool(server, tool, func(ctx context.Context, req *mcp.CallToolRequest, input PlatformRestoreInput) (*mcp.CallToolResult, any, error) {
 			return handlePlatformGenericWrite(ctx, "platform_restore", PlatformGenericWriteInput{Resource: input.Resource, Action: "restore", ID: input.ID}, "action", secOpts.ConfirmWrites)
 		})
 	case "whodb_platform_create":
-		mcp.AddTool(server, tool, func(ctx context.Context, req *mcp.CallToolRequest, input PlatformGenericWriteInput) (*mcp.CallToolResult, any, error) {
+		addPlatformTool(server, tool, func(ctx context.Context, req *mcp.CallToolRequest, input PlatformGenericWriteInput) (*mcp.CallToolResult, any, error) {
 			return handlePlatformGenericWrite(ctx, "platform_create", input, "create", secOpts.ConfirmWrites)
 		})
 	case "whodb_platform_update":
-		mcp.AddTool(server, tool, func(ctx context.Context, req *mcp.CallToolRequest, input PlatformGenericWriteInput) (*mcp.CallToolResult, any, error) {
+		addPlatformTool(server, tool, func(ctx context.Context, req *mcp.CallToolRequest, input PlatformGenericWriteInput) (*mcp.CallToolResult, any, error) {
 			return handlePlatformGenericWrite(ctx, "platform_update", input, "update", secOpts.ConfirmWrites)
 		})
 	case "whodb_platform_delete":
-		mcp.AddTool(server, tool, func(ctx context.Context, req *mcp.CallToolRequest, input PlatformGenericWriteInput) (*mcp.CallToolResult, any, error) {
+		addPlatformTool(server, tool, func(ctx context.Context, req *mcp.CallToolRequest, input PlatformGenericWriteInput) (*mcp.CallToolResult, any, error) {
 			return handlePlatformGenericWrite(ctx, "platform_delete", input, "delete", secOpts.ConfirmWrites)
 		})
 	case "whodb_platform_action":
-		mcp.AddTool(server, tool, func(ctx context.Context, req *mcp.CallToolRequest, input PlatformGenericWriteInput) (*mcp.CallToolResult, any, error) {
+		addPlatformTool(server, tool, func(ctx context.Context, req *mcp.CallToolRequest, input PlatformGenericWriteInput) (*mcp.CallToolResult, any, error) {
 			return handlePlatformGenericWrite(ctx, "platform_action", input, "action", secOpts.ConfirmWrites)
 		})
 	case "whodb_platform_create_dataset":
-		mcp.AddTool(server, tool, func(ctx context.Context, req *mcp.CallToolRequest, input PlatformCreateDatasetInput) (*mcp.CallToolResult, any, error) {
+		addPlatformTool(server, tool, func(ctx context.Context, req *mcp.CallToolRequest, input PlatformCreateDatasetInput) (*mcp.CallToolResult, any, error) {
 			return handlePlatformCreateDataset(ctx, input, secOpts.ConfirmWrites)
 		})
 	case "whodb_platform_promote_file_to_dataset":
-		mcp.AddTool(server, tool, func(ctx context.Context, req *mcp.CallToolRequest, input PlatformPromoteFileToDatasetInput) (*mcp.CallToolResult, any, error) {
+		addPlatformTool(server, tool, func(ctx context.Context, req *mcp.CallToolRequest, input PlatformPromoteFileToDatasetInput) (*mcp.CallToolResult, any, error) {
 			return handlePlatformPromoteFileToDataset(ctx, input, secOpts.ConfirmWrites)
 		})
 	case "whodb_platform_add_ontology_record":
-		mcp.AddTool(server, tool, func(ctx context.Context, req *mcp.CallToolRequest, input PlatformOntologyRecordInput) (*mcp.CallToolResult, any, error) {
+		addPlatformTool(server, tool, func(ctx context.Context, req *mcp.CallToolRequest, input PlatformOntologyRecordInput) (*mcp.CallToolResult, any, error) {
 			return handlePlatformOntologyRecordWrite(ctx, "whodb_platform_add_ontology_record", input, "add_record", secOpts.ConfirmWrites)
 		})
 	case "whodb_platform_update_ontology_record":
-		mcp.AddTool(server, tool, func(ctx context.Context, req *mcp.CallToolRequest, input PlatformOntologyRecordInput) (*mcp.CallToolResult, any, error) {
+		addPlatformTool(server, tool, func(ctx context.Context, req *mcp.CallToolRequest, input PlatformOntologyRecordInput) (*mcp.CallToolResult, any, error) {
 			return handlePlatformOntologyRecordWrite(ctx, "whodb_platform_update_ontology_record", input, "update_record", secOpts.ConfirmWrites)
 		})
 	case "whodb_platform_delete_ontology_record":
-		mcp.AddTool(server, tool, func(ctx context.Context, req *mcp.CallToolRequest, input PlatformOntologyRecordInput) (*mcp.CallToolResult, any, error) {
+		addPlatformTool(server, tool, func(ctx context.Context, req *mcp.CallToolRequest, input PlatformOntologyRecordInput) (*mcp.CallToolResult, any, error) {
 			return handlePlatformOntologyRecordWrite(ctx, "whodb_platform_delete_ontology_record", input, "delete_record", secOpts.ConfirmWrites)
 		})
+	case "whodb_platform_add_ontology_records":
+		addPlatformTool(server, tool, func(ctx context.Context, req *mcp.CallToolRequest, input PlatformOntologyRecordsInput) (*mcp.CallToolResult, any, error) {
+			return handlePlatformOntologyRecordsWrite(ctx, input, secOpts.ConfirmWrites)
+		})
 	case "whodb_platform_create_ontology_fast_lookup":
-		mcp.AddTool(server, tool, func(ctx context.Context, req *mcp.CallToolRequest, input PlatformOntologyFastLookupInput) (*mcp.CallToolResult, any, error) {
+		addPlatformTool(server, tool, func(ctx context.Context, req *mcp.CallToolRequest, input PlatformOntologyFastLookupInput) (*mcp.CallToolResult, any, error) {
 			return handlePlatformCreateOntologyFastLookup(ctx, input, secOpts.ConfirmWrites)
 		})
 	case "whodb_platform_delete_ontology_fast_lookup":
-		mcp.AddTool(server, tool, func(ctx context.Context, req *mcp.CallToolRequest, input PlatformEntityWriteInput) (*mcp.CallToolResult, any, error) {
+		addPlatformTool(server, tool, func(ctx context.Context, req *mcp.CallToolRequest, input PlatformEntityWriteInput) (*mcp.CallToolResult, any, error) {
 			return handlePlatformTypedGenericWrite(ctx, "whodb_platform_delete_ontology_fast_lookup", PlatformGenericWriteInput{Resource: "ontology_fast_lookup", ID: input.ID}, "delete", secOpts.ConfirmWrites)
 		})
 	default:
@@ -184,6 +193,7 @@ func platformGenericWriteToolDefinitions() []*mcp.Tool {
 		{Name: "whodb_platform_create_dataset", Description: descPlatformCreateDataset, Annotations: platformDestructiveAnnotations("Create Hosted Dataset")},
 		{Name: "whodb_platform_promote_file_to_dataset", Description: descPlatformPromoteFileToDataset, Annotations: platformDestructiveAnnotations("Promote Hosted File To Dataset")},
 		{Name: "whodb_platform_add_ontology_record", Description: descPlatformAddOntologyRecord, Annotations: platformDestructiveAnnotations("Add Hosted Ontology Record")},
+		{Name: "whodb_platform_add_ontology_records", Description: descPlatformAddOntologyRecords, Annotations: platformDestructiveAnnotations("Add Hosted Ontology Records")},
 		{Name: "whodb_platform_update_ontology_record", Description: descPlatformUpdateOntologyRecord, Annotations: platformDestructiveAnnotations("Update Hosted Ontology Record")},
 		{Name: "whodb_platform_delete_ontology_record", Description: descPlatformDeleteOntologyRecord, Annotations: platformDestructiveAnnotations("Delete Hosted Ontology Record")},
 		{Name: "whodb_platform_create_ontology_fast_lookup", Description: descPlatformCreateOntologyFastLookup, Annotations: platformDestructiveAnnotations("Create Hosted Ontology Fast Lookup")},
@@ -193,11 +203,14 @@ func platformGenericWriteToolDefinitions() []*mcp.Tool {
 
 func handlePlatformGenericWrite(ctx context.Context, toolName string, input PlatformGenericWriteInput, operationKind string, confirmWrites bool) (*mcp.CallToolResult, PlatformGenericWriteOutput, error) {
 	requestID := generateRequestID(toolName)
+	if len(strings.TrimSpace(input.IdempotencyKey)) > 200 {
+		return nil, platformGenericWriteError(errors.New("idempotency_key is invalid: maximum length is 200 bytes"), requestID), nil
+	}
 	startTime := time.Now()
 	session, err := loadPlatformWorkspace(ctx)
 	if err != nil {
 		TrackToolCall(ctx, toolName, requestID, false, time.Since(startTime).Milliseconds(), map[string]any{"error_type": "platform_session"})
-		return nil, platformGenericWriteSetupError(err, requestID), nil
+		return nil, platformGenericWriteSetupError(ctx, err, requestID), nil
 	}
 	spec, payload, err := buildPlatformGenericWrite(session, input, operationKind)
 	if err != nil {
@@ -213,6 +226,7 @@ func handlePlatformGenericWrite(ctx context.Context, toolName string, input Plat
 		return nil, platformGenericWriteError(err, requestID), nil
 	}
 	action := &PendingPlatformAction{
+		AccountID:      session.Host.AccountID,
 		Operation:      spec.Mutation,
 		Resource:       spec.Resource,
 		Action:         spec.Action,
@@ -226,31 +240,42 @@ func handlePlatformGenericWrite(ctx context.Context, toolName string, input Plat
 		Variables:      payload,
 		IdempotencyKey: scopedPlatformIdempotencyKey(session, input, operationKind),
 	}
+	var reservedToken string
 	if action.IdempotencyKey != "" {
-		if token, ok := pendingPlatformIdempotencyToken(action.IdempotencyKey); ok {
-			pending, err := getPendingPlatformAction(token)
-			if err == nil {
-				releasePendingPlatformAction(token)
-				return nil, platformGenericConfirmationOutput(requestID, token, pending.ExpiresAt, pending.Mutation, pending.Preview()), nil
-			}
+		replay, err := reservePlatformIdempotency(ctx, action, confirmWrites, requestID)
+		if err != nil {
+			return nil, platformGenericWriteError(err, requestID), nil
 		}
-		if platformIdempotencyCompleted(action.IdempotencyKey) {
-			return nil, PlatformGenericWriteOutput{Status: "already_applied", IdempotencyReplayed: true, RequestID: requestID}, nil
+		if replay != nil {
+			return nil, *replay, nil
 		}
+		reservedToken = action.Token
 	}
 	if !confirmWrites {
 		result, err := executePlatformMutation(ctx, session.Client, spec.Mutation, session.Host.DefaultProjectID, payload)
 		if err != nil {
 			TrackToolCall(ctx, toolName, requestID, false, time.Since(startTime).Milliseconds(), map[string]any{"error_type": "platform_action"})
+			if reservedToken != "" {
+				releasePendingPlatformAction(reservedToken, ctx)
+			}
 			return nil, platformGenericWriteError(err, requestID), nil
 		}
 		TrackToolCall(ctx, toolName, requestID, true, time.Since(startTime).Milliseconds(), map[string]any{"confirmation_required": false, "mutation": spec.Mutation})
-		markPlatformIdempotencyCompleted(action.IdempotencyKey)
+		resultJSON := ""
+		if result != nil {
+			resultJSON = string(result.Data)
+		}
+		if reservedToken != "" {
+			consumePendingPlatformActionResult(reservedToken, resultJSON, ctx)
+		}
 		return nil, platformGenericWriteCompletedOutput(requestID, spec.Mutation, result, action.Preview()), nil
 	}
-	token, expiresAt := storePendingPlatformAction(action)
+	token, expiresAt := action.Token, action.ExpiresAt
+	if token == "" {
+		token, expiresAt = storePendingPlatformAction(action, ctx)
+	}
 	TrackToolCall(ctx, toolName, requestID, true, time.Since(startTime).Milliseconds(), map[string]any{"confirmation_required": true, "mutation": spec.Mutation})
-	return nil, platformGenericConfirmationOutput(requestID, token, expiresAt, spec.Mutation, action.Preview()), nil
+	return nil, platformGenericConfirmationOutput(ctx, requestID, token, expiresAt, spec.Mutation, action.Preview()), nil
 }
 
 func scopedPlatformIdempotencyKey(session *platformToolSession, input PlatformGenericWriteInput, operationKind string) string {
@@ -259,15 +284,15 @@ func scopedPlatformIdempotencyKey(session *platformToolSession, input PlatformGe
 		return ""
 	}
 	if len(key) > 200 {
-		key = key[:200]
+		return ""
 	}
-	return strings.Join([]string{session.Host.URL, session.Host.DefaultOrgID, session.Host.DefaultProjectID, operationKind, normalizePlatformWriteToken(input.Resource), normalizePlatformWriteToken(input.Action), strings.TrimSpace(input.ID), key}, "|")
+	return strings.Join([]string{session.Host.URL, session.Host.AccountID, session.Host.DefaultOrgID, session.Host.DefaultProjectID, operationKind, normalizePlatformWriteToken(input.Resource), normalizePlatformWriteToken(input.Action), strings.TrimSpace(input.ID), key}, "|")
 }
 
-func platformGenericWriteSetupError(err error, requestID string) PlatformGenericWriteOutput {
+func platformGenericWriteSetupError(ctx context.Context, err error, requestID string) PlatformGenericWriteOutput {
 	errorCode, retryable, suggestedTools := platformErrorFields(err)
 	return PlatformGenericWriteOutput{
-		PlatformSetupGuidance: platformSetupGuidanceForCurrentConfig(requestID),
+		PlatformSetupGuidance: platformSetupGuidanceForCurrentConfig(ctx, requestID),
 		Error:                 err.Error(),
 		ErrorCode:             errorCode,
 		Retryable:             retryable,
@@ -301,6 +326,17 @@ func handlePlatformCreateDataset(ctx context.Context, input PlatformCreateDatase
 	}
 	if strings.TrimSpace(input.SourceID) != "" {
 		payload["sourceId"] = strings.TrimSpace(input.SourceID)
+	}
+	if strings.TrimSpace(input.SourceObjectRef) != "" {
+		ref, err := parsePlatformRequiredRef(input.SourceObjectRef)
+		if err != nil {
+			return typedWriteValidationError("platform_create_dataset", err.Error())
+		}
+		payload["sourceObjectRef"] = map[string]any{
+			"Kind":    ref.Kind,
+			"Locator": ref.Locator,
+			"Path":    ref.Path,
+		}
 	}
 	if len(input.Columns) > 0 {
 		payload["columns"] = datasetColumnPayload(input.Columns)
@@ -425,7 +461,7 @@ func recordInputPayload(values map[string]string) []map[string]any {
 		if key == "" {
 			continue
 		}
-		out = append(out, map[string]any{"key": key, "value": values[key]})
+		out = append(out, map[string]any{"Key": key, "Value": values[key]})
 	}
 	return out
 }
@@ -459,6 +495,16 @@ func buildPlatformGenericWrite(session *platformToolSession, input PlatformGener
 	if err != nil {
 		return platformapi.GenericWriteSpec{}, nil, err
 	}
+	if spec.Resource == "ontology" && spec.Action == "create" {
+		storageMode, ok := payload["storageMode"].(string)
+		if !ok || strings.TrimSpace(storageMode) == "" {
+			return platformapi.GenericWriteSpec{}, nil, fmt.Errorf("payload.storageMode is required for ontology create")
+		}
+		if err := platformapi.ValidateOntologyStorageMode(storageMode); err != nil {
+			return platformapi.GenericWriteSpec{}, nil, err
+		}
+		payload["storageMode"] = strings.TrimSpace(storageMode)
+	}
 	// App file mutations historically receive the app id through the generic
 	// target id. Normalize it to the hosted payload field before validation.
 	if spec.Resource == "app" && (spec.Action == "upsert_file" || spec.Action == "delete_file") {
@@ -476,9 +522,14 @@ func buildPlatformGenericWrite(session *platformToolSession, input PlatformGener
 		if spec.InjectProjectID {
 			payload["projectId"] = session.Host.DefaultProjectID
 		}
+		if spec.InjectOrgID && (payload["orgId"] == nil || strings.TrimSpace(fmt.Sprint(payload["orgId"])) == "") {
+			payload["orgId"] = session.Host.DefaultOrgID
+		}
 		if spec.NeedsID {
 			if spec.Mutation == "PromoteFileToDataset" {
 				payload["fileId"] = firstPayloadString(payload, "fileId", id)
+			} else if spec.IdentityField != "" {
+				payload[spec.IdentityField] = id
 			} else {
 				payload["id"] = id
 			}
@@ -511,12 +562,19 @@ func buildPlatformGenericWrite(session *platformToolSession, input PlatformGener
 		if spec.InjectProjectID {
 			variables["projectId"] = session.Host.DefaultProjectID
 		}
+		if spec.InjectOrgID && (variables["orgId"] == nil || strings.TrimSpace(fmt.Sprint(variables["orgId"])) == "") {
+			variables["orgId"] = session.Host.DefaultOrgID
+		}
 		if spec.NeedsID {
-			switch spec.Mutation {
-			case "OntologyAddRow", "OntologyUpdateRow", "OntologyDeleteRow":
-				variables["entityId"] = id
-			default:
-				variables["id"] = id
+			if spec.IdentityField != "" {
+				variables[spec.IdentityField] = id
+			} else {
+				switch spec.Mutation {
+				case "OntologyAddRow", "OntologyUpdateRow", "OntologyDeleteRow":
+					variables["entityId"] = id
+				default:
+					variables["id"] = id
+				}
 			}
 		}
 	case platformapi.GenericWriteModeFileUpload:
@@ -524,7 +582,12 @@ func buildPlatformGenericWrite(session *platformToolSession, input PlatformGener
 		if strings.TrimSpace(filePath) == "" {
 			return platformapi.GenericWriteSpec{}, nil, fmt.Errorf("payload_json.file_path is required")
 		}
-		variables["filePath"] = strings.TrimSpace(filePath)
+		// Bind review and execution to the same path even if the working directory changes.
+		filePath, err = filepath.Abs(strings.TrimSpace(filePath))
+		if err != nil {
+			return platformapi.GenericWriteSpec{}, nil, fmt.Errorf("resolve upload file path: %w", err)
+		}
+		variables["filePath"] = filePath
 		variables["folderId"] = nullablePayloadString(payload, "folderId")
 	default:
 		return platformapi.GenericWriteSpec{}, nil, fmt.Errorf("unsupported write mode %q", spec.Mode)
@@ -533,6 +596,12 @@ func buildPlatformGenericWrite(session *platformToolSession, input PlatformGener
 }
 
 func validatePlatformWriteCapability(ctx context.Context, session *platformToolSession, spec platformapi.GenericWriteSpec) error {
+	if platformRuntimeFromContext(ctx) != nil && spec.Mutation == "CreateOAuthSecret" {
+		return fmt.Errorf("OAuth Secret creation requires local CLI or stdio MCP; use the hosted Secrets page with remote MCP")
+	}
+	if platformRuntimeFromContext(ctx) != nil && spec.Mode == platformapi.GenericWriteModeFileUpload {
+		return fmt.Errorf("local file paths are unavailable over remote MCP; upload through the application or import inline bundle content")
+	}
 	if session == nil || session.Client == nil {
 		return nil
 	}
@@ -544,6 +613,9 @@ func validatePlatformWriteCapability(ctx context.Context, session *platformToolS
 }
 
 func validatePlatformWriteInput(input PlatformGenericWriteInput, operationKind string, spec platformapi.GenericWriteSpec) error {
+	if spec.Mutation == "AuthorizeOAuthSecret" && strings.TrimSpace(input.IdempotencyKey) != "" {
+		return errors.New("OAuth consent uses a fresh, one-time URL and does not accept idempotency_key")
+	}
 	payload, err := parsePlatformWritePayload(input.Payload, input.PayloadJSON)
 	if err != nil {
 		return err
@@ -568,6 +640,9 @@ func addPlatformConfirmDeletionVariable(mutation string, variables map[string]an
 }
 
 func executePlatformMutation(ctx context.Context, client platformClient, mutation, projectID string, variables map[string]any) (*platformapi.PlatformMutationResult, error) {
+	if platformRuntimeFromContext(ctx) != nil && mutation == "CreateOAuthSecret" {
+		return nil, fmt.Errorf("OAuth Secret creation requires local CLI or stdio MCP; use the hosted Secrets page with remote MCP")
+	}
 	if mutation != "UploadProjectFile" {
 		return client.PlatformMutation(ctx, mutation, variables)
 	}
@@ -668,6 +743,8 @@ func platformGenericWriteSummary(spec platformapi.GenericWriteSpec, payload map[
 		details = input
 	}
 	switch spec.Mutation {
+	case "AuthorizeOAuthSecret":
+		return fmt.Sprintf("Start OAuth consent for secret %q", firstPayloadString(details, "id", ""))
 	case "PromoteFileToDataset":
 		if name := firstPayloadString(details, "datasetName", ""); name != "" {
 			return fmt.Sprintf("Promote file to dataset %q", name)
@@ -704,14 +781,14 @@ func sensitivePlatformWriteKey(key string) bool {
 	return strings.Contains(key, "password") || strings.Contains(key, "secret") || strings.Contains(key, "key") || strings.Contains(key, "token") || strings.Contains(key, "value") || strings.Contains(key, "content") || strings.Contains(key, "path")
 }
 
-func platformGenericConfirmationOutput(requestID, token string, expiresAt time.Time, mutation string, preview *PlatformActionPreview) PlatformGenericWriteOutput {
+func platformGenericConfirmationOutput(ctx context.Context, requestID, token string, expiresAt time.Time, mutation string, preview *PlatformActionPreview) PlatformGenericWriteOutput {
 	return PlatformGenericWriteOutput{
 		ConfirmationRequired: true,
 		ConfirmationToken:    token,
 		ConfirmationAction:   mutation,
 		ConfirmationPreview:  preview,
 		ConfirmationExpiry:   expiresAt.UTC().Format(time.RFC3339),
-		Warning:              platformConfirmationWarning(preview),
+		Warning:              platformConfirmationWarning(ctx, preview),
 		RequestID:            requestID,
 	}
 }
@@ -724,34 +801,40 @@ func platformGenericWriteCompletedOutput(requestID, mutation string, result *pla
 		RequestID:           requestID,
 	}
 	if result != nil {
-		output.ResultJSON = string(result.Data)
+		if mutation == "AuthorizeOAuthSecret" {
+			_ = json.Unmarshal(result.Data, &output.AuthorizationURL)
+		} else {
+			output.ResultJSON = string(result.Data)
+		}
 	}
 	return output
 }
 
 const descPlatformCreate = `Create a hosted platform resource through the selected project.
 
-Supported resources: secret, ai_provider, ontology, ontology_fast_lookup, dataset, transform, folder, function, app, package, source_object.
+Supported resources: secret, oauth_secret, ai_provider, ontology, ontology_fast_lookup, ontology_reference, dataset, transform, folder, function, app, package, lineage_provider, source_object.
+For oauth_secret, pass name, provider, clientId and scopes. Local stdio MCP reads WHODB_OAUTH_CLIENT_SECRET from its process environment. Remote MCP does not support this write. Do not pass credentials in the tool payload. To authorize an existing OAuth secret, use whodb_platform_action with action authorize and resource oauth_secret.
 Pass payload_json as a JSON object matching the hosted platform mutation input. The selected projectId is injected automatically when applicable.
 Default mode returns a confirmation token; do not call whodb_platform_confirm until the user approves the preview. Permission checks are enforced by the hosted platform.`
 
 const descPlatformUpdate = `Update a hosted platform resource through the selected project.
 
-Supported resources: secret, ai_provider, ontology, dataset, transform, function, app, source_object.
+Supported resources: secret, ai_provider, ontology, dataset, transform, function, app, lineage_provider, source_object.
 Pass id when required and payload_json with changed fields only. Secret-like payload fields are never shown in confirmation previews.
 Default mode returns a confirmation token; do not call whodb_platform_confirm until the user approves the preview. Permission checks are enforced by the hosted platform.`
 
 const descPlatformDelete = `Delete a hosted platform resource through the selected project.
 
-Supported resources: secret, ai_provider, ontology, ontology_fast_lookup, dataset, transform, file, folder, function, app, source_object.
+Supported resources: secret, ai_provider, ontology, ontology_fast_lookup, ontology_reference, dataset, transform, file, folder, function, app, lineage_provider, source_object.
 This is destructive. Pass id for normal resources. For source_object, pass payload_json with sourceId, ref, and values.
 Default mode returns a confirmation token; explain exactly what will be deleted and do not call whodb_platform_confirm until the user approves the preview. Permission checks are enforced by the hosted platform.`
 
 const descPlatformAction = `Run a hosted platform resource action through the selected project.
 
-Supported actions include transform/run, file/upload, file/rename, file/move, file/promote_to_dataset, folder/rename, folder/move, function/deploy, function/redeploy, app restore/purge/generate/file operations, object restore/purge/version restore, package installation, and organization/access administration.
+Supported actions include transform run/cancel_run, file upload/rename/move/promote_to_dataset/restore/purge, folder rename/move/restore/purge, function deploy/redeploy/execute/start_run/generate_test_input, function_run cancel, ontology add_records/execute_behavior/share/unshare/reembed/purge_data, dataset purge_data, project restore/purge, app restore/purge/generate/cancel_generation/file operations, object restore/purge/version restore, package installation and add_changelog/add_media/review, and organization administration including service accounts (create_service_account, create_service_account_key, revoke_service_account_key, delete_service_account) and teams. Read whodb://platform/schema for every action and its payload shape.
 Some actions create, move, deploy, or otherwise mutate hosted resources. Pass id and payload_json as required by the action. For file/upload, payload_json requires file_path and may include folderId.
-Default mode returns a confirmation token; do not call whodb_platform_confirm until the user approves the preview. Permission checks are enforced by the hosted platform.`
+Default mode returns a confirmation token; do not call whodb_platform_confirm until the user approves the preview. Permission checks are enforced by the hosted platform.
+For OAuth consent, call with resource oauth_secret, action authorize, and its secret id. After confirmation, present the one-time authorization_url for the user to open in a browser signed in as the same WhoDB user. Treat it as private and do not fetch it on their behalf.`
 
 const descPlatformCreateDataset = `Create a hosted dataset through the selected project.
 

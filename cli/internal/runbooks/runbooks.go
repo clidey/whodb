@@ -152,7 +152,7 @@ func connectionDoctorDefinition() Definition {
 		Name:        "connection-doctor",
 		Description: "Resolve and test one connection, then inspect basic schema and storage-unit metadata.",
 		Arguments: []Argument{
-			{Name: "connection", Description: "Connection name. Uses the first available connection when omitted."},
+			{Name: "connection", Description: "Connection name. Optional when only one connection is available."},
 			{Name: "schema", Description: "Schema override for metadata checks."},
 		},
 		Steps: []Step{

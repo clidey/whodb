@@ -1,157 +1,54 @@
 ---
-title: "Cloud Providers"
-description: "Discover and connect to managed databases on AWS, Azure, and Google Cloud from WhoDB, including RDS, ElastiCache, and Cloud SQL"
+title: "Discover cloud databases from the CLI"
+description: "List configured providers and discovered resources, then connect with the local CLI."
 ---
 
-# Cloud Providers
+# Discover cloud databases from the CLI
 
-WhoDB can discover managed database resources from AWS, Azure, and GCP, then prefill the standard login form from those discovered endpoints.
+Use cloud discovery when you know a database is available through your cloud account but need to find its endpoint from the terminal. Discovery lists resources that the configured provider can see, then lets you choose one for a local CLI connection.
 
-<Warning>
-Cloud provider discovery is still not production-ready in the current CE build. That is why these integrations are disabled by default. If you want to experiment with them, you can enable the provider flags and try them in a non-production environment.
-</Warning>
+This is an opt-in CLI feature. It does not add cloud-provider administration to the CE browser workspace.
 
-## Enable Provider Support
+## Enable the provider you need
 
-Cloud discovery is opt-in, disabled by default, and controlled with environment flags:
+Configure the environment for the process that runs the CLI. Provider support is disabled by default.
 
 | Variable | Purpose |
-|----------|---------|
-| `WHODB_ENABLE_AWS_PROVIDER=true` | Enable AWS provider management and discovery |
-| `WHODB_ENABLE_AZURE_PROVIDER=true` | Enable Azure provider management and discovery |
-| `WHODB_ENABLE_GCP_PROVIDER=true` | Enable GCP provider management and discovery |
+| --- | --- |
+| `WHODB_ENABLE_AWS_PROVIDER=true` | Enable AWS discovery |
+| `WHODB_AWS_PROVIDER` | AWS provider definitions as JSON |
+| `WHODB_ENABLE_AZURE_PROVIDER=true` | Enable Azure discovery |
+| `WHODB_AZURE_PROVIDER` | Azure provider definitions as JSON |
+| `WHODB_ENABLE_GCP_PROVIDER=true` | Enable GCP discovery |
+| `WHODB_GCP_PROVIDER` | GCP provider definitions as JSON |
 
-Once enabled:
+Use `whodb cloud --help` and the provider-specific configuration for the required definition fields. The CLI uses the credential sources available to the user running it, so run the check in the same environment you will use for discovery.
 
-- the login page can show cloud connection pickers
-- the settings page adds provider management sections
-- provider-backed credential helpers become available for supported platforms
+## Inspect discovery
 
-<Note>
-Treat provider discovery as an experimental workflow for now. It is available for testing, but it should not be treated as a production-ready path in the current CE build.
-</Note>
-
-## AWS
-
-AWS provider configuration is supplied through `WHODB_AWS_PROVIDER` as a JSON array.
+Start by listing provider definitions and testing the one you intend to use:
 
 ```bash
-export WHODB_ENABLE_AWS_PROVIDER=true
-export WHODB_AWS_PROVIDER='[
-  {
-    "name": "Production AWS",
-    "region": "us-west-2",
-    "profileName": "production",
-    "discoverRDS": true,
-    "discoverElastiCache": true,
-    "discoverDocumentDB": true
-  }
-]'
+whodb cloud providers list
+whodb cloud providers test <provider-id>
+whodb cloud providers refresh --all
+whodb cloud connections list
 ```
 
-The AWS provider code discovers:
+Replace `<provider-id>` with an ID returned by the first command. Review the account and resource details in the output before connecting. A similarly named development and production resource can be easy to confuse.
 
-- RDS
-- ElastiCache
-- DocumentDB
-- OpenSearch
+If the list is empty, check whether the provider is enabled and whether its configured credentials can discover the intended resources. Discovery permissions and database login permissions are separate checks.
 
-It can also generate short-lived RDS IAM authentication tokens for supported flows.
+## Connect to a discovered resource
 
-## Azure
-
-Azure provider configuration is supplied through `WHODB_AZURE_PROVIDER`.
+Use the resource ID returned by discovery:
 
 ```bash
-export WHODB_ENABLE_AZURE_PROVIDER=true
-export WHODB_AZURE_PROVIDER='[
-  {
-    "name": "Production Azure",
-    "subscriptionId": "12345678-1234-1234-1234-123456789012",
-    "authMethod": "default",
-    "discoverPostgreSQL": true,
-    "discoverMySQL": true,
-    "discoverRedis": true,
-    "discoverCosmosDB": true
-  }
-]'
+whodb connect --discovered <discovered-resource-id>
 ```
 
-The Azure provider supports:
+To save a connection from the discovered resource, inspect `whodb connections add --help` for the available options.
 
-- default credential chain auth
-- service principal auth
+Discovery finds connection information. It does not create a network route, open a firewall, or prove that database credentials will be accepted. Verify reachability and database authentication if the connection fails.
 
-It discovers Azure Database for PostgreSQL, Azure Database for MySQL, Azure Cache for Redis, and Azure Cosmos DB for MongoDB-compatible flows. It can also generate Azure AD database tokens for supported connections.
-
-## GCP
-
-GCP provider configuration is supplied through `WHODB_GCP_PROVIDER`.
-
-```bash
-export WHODB_ENABLE_GCP_PROVIDER=true
-export WHODB_GCP_PROVIDER='[
-  {
-    "name": "Production GCP",
-    "projectId": "my-project-123",
-    "region": "us-central1",
-    "serviceAccountKeyPath": "/path/to/key.json",
-    "discoverCloudSQL": true,
-    "discoverAlloyDB": true,
-    "discoverMemorystore": true
-  }
-]'
-```
-
-The GCP provider supports:
-
-- Application Default Credentials
-- service account key files
-
-It discovers Cloud SQL, AlloyDB, and Memorystore. It can also generate Cloud SQL IAM auth tokens for supported login flows.
-
-## How Discovery Appears In The UI
-
-### Login Page
-
-When providers are enabled, the login page can show:
-
-- AWS connection picker
-- Azure connection picker
-- GCP connection picker
-
-Selecting a discovered connection prefills the same standard login form used for manual connections.
-
-### Settings Page
-
-The settings page becomes the management surface for providers:
-
-- add a provider
-- edit a provider
-- refresh discovery
-- remove a provider
-
-Environment-defined providers are managed in deployment configuration.
-
-## Reachability Still Matters
-
-Discovery fills connection details for you. The WhoDB process still needs network access to the discovered endpoint.
-
-- web deployments need direct network reachability
-- the desktop app needs local reachability
-- the CLI can add built-in SSH tunneling if needed
-
-<Warning>
-Even if discovery works for your account, keep it in test or evaluation environments for now. The provider integrations are intentionally off by default because they are not yet positioned as production-ready.
-</Warning>
-
-## Related Pages
-
-<CardGroup cols={2}>
-<Card title="Settings" icon="cog" href="/features/settings">
-Manage providers from the settings page.
-</Card>
-<Card title="First Login" icon="right-to-bracket" href="/first-login">
-See where the cloud pickers appear in the login flow.
-</Card>
-</CardGroup>
+For a browser connection, enter the discovered endpoint in the normal source form. See [Connection options](/features/database-connectivity) and [CLI & MCP](/features/cli-and-mcp).

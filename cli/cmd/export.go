@@ -28,6 +28,7 @@ import (
 	dbmgr "github.com/clidey/whodb/cli/internal/database"
 	"github.com/clidey/whodb/cli/pkg/analytics"
 	"github.com/clidey/whodb/cli/pkg/output"
+	"github.com/clidey/whodb/core/src/common"
 	"github.com/clidey/whodb/core/src/engine"
 	"github.com/spf13/cobra"
 )
@@ -63,22 +64,22 @@ The output format is determined by:
 Streaming:
   Use --stream with CSV output to write large exports incrementally.`,
 	Example: `  # Export a table to CSV
-  whodb-cli export --connection mydb --table users --output users.csv
+  whodb export --connection mydb --table users --output users.csv
 
   # Export to Excel
-  whodb-cli export --connection mydb --table users --output users.xlsx
+  whodb export --connection mydb --table users --output users.xlsx
 
   # Export query results
-  whodb-cli export --connection mydb --query "SELECT * FROM users WHERE active = true" --output active_users.csv
+  whodb export --connection mydb --query "SELECT * FROM users WHERE active = true" --output active_users.csv
 
   # Custom CSV delimiter
-  whodb-cli export --connection mydb --table users --output users.csv --delimiter ";"
+  whodb export --connection mydb --table users --output users.csv --delimiter ";"
 
   # Stream a large query export directly to CSV
-  whodb-cli export --connection mydb --query "SELECT * FROM events" --output events.csv --stream
+  whodb export --connection mydb --query "SELECT * FROM events" --output events.csv --stream
 
   # Specify schema
-  whodb-cli export --connection mydb --schema public --table users --output users.csv`,
+  whodb export --connection mydb --schema public --table users --output users.csv`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		ctx := context.Background()
 		startTime := time.Now()
@@ -109,9 +110,12 @@ Streaming:
 		} else {
 			conns := mgr.ListAvailableConnections()
 			if len(conns) == 0 {
-				return fmt.Errorf("no connections available. Create one first:\n  whodb-cli connect --type postgres --host localhost --user myuser --database mydb --name myconn")
+				return fmt.Errorf("no connections available. Create one first:\n  whodb connect --type postgres --host localhost --user myuser --database mydb --name myconn")
 			}
-			conn = &conns[0]
+			conn, err = selectConnection(cmd, conns)
+			if err != nil {
+				return err
+			}
 			out.Info("Using connection: %s", conn.Name)
 		}
 
@@ -343,7 +347,9 @@ func exportTableToCSVStream(mgr *dbmgr.Manager, schema, table, filename, delimit
 	}
 	defer file.Abort()
 
-	if _, err := mgr.ExportDataStream(schema, table, file.Write); err != nil {
+	if _, err := mgr.ExportDataStream(schema, table, func(record []string, kinds []engine.CellKind) error {
+		return file.Write(common.EscapeFormulaRow(record, kinds))
+	}); err != nil {
 		return err
 	}
 	return file.Close()

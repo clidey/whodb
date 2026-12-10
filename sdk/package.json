@@ -1,0 +1,21 @@
+{
+  "name": "@clidey/whodb-sdk-workspace",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.26.0",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "generate": "node tools/generate-core.mjs",
+    "check": "node tools/generate-core.mjs --check && node tools/sync-versions.mjs --check",
+    "lint": "oxlint --deny-warnings packages/typescript/src packages/typescript/scripts packages/typescript/test tools",
+    "test": "pnpm -r test",
+    "conformance": "node tools/conformance-runner.mjs"
+  },
+  "devDependencies": {
+    "graphql": "17.1.0",
+    "oxlint": "1.96.0",
+    "yaml": "2.9.1"
+  }
+}

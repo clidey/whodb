@@ -43,6 +43,7 @@ test.describe('Loading States & Spinners', () => {
         });
 
         test('shows loading indicator during login submission', async ({ whodb, page }) => {
+            test.skip(process.env.DATABASE && process.env.DATABASE.toLowerCase() !== 'postgres', 'Uses the PostgreSQL fixture');
             const db = getDatabaseConfig('postgres');
 
             // Fill login form
@@ -50,6 +51,7 @@ test.describe('Loading States & Spinners', () => {
             await page.locator(`[data-value="${db.type}"]`).click();
 
             await page.locator('[data-testid="hostname"]').fill(db.connection.host);
+            await page.locator('[data-testid="port"]').fill(String(db.connection.advanced?.Port ?? db.connection.port));
             await page.locator('[data-testid="username"]').fill(db.connection.user);
             await page.locator('[data-testid="password"]').fill(db.connection.password);
             await page.locator('[data-testid="database"]').fill(db.connection.database);
@@ -431,18 +433,11 @@ test.describe('Loading States & Spinners', () => {
                     await whodb.data(tableName);
                     await page.locator('table tbody tr').first().waitFor({ timeout: 10000 });
 
-                    // Click first row to select/edit
-                    await page.locator('table tbody tr').first().click();
-
-                    // Check if row edit UI appears
+                    // Open the edit sheet from the row's context menu
+                    await whodb.openContextMenu(0);
+                    await page.locator('[data-testid="context-menu-edit-row"]').click({ force: true });
+                    await expect(page.locator('[data-testid="edit-row-dialog"]')).toBeVisible({ timeout: 10000 });
                     const updateBtnCount = await page.locator('[data-testid="update-button"]').count();
-                    const editPanelCount = await page.locator('[data-testid="edit-row-dialog"]').count();
-
-                    if (updateBtnCount === 0 && editPanelCount === 0) {
-                        // Row click may just select, not open edit mode
-                        test.skip();
-                        return;
-                    }
 
                     if (updateBtnCount > 0) {
                         // Update button exists - verify it's visible and functional

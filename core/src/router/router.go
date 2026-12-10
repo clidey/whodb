@@ -20,6 +20,7 @@ import (
 	"context"
 	"embed"
 	"fmt"
+	"io"
 	"net/http"
 	"reflect"
 	"sort"
@@ -31,6 +32,7 @@ import (
 	"github.com/99designs/gqlgen/graphql"
 	"github.com/99designs/gqlgen/graphql/handler"
 	"github.com/99designs/gqlgen/graphql/handler/transport"
+	"github.com/andybalholm/brotli"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/go-chi/cors"
@@ -46,7 +48,8 @@ type OAuthLoginUrl struct {
 	Url string `json:"url"`
 }
 
-func NewGraphQLServer(es graphql.ExecutableSchema) *handler.Server {
+// NewGraphQLServer creates the gqlgen server and installs operation authorization when provided.
+func NewGraphQLServer(es graphql.ExecutableSchema, authorization graphql.OperationMiddleware) *handler.Server {
 	srv := handler.New(es)
 
 	srv.AddTransport(&transport.Websocket{
@@ -75,6 +78,9 @@ func NewGraphQLServer(es graphql.ExecutableSchema) *handler.Server {
 		}
 		return next(ctx)
 	})
+	if authorization != nil {
+		srv.AroundOperations(authorization)
+	}
 
 	srv.AroundRootFields(func(ctx context.Context, next graphql.RootResolver) graphql.Marshaler {
 		start := time.Now()
@@ -169,10 +175,10 @@ func graphQLAuditArguments(rootFieldCtx *graphql.RootFieldContext, opCtx *graphq
 	return rootFieldCtx.Field.ArgumentMap(variables)
 }
 
-func setupServer(router *chi.Mux, schema graphql.ExecutableSchema, httpHandlers map[string]http.Handler, staticFiles embed.FS) {
+func setupServer(router *chi.Mux, schema graphql.ExecutableSchema, authorization graphql.OperationMiddleware, httpHandlers map[string]http.Handler, staticFiles embed.FS) {
 	fileServer(router, staticFiles)
 
-	server := NewGraphQLServer(schema)
+	server := NewGraphQLServer(schema, authorization)
 	graph.SetupHTTPServer(router)
 	setupPlaygroundHandler(router, server)
 
@@ -350,14 +356,19 @@ func sseAwareThrottle(limit, backlog int, timeout time.Duration) func(http.Handl
 	}
 }
 
-// sseAwareCompress applies gzip compression to all responses except SSE streaming endpoints.
-// SSE payloads are tiny text fragments where compression saves nothing meaningful, and
-// buffering inside the compressor can prevent heartbeat bytes from reaching the wire —
-// causing load balancers to close idle connections.
-func sseAwareCompress(level int) func(http.Handler) http.Handler {
-	compressMiddleware := middleware.Compress(level)
+// sseAwareCompress applies Brotli or gzip compression to all responses except SSE streaming
+// endpoints. Brotli is preferred when the client accepts it because it is noticeably smaller
+// for the frontend bundles. SSE payloads are tiny text fragments where compression saves
+// nothing meaningful, and buffering inside the compressor can prevent heartbeat bytes from
+// reaching the wire — causing load balancers to close idle connections.
+func sseAwareCompress() func(http.Handler) http.Handler {
+	// Level 5 balances size and CPU for both gzip and Brotli.
+	compressor := middleware.NewCompressor(5)
+	compressor.SetEncoder("br", func(w io.Writer, level int) io.Writer {
+		return brotli.NewWriterLevel(w, level)
+	})
 	return func(next http.Handler) http.Handler {
-		compressedHandler := compressMiddleware(next)
+		compressedHandler := compressor.Handler(next)
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if graph.IsLongLivedHTTPRoute(r.URL.Path) {
 				next.ServeHTTP(w, r)
@@ -404,15 +415,26 @@ func accessLogMiddleware(next http.Handler) http.Handler {
 //     (which proxies AI/SSE); external provider hosts are server-side only.
 //   - img-src 'self' data: https:: DB cell content and provider icons can be
 //     arbitrary https/data URLs.
+//   - worker-src 'self': the service worker and any web workers are served
+//     from the same origin as the shell.
 const cspReportOnlyPolicy = "default-src 'self'; " +
 	"script-src 'self'; " +
 	"style-src 'self' 'unsafe-inline'; " +
 	"img-src 'self' data: https:; " +
 	"font-src 'self' data:; " +
 	"connect-src 'self'; " +
+	"worker-src 'self'; " +
 	"frame-ancestors 'none'; " +
 	"base-uri 'self'; " +
 	"form-action 'self'"
+
+// permissionsPolicy limits the powerful browser features pages may request.
+// Camera (barcode scanning), Bluetooth (local device connections), Web Share
+// and fullscreen stay available to the app's own origin; everything else is
+// disabled for the page and any frames it embeds.
+const permissionsPolicy = "camera=(self), bluetooth=(self), web-share=(self), fullscreen=(self), " +
+	"microphone=(), geolocation=(), payment=(), usb=(), serial=(), hid=(), " +
+	"display-capture=(), accelerometer=(), gyroscope=(), magnetometer=(), browsing-topics=()"
 
 // securityHeadersMiddleware adds defense-in-depth response headers:
 //   - X-Frame-Options/frame-ancestors: block clickjacking by disallowing framing
@@ -421,6 +443,14 @@ const cspReportOnlyPolicy = "default-src 'self'; " +
 //   - Strict-Transport-Security: enforce HTTPS once seen over TLS
 //   - Content-Security-Policy: enforced frame-ancestors (safe) + a full policy
 //     in Report-Only mode (observe-before-enforce)
+//   - Permissions-Policy: see permissionsPolicy
+//   - Cross-Origin-Opener-Policy: same-origin-allow-popups isolates the page
+//     from cross-origin windows that open it while keeping the new tabs and
+//     popups it opens itself working
+//
+// Cross-Origin-Embedder-Policy is not set because require-corp would block the
+// arbitrary https images the app renders, and Cross-Origin-Resource-Policy is
+// not set because it would block legitimate cross-site image loads.
 //
 // HSTS is only emitted when the request arrived over TLS so local HTTP dev is
 // unaffected.
@@ -434,6 +464,8 @@ func securityHeadersMiddleware(next http.Handler) http.Handler {
 		// loading). The full resource policy ships Report-Only until validated.
 		h.Set("Content-Security-Policy", "frame-ancestors 'none'")
 		h.Set("Content-Security-Policy-Report-Only", cspReportOnlyPolicy)
+		h.Set("Permissions-Policy", permissionsPolicy)
+		h.Set("Cross-Origin-Opener-Policy", "same-origin-allow-popups")
 		if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
 			h.Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
 		}
@@ -464,7 +496,10 @@ func setupMiddlewares(router *chi.Mux, additionalMiddlewares []func(http.Handler
 	//     (no "*" / wildcard pattern), since credentials + wildcard is unsafe.
 	allowedOrigins := env.AllowedOrigins
 	allowCredentials := len(allowedOrigins) > 0 && !originsContainWildcard(allowedOrigins)
+	var allowOriginFunc func(*http.Request, string) bool
 	if len(allowedOrigins) == 0 {
+		// go-chi/cors defaults an empty allowlist to all origins unless a callback is supplied.
+		allowOriginFunc = func(*http.Request, string) bool { return false }
 		log.Warnf("WHODB_ALLOWED_ORIGINS is unset; cross-origin requests are disabled. Set it to your app origin (e.g. https://app.example.com) to enable CORS.")
 	} else if !allowCredentials {
 		log.Warnf("WHODB_ALLOWED_ORIGINS contains a wildcard (%v); Access-Control-Allow-Credentials is disabled because credentialed wildcard CORS is unsafe. Use explicit origins to allow credentials.", allowedOrigins)
@@ -479,12 +514,13 @@ func setupMiddlewares(router *chi.Mux, additionalMiddlewares []func(http.Handler
 		middleware.ClientIPFromRemoteAddr,
 		middleware.RedirectSlashes,
 		middleware.Recoverer,
-		sseAwareCompress(5),
+		sseAwareCompress(),
 		sseAwareTimeout(90 * time.Second),
 		cors.Handler(cors.Options{
 			AllowedOrigins:   allowedOrigins,
+			AllowOriginFunc:  allowOriginFunc,
 			AllowedMethods:   []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"},
-			AllowedHeaders:   []string{"Accept", "Authorization", "Content-Type", "X-CSRF-Token"},
+			AllowedHeaders:   []string{"Accept", "Authorization", "Content-Type", "X-Csrf-Token"},
 			ExposedHeaders:   []string{},
 			AllowCredentials: allowCredentials,
 			MaxAge:           300,
@@ -562,7 +598,7 @@ func wrapWithBasePath(h http.Handler, basePath string) *chi.Mux {
 }
 
 // InitializeRouter creates the chi router with all middleware, GraphQL server, and additional HTTP handlers.
-func InitializeRouter(schema graphql.ExecutableSchema, httpHandlers map[string]http.Handler, additionalMiddlewares []func(http.Handler) http.Handler, publicPaths []string, staticFiles embed.FS) *chi.Mux {
+func InitializeRouter(schema graphql.ExecutableSchema, authorization graphql.OperationMiddleware, httpHandlers map[string]http.Handler, additionalMiddlewares []func(http.Handler) http.Handler, publicPaths []string, staticFiles embed.FS) *chi.Mux {
 	router := chi.NewRouter()
 
 	// Initialize the encrypted session store (server mode). This lives here, not
@@ -571,7 +607,10 @@ func InitializeRouter(schema graphql.ExecutableSchema, httpHandlers map[string]h
 	auth.EnsureSessionStore()
 
 	setupMiddlewares(router, additionalMiddlewares, publicPaths)
-	setupServer(router, schema, httpHandlers, staticFiles)
+	if authorization == nil {
+		authorization = auth.GraphQLAuthorizationMiddleware
+	}
+	setupServer(router, schema, authorization, httpHandlers, staticFiles)
 
 	if env.BasePath == "" {
 		return router

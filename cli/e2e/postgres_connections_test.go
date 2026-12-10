@@ -268,12 +268,12 @@ func TestPostgres_ConnectionsList_ShowsSource(t *testing.T) {
 // Default Connection Behavior
 // ============================================================================
 
-func TestPostgres_Query_UsesFirstConnectionByDefault(t *testing.T) {
+func TestPostgres_Query_UsesSoleConnectionByDefault(t *testing.T) {
 	cfg := testharness.DefaultPostgresConfig()
 	cleanup := testharness.SetupEnv(t, cfg)
 	defer cleanup()
 
-	// Query without specifying --connection should use first available
+	// Query without specifying --connection should use the sole available connection
 	stdout, stderr, exitCode := testharness.RunCLI(t,
 		"query",
 		"--format", "json",
@@ -285,12 +285,12 @@ func TestPostgres_Query_UsesFirstConnectionByDefault(t *testing.T) {
 	testharness.AssertJSONContains(t, stdout, "result")
 }
 
-func TestPostgres_Schemas_UsesFirstConnectionByDefault(t *testing.T) {
+func TestPostgres_Schemas_UsesSoleConnectionByDefault(t *testing.T) {
 	cfg := testharness.DefaultPostgresConfig()
 	cleanup := testharness.SetupEnv(t, cfg)
 	defer cleanup()
 
-	// Schemas without specifying --connection should use first available
+	// Schemas without specifying --connection should use the sole available connection
 	stdout, stderr, exitCode := testharness.RunCLI(t,
 		"schemas",
 		"--format", "json",

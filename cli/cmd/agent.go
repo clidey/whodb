@@ -37,7 +37,7 @@ var agentSchemaCmd = &cobra.Command{
 	Short:         "Emit the agent capability manifest",
 	SilenceUsage:  true,
 	SilenceErrors: true,
-	Example:       `  whodb-cli agent schema --format json`,
+	Example:       `  whodb agent schema --format json`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		format, err := output.ParseFormat(agentSchemaFormat)
 		if err != nil {
@@ -46,7 +46,10 @@ var agentSchemaCmd = &cobra.Command{
 		if format != output.FormatJSON {
 			return fmt.Errorf("agent schema supports --format json")
 		}
-		return writeCommandJSON(cmd, agentmanifest.Build())
+		return writeCommandJSON(cmd, struct {
+			agentmanifest.Manifest
+			CommandIndex []map[string]any `json:"command_index"`
+		}{agentmanifest.Build(), installedCommandIndex(cmd.Root())})
 	},
 }
 

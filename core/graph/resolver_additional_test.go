@@ -35,6 +35,9 @@ import (
 )
 
 func TestQueryProfilesMapsAliasCustomIDAndSSL(t *testing.T) {
+	originalDisableCredentialForm := env.DisableCredentialForm
+	env.DisableCredentialForm = false
+	t.Cleanup(func() { env.DisableCredentialForm = originalDisableCredentialForm })
 	originalEngine := src.MainEngine
 	src.MainEngine = &engine.Engine{}
 	t.Cleanup(func() {
@@ -49,6 +52,7 @@ func TestQueryProfilesMapsAliasCustomIDAndSSL(t *testing.T) {
 		Source:   "environment",
 		Advanced: map[string]string{
 			ssl.KeySSLMode: string(ssl.SSLModeRequired),
+			"API Key":      "synthetic-private-api-key",
 		},
 	})
 	src.MainEngine.AddLoginProfile(types.DatabaseCredentials{
@@ -80,6 +84,11 @@ func TestQueryProfilesMapsAliasCustomIDAndSSL(t *testing.T) {
 	}
 	if !reportingProfile.SSLConfigured {
 		t.Fatal("expected SSLConfigured to be true when SSL mode is enabled")
+	}
+	for _, value := range reportingProfile.Values {
+		if value.Key == "API Key" || value.Key == ssl.KeySSLMode {
+			t.Fatalf("public profile includes advanced connection value %q", value.Key)
+		}
 	}
 	if mysqlProfile == nil {
 		t.Fatalf("expected custom ID profile to be present, got %#v", profiles)
@@ -427,6 +436,26 @@ func TestMutationImportSQLValidatesSourcesAndExecutesScripts(t *testing.T) {
 		}
 		if result.Status || result.Detail == nil || *result.Detail != importErrorSQLMultiStatementUnsupported {
 			t.Fatalf("expected unsupported multistatement result, got %#v", result)
+		}
+	})
+
+	t.Run("preserves database execution errors in the result", func(t *testing.T) {
+		mock := testutil.NewPluginMock(engine.DatabaseType("Postgres"))
+		mock.RawExecuteFunc = func(*engine.PluginConfig, string, ...any) (*engine.GetRowsResult, error) {
+			return nil, errors.New("cannot execute CREATE TABLE in a read-only transaction")
+		}
+		setEngineMock(t, mock)
+
+		script := "CREATE TABLE demo(id INT);"
+		result, err := mutation.ImportSQL(ctx, model.ImportSQLInput{Script: &script})
+		if err != nil {
+			t.Fatalf("expected execution error to be returned as result, got %v", err)
+		}
+		if result.Status || result.Detail == nil || *result.Detail != importErrorSQLFailed {
+			t.Fatalf("expected SQL execution failure, got %#v", result)
+		}
+		if result.Message != "cannot execute CREATE TABLE in a read-only transaction" {
+			t.Fatalf("expected database error in message, got %q", result.Message)
 		}
 	})
 

@@ -20,7 +20,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"strconv"
 
@@ -64,10 +63,11 @@ func sourceAuditScopeFromContext(ctx context.Context, spec source.TypeSpec) sour
 
 func sourceCredentialsFromInput(input model.SourceLoginInput) *source.Credentials {
 	return &source.Credentials{
-		ID:          input.ID,
-		SourceType:  input.SourceType,
-		Values:      recordInputsToMap(input.Values),
-		AccessToken: input.AccessToken,
+		ID:           input.ID,
+		SourceType:   input.SourceType,
+		Values:       recordInputsToMap(input.Values),
+		AccessToken:  input.AccessToken,
+		UserSupplied: true,
 	}
 }
 
@@ -468,6 +468,7 @@ func MapFieldConstraintsToModel(fields []source.FieldConstraints) []*model.Sourc
 			Primary:          field.Primary,
 			Unique:           field.Unique,
 			Identity:         field.Identity,
+			Computed:         field.Computed,
 			DefaultValue:     field.DefaultValue,
 			AllowedValues:    slices.Clone(field.AllowedValues),
 			CheckMin:         field.CheckMin,
@@ -618,11 +619,15 @@ func scopeValueForKind(spec source.TypeSpec, ref source.ObjectRef, kind source.O
 	return ref.Path[index]
 }
 
-func mergeCredentialValues(base map[string]string, overrides map[string]string) map[string]string {
-	merged := map[string]string{}
-	maps.Copy(merged, base)
-	maps.Copy(merged, overrides)
-	return merged
+func mergeCurrentSourceValues(current, requested *source.Credentials) {
+	if current == nil || current.SourceType != requested.SourceType {
+		return
+	}
+	merged, err := auth.MergeSourceProfileValues(current.SourceType, current.Values, requested.Values)
+	if err == nil {
+		requested.Values = merged
+		requested.UserSupplied = current.UserSupplied
+	}
 }
 
 func cloneStringRows(rows [][]string) [][]string {

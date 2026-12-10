@@ -24,19 +24,25 @@ import {
     SheetFooter,
     SheetHeader,
     SheetTitle,
-} from "@clidey/ux";
+    IconExternal as ArrowTopRightOnSquareIcon,
+} from '@clidey/ux';
+import { useApolloClient } from "@apollo/client/react";
+import { ExportSourceConnectionDocument } from "@graphql";
 import type { FC } from "react";
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ANALYTICS_EVENTS } from "@/config/analytics-events";
+import { countBucket, frontendAnalyticsErrorCode, trackPlatformFunnel } from "@/config/frontend-analytics";
 import { useTranslation } from "@/hooks/use-translation";
 import { useAppSelector } from "@/store/hooks";
-import { buildImportConnection, buildPlatformImportLandingUrl, PLATFORM_URL, postConnectionsToPlatform } from "@/utils/platform-funnel";
+import { buildImportConnection, buildPlatformImportLandingUrl, PLATFORM_URL, type PlatformFunnelTrigger, postConnectionsToPlatform } from "@/utils/platform-funnel";
 import { ph } from "@/utils/privacy";
-import { ArrowTopRightOnSquareIcon } from "../heroicons";
 
 /** Props for the platform import sheet. */
 export type PlatformImportSheetProps = {
     open: boolean;
     onOpenChange: (open: boolean) => void;
+    /** The CE surface that led the user into this import flow. */
+    trigger: PlatformFunnelTrigger;
 };
 
 /**
@@ -45,13 +51,40 @@ export type PlatformImportSheetProps = {
  * sent with credentials, then staged on the platform via a POST that returns a
  * short-lived token. The hosted import page is opened with that token.
  */
-export const PlatformImportSheet: FC<PlatformImportSheetProps> = ({ open, onOpenChange }) => {
+export const PlatformImportSheet: FC<PlatformImportSheetProps> = ({ open, onOpenChange, trigger }) => {
     const { t } = useTranslation("components/sidebar");
+    const client = useApolloClient();
+    const currentProfileId = useAppSelector(state => state.auth.current?.Id);
     const profiles = useAppSelector(state => state.auth.profiles);
     const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set(profiles.map(profile => profile.Id)));
     const [sendCredentials, setSendCredentials] = useState(false);
     const [submitting, setSubmitting] = useState(false);
     const [error, setError] = useState(false);
+
+    const stagedRef = useRef(false);
+
+    useEffect(() => {
+        if (open) {
+            stagedRef.current = false;
+            setSelectedIds(new Set(profiles.map(profile => profile.Id)));
+            setSendCredentials(false);
+            setError(false);
+            trackPlatformFunnel(ANALYTICS_EVENTS.PLATFORM_IMPORT_OPENED, trigger, {
+                connection_count_bucket: countBucket(profiles.length),
+            });
+        }
+    }, [open, profiles, trigger]);
+
+    // Distinguishes walking away from completing: dismissed fires only when the
+    // sheet closes without a successful staging call.
+    const handleSheetOpenChange = useCallback((nextOpen: boolean) => {
+        if (!nextOpen && !stagedRef.current) {
+            trackPlatformFunnel(ANALYTICS_EVENTS.PLATFORM_IMPORT_DISMISSED, trigger, {
+                selected_count_bucket: countBucket(selectedIds.size),
+            });
+        }
+        onOpenChange(nextOpen);
+    }, [onOpenChange, selectedIds.size, trigger]);
 
     const platformHost = new URL(PLATFORM_URL).host;
     const allSelected = profiles.length > 0 && selectedIds.size === profiles.length;
@@ -81,11 +114,32 @@ export const PlatformImportSheet: FC<PlatformImportSheetProps> = ({ open, onOpen
         setSubmitting(true);
         setError(false);
         try {
-            const connections = selectedProfiles.map(profile => buildImportConnection(profile, sendCredentials));
+            const connections = await Promise.all(selectedProfiles.map(async profile => {
+                if (profile.Id !== currentProfileId) {
+                    return buildImportConnection(profile, sendCredentials);
+                }
+                const { data } = await client.mutate({
+                    mutation: ExportSourceConnectionDocument,
+                    variables: { id: profile.Id, includeSecrets: sendCredentials },
+                    fetchPolicy: "no-cache",
+                });
+                if (!data?.ExportSourceConnection) {
+                    throw new Error("Connection export failed");
+                }
+                return buildImportConnection(profile, sendCredentials, data.ExportSourceConnection);
+            }));
             const { token } = await postConnectionsToPlatform(connections);
-            window.open(buildPlatformImportLandingUrl(token), "_blank", "noopener,noreferrer");
+            stagedRef.current = true;
+            trackPlatformFunnel(ANALYTICS_EVENTS.PLATFORM_IMPORT_STAGED, trigger, {
+                connection_count_bucket: countBucket(connections.length),
+                has_password: sendCredentials,
+            });
+            window.open(buildPlatformImportLandingUrl(token, trigger), "_blank", "noopener,noreferrer");
             onOpenChange(false);
-        } catch {
+        } catch (importError) {
+            trackPlatformFunnel(ANALYTICS_EVENTS.PLATFORM_IMPORT_FAILED, trigger, {
+                error_code: frontendAnalyticsErrorCode(importError),
+            });
             setError(true);
         } finally {
             setSubmitting(false);
@@ -93,8 +147,8 @@ export const PlatformImportSheet: FC<PlatformImportSheetProps> = ({ open, onOpen
     };
 
     return (
-        <Sheet open={open} onOpenChange={onOpenChange}>
-            <SheetContent side="right" className="p-8 flex flex-col gap-6">
+        <Sheet open={open} onOpenChange={handleSheetOpenChange}>
+            <SheetContent side="right" className="flex flex-col gap-6">
                 <SheetHeader>
                     <SheetTitle>{t("platformImportTitle")}</SheetTitle>
                     <SheetDescription>{t("platformImportDescription")}</SheetDescription>
@@ -133,11 +187,12 @@ export const PlatformImportSheet: FC<PlatformImportSheetProps> = ({ open, onOpen
                 <div className="flex flex-col gap-1">
                     <div className="flex items-start gap-sm">
                         <Checkbox
+                            id="platform-import-credentials"
                             checked={sendCredentials}
                             onCheckedChange={(value) => { setSendCredentials(Boolean(value)); }}
                             data-testid="platform-import-send-credentials"
                         />
-                        <Label className="cursor-pointer" onClick={() => { setSendCredentials(value => !value); }}>
+                        <Label htmlFor="platform-import-credentials" className="cursor-pointer">
                             {t("platformImportSendCredentials")}
                         </Label>
                     </div>
@@ -151,7 +206,7 @@ export const PlatformImportSheet: FC<PlatformImportSheetProps> = ({ open, onOpen
                 {error && <p className="text-xs text-red-500">{t("platformImportError")}</p>}
 
                 <SheetFooter className="mt-auto flex flex-row justify-end gap-2">
-                    <Button variant="ghost" onClick={() => { onOpenChange(false); }}>
+                    <Button variant="ghost" onClick={() => { handleSheetOpenChange(false); }}>
                         {t("platformCancel")}
                     </Button>
                     <Button

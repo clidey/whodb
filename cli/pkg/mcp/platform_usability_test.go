@@ -43,6 +43,16 @@ func TestPlatformWorkflowRecipeChoosesGoalSpecificPlan(t *testing.T) {
 	}
 }
 
+func TestPlatformApplicationRecipeIncludesDesignReview(t *testing.T) {
+	output := recipeForGoal("build an app")
+	if len(output.Steps) != 5 || output.Steps[1].Name != "design" || output.Steps[3].Name != "verify" {
+		t.Fatalf("application recipe steps = %#v", output.Steps)
+	}
+	if output.Steps[1].Objective == "" || output.Steps[3].Objective == "" {
+		t.Fatal("application design and verification steps need objectives")
+	}
+}
+
 func TestMatchPlatformResourcesPrefersExactIDsAndNames(t *testing.T) {
 	items := []PlatformResolvedResource{{ID: "ds-1", Name: "Customers"}, {ID: "ds-2", Name: "Customer Events"}}
 	if got := matchPlatformResources(items, "ds-1"); len(got) != 1 || got[0].Match != "id" {
@@ -68,10 +78,66 @@ func TestValidatePlatformPayloadUsesKnownShapeAndTypes(t *testing.T) {
 	}
 }
 
+func TestValidateOntologyLinkPayloadRequiresReferenceContract(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		link    map[string]any
+		wantErr bool
+	}{
+		{name: "reference missing id", link: map[string]any{"targetKind": "reference", "targetOntologyApiName": "ProductPrice"}, wantErr: true},
+		{name: "id without reference kind", link: map[string]any{"targetReferenceId": "ref-1", "targetOntologyApiName": "ProductPrice"}, wantErr: true},
+		{name: "invalid kind", link: map[string]any{"targetKind": "shared", "targetOntologyApiName": "ProductPrice"}, wantErr: true},
+		{name: "reference with id", link: map[string]any{"targetKind": "reference", "targetReferenceId": "ref-1", "targetOntologyApiName": "ProductPrice"}},
+		{name: "local link", link: map[string]any{"targetOntologyApiName": "ProductPrice"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			err := validateOntologyLinkPayload([]any{test.link})
+			if (err != nil) != test.wantErr {
+				t.Fatalf("validateOntologyLinkPayload() error = %v, want error %v", err, test.wantErr)
+			}
+		})
+	}
+}
+
+func TestValidatePlatformPayloadRequiresPermissionTargets(t *testing.T) {
+	// orgId is injected from the selected organization, so it is optional.
+	if err := validatePlatformPayload("action:invite_user:organization", map[string]any{
+		"email": "user@example.com", "relation": "member",
+	}); err != nil {
+		t.Fatalf("organization invite without orgId rejected: %v", err)
+	}
+	if err := validatePlatformPayload("action:invite_user:organization", map[string]any{
+		"orgId": "org-1", "relation": "member",
+	}); err == nil {
+		t.Fatal("organization invite without email was accepted")
+	}
+	if err := validatePlatformPayload("action:invite_user:organization", map[string]any{
+		"orgId": "org-1", "email": "user@example.com", "relation": "member",
+	}); err != nil {
+		t.Fatalf("valid organization invite rejected: %v", err)
+	}
+	if err := validatePlatformPayload("action:share_by_email:resource", map[string]any{
+		"emails": []any{"user@example.com"}, "role": "viewer", "resourceType": "project",
+	}); err == nil {
+		t.Fatal("resource share without resourceId was accepted")
+	}
+	if err := validatePlatformPayload("action:share_by_email:resource", map[string]any{
+		"emails": []any{"user@example.com"}, "role": "viewer", "resourceType": "project", "resourceId": "project-1",
+		"dependents": []any{map[string]any{"resourceType": "transform", "resourceId": "transform-1", "role": "viewer"}},
+	}); err != nil {
+		t.Fatalf("valid resource share rejected: %v", err)
+	}
+}
+
 func TestValidatePlatformManifestMutationIsCapabilityAware(t *testing.T) {
 	manifest := &platformapi.PlatformManifest{Operations: []platformapi.PlatformManifestOperation{{Kind: "Mutation", Name: "CreateDataset"}}}
 	if err := validatePlatformManifestMutation(manifest, "CreateDataset"); err != nil {
 		t.Fatalf("published mutation rejected: %v", err)
+	}
+	for _, mutation := range []string{"GrantAccess", "InviteUser", "RevokeAccess", "ShareByEmail"} {
+		if err := validatePlatformManifestMutation(manifest, mutation); err != nil {
+			t.Fatalf("legacy-compatible mutation %s rejected: %v", mutation, err)
+		}
 	}
 	if err := validatePlatformManifestMutation(manifest, "DeleteDataset"); err == nil {
 		t.Fatal("unpublished mutation accepted")

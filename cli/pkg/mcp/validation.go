@@ -82,7 +82,7 @@ func DetectStatementType(query string) StatementType {
 // ValidateSQLStatement validates a SQL statement against security rules.
 // Parameters:
 //   - allowWrite: permits INSERT/UPDATE/DELETE/CREATE/ALTER
-//   - allowDestructive: permits DROP/TRUNCATE (requires explicit opt-in via --allow-drop or --confirm-writes)
+//   - allowDestructive: permits DROP/TRUNCATE (requires explicit opt-in via --allow-drop or --write-mode confirm)
 func ValidateSQLStatement(query string, allowWrite bool, securityLevel SecurityLevel, allowMultiStatement bool, allowDestructive bool) error {
 	query = strings.TrimSpace(query)
 	if query == "" {
@@ -92,24 +92,19 @@ func ValidateSQLStatement(query string, allowWrite bool, securityLevel SecurityL
 	// block DROP/TRUNCATE unless explicitly allowed
 	if !allowDestructive {
 		if sqlguard.ContainsKeyword(query, "DROP") {
-			return fmt.Errorf("%w: DROP detected (use --confirm-writes or --allow-drop to enable)", ErrDestructiveOperation)
+			return fmt.Errorf("%w: DROP detected (use --write-mode confirm or --allow-drop to enable)", ErrDestructiveOperation)
 		}
 		if sqlguard.ContainsKeyword(query, "TRUNCATE") {
-			return fmt.Errorf("%w: TRUNCATE detected (use --confirm-writes or --allow-drop to enable)", ErrDestructiveOperation)
+			return fmt.Errorf("%w: TRUNCATE detected (use --write-mode confirm or --allow-drop to enable)", ErrDestructiveOperation)
 		}
 	}
 
-	// Block SQL comments
-	if strings.Contains(query, "--") || strings.Contains(query, "/*") {
+	cls := sqlguard.Classify(query)
+	if cls.HasComments {
 		return errors.New("SQL comments are not allowed")
 	}
-
-	// Block multiple statements: no semicolons except optional trailing one
-	if !allowMultiStatement {
-		trimmed := strings.TrimSuffix(strings.TrimSpace(query), ";")
-		if strings.Contains(trimmed, ";") {
-			return ErrMultipleStatements
-		}
+	if !allowMultiStatement && cls.MultiStatement {
+		return ErrMultipleStatements
 	}
 
 	// Block dangerous functions in strict mode
@@ -122,7 +117,6 @@ func ValidateSQLStatement(query string, allowWrite bool, securityLevel SecurityL
 		}
 	}
 
-	cls := sqlguard.Classify(query)
 	stmtType := cls.Type
 
 	// Allow writes - only apply minimal restrictions

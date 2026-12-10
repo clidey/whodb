@@ -39,6 +39,8 @@ type PlatformSetupStatusOutput struct {
 	Status            string   `json:"status"`
 	Authenticated     bool     `json:"authenticated"`
 	WorkspaceSelected bool     `json:"workspace_selected"`
+	OrgSelector       string   `json:"org_selector,omitempty"`
+	ProjectSelector   string   `json:"project_selector,omitempty"`
 	Email             string   `json:"email,omitempty"`
 	AccountID         string   `json:"account_id,omitempty"`
 	OrgID             string   `json:"org_id,omitempty"`
@@ -49,6 +51,9 @@ type PlatformSetupStatusOutput struct {
 	NextSteps         []string `json:"next_steps"`
 	Error             string   `json:"error,omitempty"`
 	RequestID         string   `json:"request_id,omitempty"`
+
+	// SessionScope is the default set by whodb_platform_session_use for this MCP session, if any.
+	SessionScope *PlatformWorkspaceTarget `json:"session_scope,omitempty"`
 }
 
 // PlatformSetupGuidance gives agents recovery instructions for setup-related failures.
@@ -66,6 +71,8 @@ type PlatformDoctorOutput struct {
 	Host                    string   `json:"host,omitempty"`
 	Email                   string   `json:"email,omitempty"`
 	WorkspaceSelected       bool     `json:"workspace_selected"`
+	OrgSelector             string   `json:"org_selector,omitempty"`
+	ProjectSelector         string   `json:"project_selector,omitempty"`
 	OrgID                   string   `json:"org_id,omitempty"`
 	OrgName                 string   `json:"org_name,omitempty"`
 	ProjectID               string   `json:"project_id,omitempty"`
@@ -95,9 +102,9 @@ type PlatformBundleExportOutput struct {
 	RequestID string                     `json:"request_id,omitempty"`
 }
 
-// PlatformBundlePlanInput is the input for bundle diff and import-plan tools.
+// PlatformBundlePlanInput is the input for planning a bundle import.
 type PlatformBundlePlanInput struct {
-	BundleJSON         string `json:"bundle_json" jsonschema:"Project bundle JSON from whodb_platform_bundle_export or resources export"`
+	BundleJSON         string `json:"bundle_json" jsonschema:"Project bundle JSON from whodb_platform_bundle_export or projects export"`
 	Prefix             string `json:"prefix,omitempty" jsonschema:"Optional prefix added to imported resource names"`
 	RenameConflicts    bool   `json:"rename_conflicts,omitempty" jsonschema:"Create unique names for resources that conflict with existing resources"`
 	OverwriteConflicts bool   `json:"overwrite_conflicts,omitempty" jsonschema:"Update resources that conflict with existing resources"`
@@ -122,37 +129,33 @@ type PlatformCloneInput struct {
 func registerPlatformBundleTool(server *mcp.Server, tool *mcp.Tool, secOpts *SecurityOptions) bool {
 	switch tool.Name {
 	case "whodb_platform_setup_status":
-		mcp.AddTool(server, tool, func(ctx context.Context, req *mcp.CallToolRequest, input PlatformSetupStatusInput) (*mcp.CallToolResult, PlatformSetupStatusOutput, error) {
+		addPlatformTool(server, tool, func(ctx context.Context, req *mcp.CallToolRequest, input PlatformSetupStatusInput) (*mcp.CallToolResult, PlatformSetupStatusOutput, error) {
 			return HandlePlatformSetupStatus(ctx, req, input)
 		})
 	case "whodb_platform_doctor":
-		mcp.AddTool(server, tool, func(ctx context.Context, req *mcp.CallToolRequest, input PlatformDoctorInput) (*mcp.CallToolResult, PlatformDoctorOutput, error) {
+		addPlatformTool(server, tool, func(ctx context.Context, req *mcp.CallToolRequest, input PlatformDoctorInput) (*mcp.CallToolResult, PlatformDoctorOutput, error) {
 			return HandlePlatformDoctor(ctx, req, input)
 		})
 	case "whodb_platform_bundle_export":
-		mcp.AddTool(server, tool, func(ctx context.Context, req *mcp.CallToolRequest, input PlatformBundleExportInput) (*mcp.CallToolResult, PlatformBundleExportOutput, error) {
+		addPlatformTool(server, tool, func(ctx context.Context, req *mcp.CallToolRequest, input PlatformBundleExportInput) (*mcp.CallToolResult, PlatformBundleExportOutput, error) {
 			return HandlePlatformBundleExport(ctx, req, input)
 		})
-	case "whodb_platform_bundle_diff":
-		mcp.AddTool(server, tool, func(ctx context.Context, req *mcp.CallToolRequest, input PlatformBundlePlanInput) (*mcp.CallToolResult, PlatformBundlePlanOutput, error) {
-			return HandlePlatformBundlePlan(ctx, req, input, true, "platform_bundle_diff")
-		})
 	case "whodb_platform_bundle_import_plan":
-		mcp.AddTool(server, tool, func(ctx context.Context, req *mcp.CallToolRequest, input PlatformBundlePlanInput) (*mcp.CallToolResult, PlatformBundlePlanOutput, error) {
+		addPlatformTool(server, tool, func(ctx context.Context, req *mcp.CallToolRequest, input PlatformBundlePlanInput) (*mcp.CallToolResult, PlatformBundlePlanOutput, error) {
 			return HandlePlatformBundlePlan(ctx, req, input, true, "platform_bundle_import_plan")
 		})
 	case "whodb_platform_bundle_import":
 		if secOpts.ReadOnly {
 			return true
 		}
-		mcp.AddTool(server, tool, func(ctx context.Context, req *mcp.CallToolRequest, input PlatformBundlePlanInput) (*mcp.CallToolResult, PlatformGenericWriteOutput, error) {
+		addPlatformTool(server, tool, func(ctx context.Context, req *mcp.CallToolRequest, input PlatformBundlePlanInput) (*mcp.CallToolResult, PlatformGenericWriteOutput, error) {
 			return HandlePlatformBundleImport(ctx, req, input, secOpts.ConfirmWrites)
 		})
 	case "whodb_platform_clone":
 		if secOpts.ReadOnly {
 			return true
 		}
-		mcp.AddTool(server, tool, func(ctx context.Context, req *mcp.CallToolRequest, input PlatformCloneInput) (*mcp.CallToolResult, PlatformGenericWriteOutput, error) {
+		addPlatformTool(server, tool, func(ctx context.Context, req *mcp.CallToolRequest, input PlatformCloneInput) (*mcp.CallToolResult, PlatformGenericWriteOutput, error) {
 			return HandlePlatformClone(ctx, req, input, secOpts.ConfirmWrites)
 		})
 	default:
@@ -166,7 +169,6 @@ func platformBundleToolDefinitions() []*mcp.Tool {
 		{Name: "whodb_platform_setup_status", Description: descPlatformSetupStatus, Annotations: platformReadOnlyAnnotations("Check Hosted Platform MCP Setup")},
 		{Name: "whodb_platform_doctor", Description: descPlatformDoctor, Annotations: platformReadOnlyAnnotations("Check Hosted Platform MCP Readiness")},
 		{Name: "whodb_platform_bundle_export", Description: descPlatformBundleExport, Annotations: platformReadOnlyAnnotations("Export Hosted Project Bundle")},
-		{Name: "whodb_platform_bundle_diff", Description: descPlatformBundleDiff, Annotations: platformReadOnlyAnnotations("Diff Hosted Project Bundle")},
 		{Name: "whodb_platform_bundle_import_plan", Description: descPlatformBundleImportPlan, Annotations: platformReadOnlyAnnotations("Plan Hosted Project Bundle Import")},
 		{Name: "whodb_platform_bundle_import", Description: descPlatformBundleImport, Annotations: platformDestructiveAnnotations("Import Hosted Project Bundle")},
 		{Name: "whodb_platform_clone", Description: descPlatformClone, Annotations: platformDestructiveAnnotations("Clone Hosted Platform Resource")},
@@ -177,35 +179,65 @@ func platformBundleToolDefinitions() []*mcp.Tool {
 func HandlePlatformSetupStatus(ctx context.Context, req *mcp.CallToolRequest, input PlatformSetupStatusInput) (*mcp.CallToolResult, PlatformSetupStatusOutput, error) {
 	requestID := generateRequestID("platform_setup_status")
 	startTime := time.Now()
-	output := buildPlatformSetupStatus(requestID)
+	output := buildPlatformSetupStatusFor(ctx, requestID)
+	if request := platformRequestFromContext(ctx); request != nil && request.Session != nil {
+		output.SessionScope = request.Session
+	}
 	success := output.Status == "ready"
 	TrackToolCall(ctx, "platform_setup_status", requestID, success, time.Since(startTime).Milliseconds(), map[string]any{"status": output.Status})
 	return nil, output, nil
 }
 
-func buildPlatformSetupStatus(requestID string) PlatformSetupStatusOutput {
+func buildPlatformSetupStatusFor(ctx context.Context, requestID string) PlatformSetupStatusOutput {
+	if platformRuntimeFromContext(ctx) != nil {
+		return embeddedPlatformSetupStatus(ctx, requestID)
+	}
+	scope, _, scopeErr := platformRequestScope(ctx)
 	host := platformapi.DefaultHost
+	if scope.Host != "" {
+		host = scope.Host
+	}
+	if err := scopeErr; err != nil {
+		output := platformSetupStatusFor(host, "config_error")
+		applyPlatformSessionScopeToSetupStatus(&output, scope)
+		applyPlatformSetupGuidance(&output)
+		output.Error = err.Error()
+		output.RequestID = requestID
+		return output
+	}
 	cfg, err := config.LoadConfigWithoutSecrets()
 	if err != nil {
 		output := platformSetupStatusFor(host, "config_error")
+		applyPlatformSessionScopeToSetupStatus(&output, scope)
+		applyPlatformSetupGuidance(&output)
 		output.Error = fmt.Sprintf("cannot load hosted WhoDB config: %v", err)
 		output.RequestID = requestID
 		return output
 	}
-	if strings.TrimSpace(cfg.Platform.DefaultHost) != "" {
-		host = cfg.Platform.DefaultHost
+	if scope.Host == "" {
+		host, err = cfg.SelectedPlatformHost()
+		if err != nil {
+			return PlatformSetupStatusOutput{Status: "needs_host", Error: err.Error(), Commands: []string{"whodb status --all", "whodb use --host <url>"}, RequestID: requestID}
+		}
 	}
 	normalizedHost, err := platformapi.NormalizeHost(host)
 	if err != nil {
 		output := platformSetupStatusFor(platformapi.DefaultHost, "config_error")
+		applyPlatformSessionScopeToSetupStatus(&output, scope)
+		applyPlatformSetupGuidance(&output)
 		output.Error = err.Error()
 		output.RequestID = requestID
 		return output
 	}
 	host = normalizedHost
+	if !platformPolicyFromContext(ctx).policy.allowsHost(host) {
+		return PlatformSetupStatusOutput{Error: "platform policy denies host", RequestID: requestID}
+	}
 	entry, ok := cfg.GetPlatformHost(host)
 	if !ok || strings.TrimSpace(entry.AccountID) == "" {
 		output := platformSetupStatusFor(host, "needs_login")
+		applyPlatformSessionScopeToSetupStatus(&output, scope)
+		applyPlatformSetupGuidance(&output)
 		output.RequestID = requestID
 		return output
 	}
@@ -219,6 +251,7 @@ func buildPlatformSetupStatus(requestID string) PlatformSetupStatusOutput {
 	output.ProjectID = entry.DefaultProjectID
 	output.ProjectName = entry.DefaultProjectName
 	output.WorkspaceSelected = strings.TrimSpace(entry.DefaultOrgID) != "" && strings.TrimSpace(entry.DefaultProjectID) != ""
+	applyPlatformSessionScopeToSetupStatus(&output, scope)
 
 	if _, err := cfg.GetPlatformRefreshToken(host, entry.AccountID); err != nil {
 		output.Authenticated = false
@@ -232,6 +265,19 @@ func buildPlatformSetupStatus(requestID string) PlatformSetupStatusOutput {
 	applyPlatformSetupGuidance(&output)
 	output.RequestID = requestID
 	return output
+}
+
+func applyPlatformSessionScopeToSetupStatus(output *PlatformSetupStatusOutput, scope platformapi.SessionScope) {
+	if scope.Org == "" {
+		return
+	}
+	output.OrgSelector = scope.Org
+	output.ProjectSelector = scope.Project
+	output.OrgID = ""
+	output.OrgName = ""
+	output.ProjectID = ""
+	output.ProjectName = ""
+	output.WorkspaceSelected = scope.HasWorkspace()
 }
 
 func platformSetupStatusFor(host, status string) PlatformSetupStatusOutput {
@@ -251,15 +297,15 @@ func platformSetupGuidanceFromStatus(output PlatformSetupStatusOutput) PlatformS
 	}
 }
 
-func platformSetupGuidanceForCurrentConfig(requestID string) PlatformSetupGuidance {
-	return platformSetupGuidanceFromStatus(buildPlatformSetupStatus(requestID))
+func platformSetupGuidanceForCurrentConfig(ctx context.Context, requestID string) PlatformSetupGuidance {
+	return platformSetupGuidanceFromStatus(buildPlatformSetupStatusFor(ctx, requestID))
 }
 
-func platformSetupGuidanceForError(err error, requestID string) PlatformSetupGuidance {
+func platformSetupGuidanceForError(ctx context.Context, err error, requestID string) PlatformSetupGuidance {
 	if err == nil || !isPlatformSetupError(err) {
 		return PlatformSetupGuidance{}
 	}
-	return platformSetupGuidanceForCurrentConfig(requestID)
+	return platformSetupGuidanceForCurrentConfig(ctx, requestID)
 }
 
 func isPlatformSetupError(err error) bool {
@@ -277,7 +323,7 @@ func applyPlatformSetupGuidance(output *PlatformSetupStatusOutput) {
 		host = platformapi.DefaultHost
 		output.Host = host
 	}
-	loginCommand := fmt.Sprintf("whodb-cli login --host %s", host)
+	loginCommand := fmt.Sprintf("whodb login --host %s", host)
 	useCommand := platformUseCommand(host)
 	switch output.Status {
 	case "ready":
@@ -291,13 +337,14 @@ func applyPlatformSetupGuidance(output *PlatformSetupStatusOutput) {
 		output.NextSteps = []string{
 			"Run whodb_platform_orgs to list available organizations.",
 			"Run whodb_platform_projects with the selected organization.",
-			"Ask the user to run: " + useCommand,
+			"Pass workspace {host, org, project} to whodb_platform_workspace_resolve and subsequent tools; whodb use is optional.",
 		}
 	default:
-		output.Commands = []string{loginCommand, useCommand}
-		output.NextSteps = []string{
-			"Ask the user to run: " + loginCommand,
-			"Then ask the user to select a workspace with: " + useCommand,
+		output.Commands = []string{loginCommand}
+		output.NextSteps = []string{"Ask the user to run: " + loginCommand}
+		if !output.WorkspaceSelected {
+			output.Commands = append(output.Commands, useCommand)
+			output.NextSteps = append(output.NextSteps, "Then discover organizations/projects and pass an explicit workspace target to MCP tools.")
 		}
 		if output.Status == "" {
 			output.Status = "needs_login"
@@ -311,12 +358,14 @@ func HandlePlatformDoctor(ctx context.Context, req *mcp.CallToolRequest, input P
 	startTime := time.Now()
 	session, err := loadPlatformToolSession(ctx)
 	if err != nil {
-		setup := buildPlatformSetupStatus(requestID)
+		setup := buildPlatformSetupStatusFor(ctx, requestID)
 		TrackToolCall(ctx, "platform_doctor", requestID, false, time.Since(startTime).Milliseconds(), map[string]any{"error_type": "platform_session"})
 		return nil, PlatformDoctorOutput{
 			Host:              setup.Host,
 			Email:             setup.Email,
 			WorkspaceSelected: setup.WorkspaceSelected,
+			OrgSelector:       setup.OrgSelector,
+			ProjectSelector:   setup.ProjectSelector,
 			OrgID:             setup.OrgID,
 			OrgName:           setup.OrgName,
 			ProjectID:         setup.ProjectID,
@@ -374,7 +423,7 @@ func HandlePlatformBundleExport(ctx context.Context, req *mcp.CallToolRequest, i
 	session, err := loadPlatformWorkspace(ctx)
 	if err != nil {
 		TrackToolCall(ctx, "platform_bundle_export", requestID, false, time.Since(startTime).Milliseconds(), map[string]any{"error_type": "platform_session"})
-		return nil, PlatformBundleExportOutput{PlatformSetupGuidance: platformSetupGuidanceForCurrentConfig(requestID), Error: err.Error(), RequestID: requestID}, nil
+		return nil, PlatformBundleExportOutput{PlatformSetupGuidance: platformSetupGuidanceForCurrentConfig(ctx, requestID), Error: err.Error(), RequestID: requestID}, nil
 	}
 	project := selectedPlatformProject(session)
 	bundle, err := platformapi.BuildProjectBundleWithOptions(ctx, session.Client, session.Host.URL, session.Host.DefaultOrgID, session.Host.DefaultOrgName, project, platformapi.BundleExportOptions{
@@ -406,7 +455,7 @@ func HandlePlatformBundlePlan(ctx context.Context, req *mcp.CallToolRequest, inp
 	session, err := loadPlatformWorkspace(ctx)
 	if err != nil {
 		TrackToolCall(ctx, toolName, requestID, false, time.Since(startTime).Milliseconds(), map[string]any{"error_type": "platform_session"})
-		return nil, PlatformBundlePlanOutput{PlatformSetupGuidance: platformSetupGuidanceForCurrentConfig(requestID), Error: err.Error(), RequestID: requestID}, nil
+		return nil, PlatformBundlePlanOutput{PlatformSetupGuidance: platformSetupGuidanceForCurrentConfig(ctx, requestID), Error: err.Error(), RequestID: requestID}, nil
 	}
 	plan, err := platformapi.PlanBundleImportWithOptions(ctx, session.Client, session.Host.URL, selectedPlatformProject(session), &bundle, platformapi.BundleImportOptions{
 		DryRun:             dryRun,
@@ -440,7 +489,7 @@ func HandlePlatformBundleImport(ctx context.Context, req *mcp.CallToolRequest, i
 	session, err := loadPlatformWorkspace(ctx)
 	if err != nil {
 		TrackToolCall(ctx, "platform_bundle_import", requestID, false, time.Since(startTime).Milliseconds(), map[string]any{"error_type": "platform_session"})
-		return nil, platformGenericWriteSetupError(err, requestID), nil
+		return nil, platformGenericWriteSetupError(ctx, err, requestID), nil
 	}
 	plan, err := platformapi.PlanBundleImportWithOptions(ctx, session.Client, session.Host.URL, selectedPlatformProject(session), &bundle, platformapi.BundleImportOptions{
 		DryRun:             false,
@@ -453,6 +502,7 @@ func HandlePlatformBundleImport(ctx context.Context, req *mcp.CallToolRequest, i
 		return nil, PlatformGenericWriteOutput{Error: err.Error(), RequestID: requestID}, nil
 	}
 	action := &PendingPlatformAction{
+		AccountID:   session.Host.AccountID,
 		Operation:   "bundle_import",
 		Resource:    "bundle",
 		Action:      "import",
@@ -468,15 +518,15 @@ func HandlePlatformBundleImport(ctx context.Context, req *mcp.CallToolRequest, i
 		output, err := executePendingPlatformAction(ctx, action, requestID)
 		if err != nil {
 			TrackToolCall(ctx, "platform_bundle_import", requestID, false, time.Since(startTime).Milliseconds(), map[string]any{"error_type": "platform_action"})
-			return nil, PlatformGenericWriteOutput{PlatformSetupGuidance: platformSetupGuidanceForError(err, requestID), Error: err.Error(), RequestID: requestID}, nil
+			return nil, PlatformGenericWriteOutput{PlatformSetupGuidance: platformSetupGuidanceForError(ctx, err, requestID), Error: err.Error(), RequestID: requestID}, nil
 		}
 		raw, _ := json.Marshal(output)
 		TrackToolCall(ctx, "platform_bundle_import", requestID, true, time.Since(startTime).Milliseconds(), map[string]any{"confirmation_required": false})
 		return nil, PlatformGenericWriteOutput{Status: "ok", ResultJSON: string(raw), RequestID: requestID}, nil
 	}
-	token, expiresAt := storePendingPlatformAction(action)
+	token, expiresAt := storePendingPlatformAction(action, ctx)
 	TrackToolCall(ctx, "platform_bundle_import", requestID, true, time.Since(startTime).Milliseconds(), map[string]any{"confirmation_required": true})
-	return nil, platformGenericConfirmationOutput(requestID, token, expiresAt, "bundle_import", action.Preview()), nil
+	return nil, platformGenericConfirmationOutput(ctx, requestID, token, expiresAt, "bundle_import", action.Preview()), nil
 }
 
 // HandlePlatformClone clones a dataset, ontology, transform, or function.
@@ -488,7 +538,7 @@ func HandlePlatformClone(ctx context.Context, req *mcp.CallToolRequest, input Pl
 	}
 	session, err := loadPlatformWorkspace(ctx)
 	if err != nil {
-		return nil, platformGenericWriteSetupError(err, requestID), nil
+		return nil, platformGenericWriteSetupError(ctx, err, requestID), nil
 	}
 	payload, err := platformapi.BuildClonePayload(ctx, session.Client, session.Host.DefaultProjectID, resource, input.Source, input.NewName)
 	if err != nil {
@@ -633,6 +683,7 @@ func uploadPlatformBundleFileAction(ctx context.Context, session *platformToolSe
 	if err := os.WriteFile(path, []byte(content), 0600); err != nil {
 		return nil, err
 	}
+	ctx = context.WithValue(ctx, generatedPlatformUploadKey{}, path)
 	folderID, _ := action.Payload["folderId"].(string)
 	if strings.TrimSpace(folderID) == "" {
 		return session.Client.UploadProjectFile(ctx, session.Host.DefaultProjectID, nil, path)
@@ -681,13 +732,9 @@ const descPlatformBundleExport = `Export selected hosted project metadata as a p
 
 The bundle includes metadata for secrets, datasets, ontologies, transforms, functions, folders, and files. Secret values are never exported. File content is only exported when include_files is true and is capped by max_file_bytes.`
 
-const descPlatformBundleDiff = `Compare a project bundle against the selected hosted project.
-
-Pass bundle_json from whodb_platform_bundle_export or the CLI resources export command. This is read-only and returns create/skip actions.`
-
 const descPlatformBundleImportPlan = `Plan how a project bundle would import into the selected hosted project.
 
-This MCP tool is intentionally plan-only. Use the CLI resources import --yes command for execution after review.`
+Returns proposed actions without writing. Review the plan before using whodb_platform_bundle_import.`
 
 const descPlatformBundleImport = `Import a project bundle into the selected hosted project.
 

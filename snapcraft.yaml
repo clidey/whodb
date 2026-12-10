@@ -25,7 +25,7 @@ base: core24
 confinement: strict
 grade: stable
 compression: xz
-title: WhoDB
+title: WhoDB Community
 license: Apache-2.0
 contact: mailto:support@whodb.com
 website: https://whodb.com
@@ -99,12 +99,10 @@ parts:
     source-type: local
     build-environment:
       - CGO_ENABLED: "1"
-      - PATH: "/snap/go/current/bin:$PATH"
       - GOPATH: "$HOME/go"
       - GOWORK: "$PWD/go.work.desktop-ce"
-    build-snaps:
-      - go/latest/stable
     build-packages:
+      - curl
       - gcc
       - g++
       - libgtk-3-dev
@@ -417,6 +415,32 @@ parts:
       - -**/*.pyo
       - -**/*.pyc
     override-build: |
+      # Use the official Go distribution at the version pinned in go.mod, and
+      # verify it against the checksum Go publishes next to each archive.
+      GO_VERSION=$(awk '$1 == "go" {print $2; exit}' "${SNAPCRAFT_PART_SRC}/desktop-ce/go.mod")
+      case "$(uname -m)" in
+        x86_64) GO_ARCH=amd64 ;;
+        aarch64) GO_ARCH=arm64 ;;
+        *)
+          echo "Unsupported Go build architecture: $(uname -m)" >&2
+          exit 1
+          ;;
+      esac
+
+      GO_ARCHIVE="go${GO_VERSION}.linux-${GO_ARCH}.tar.gz"
+      curl --fail --location --retry 3 \
+        --output "/tmp/${GO_ARCHIVE}" \
+        "https://go.dev/dl/${GO_ARCHIVE}"
+      GO_SHA256=$(curl --fail --location --retry 3 --silent \
+        "https://dl.google.com/go/${GO_ARCHIVE}.sha256")
+      echo "${GO_SHA256}  /tmp/${GO_ARCHIVE}" | sha256sum --check -
+
+      rm -rf "${CRAFT_PART_BUILD}/go"
+      tar -C "${CRAFT_PART_BUILD}" -xzf "/tmp/${GO_ARCHIVE}"
+      export GOROOT="${CRAFT_PART_BUILD}/go"
+      export PATH="${GOROOT}/bin:${PATH}"
+      go version
+
       # Install Wails (required by Makefile) — version derived from go.mod
       WAILS_VERSION=$(grep 'github.com/wailsapp/wails/v2' ${SNAPCRAFT_PART_SRC}/desktop-common/go.mod | awk '{print $2}')
       go install github.com/wailsapp/wails/v2/cmd/wails@${WAILS_VERSION}

@@ -34,6 +34,7 @@ import (
 	tunnelpkg "github.com/clidey/whodb/cli/internal/ssh"
 	"github.com/clidey/whodb/core/graph/model"
 	"github.com/clidey/whodb/core/src"
+	"github.com/clidey/whodb/core/src/common"
 	"github.com/clidey/whodb/core/src/engine"
 	"github.com/clidey/whodb/core/src/envconfig"
 	"github.com/clidey/whodb/core/src/llm"
@@ -273,6 +274,27 @@ func NewManagerWithConfig(cfg *config.Config) (*Manager, error) {
 
 func NewManager() (*Manager, error) {
 	return NewManagerWithConfig(nil)
+}
+
+// EnableReadOnly makes query execution use both statement classification and
+// the source's engine-enforced read-only path, rejecting unsupported sources.
+func (m *Manager) EnableReadOnly() {
+	m.config.SetReadOnly(true)
+}
+
+func (m *Manager) runQuery(ctx context.Context, session source.SourceSession, sourceLabel, query string, params ...any) (*engine.GetRowsResult, error) {
+	if m.config.GetReadOnly() {
+		if runner, ok := session.(source.ReadOnlyQueryRunner); ok {
+			return runner.RunReadOnlyQuery(ctx, query, params...)
+		}
+		return nil, fmt.Errorf("protected read-only execution is not supported for %s", sourceLabel)
+	}
+
+	runner, ok := session.(source.QueryRunner)
+	if !ok {
+		return nil, fmt.Errorf("querying is not supported for %s", sourceLabel)
+	}
+	return runner.RunQuery(ctx, query, params...)
 }
 
 // ListConnections returns saved connections from the CLI config.
@@ -682,13 +704,8 @@ func (m *Manager) ExecuteQuery(query string) (*engine.GetRowsResult, error) {
 		return nil, err
 	}
 
-	runner, ok := session.(source.QueryRunner)
-	if !ok {
-		return nil, fmt.Errorf("querying is not supported for %s", spec.Label)
-	}
-
 	start := time.Now()
-	result, err := runner.RunQuery(context.Background(), query)
+	result, err := m.runQuery(context.Background(), session, spec.Label, query)
 	m.logQuery(query, start, result, err)
 	return result, err
 }
@@ -842,14 +859,9 @@ func (m *Manager) ExecuteQueryWithContext(ctx context.Context, query string) (*e
 		return nil, err
 	}
 
-	runner, ok := session.(source.QueryRunner)
-	if !ok {
-		return nil, fmt.Errorf("querying is not supported for %s", spec.Label)
-	}
-
 	start := time.Now()
 	result, err := runWithContext(ctx, func() (*engine.GetRowsResult, error) {
-		return runner.RunQuery(ctx, query)
+		return m.runQuery(ctx, session, spec.Label, query)
 	})
 	m.logQuery(query, start, result, err)
 	return result, err
@@ -908,13 +920,8 @@ func (m *Manager) ExecuteQueryWithParams(query string, params []any) (*engine.Ge
 		return nil, err
 	}
 
-	runner, ok := session.(source.QueryRunner)
-	if !ok {
-		return nil, fmt.Errorf("querying is not supported for %s", spec.Label)
-	}
-
 	start := time.Now()
-	result, err := runner.RunQuery(context.Background(), query, params...)
+	result, err := m.runQuery(context.Background(), session, spec.Label, query, params...)
 	m.logQuery(query, start, result, err)
 	return result, err
 }
@@ -934,14 +941,9 @@ func (m *Manager) ExecuteQueryWithContextAndParams(ctx context.Context, query st
 		return nil, err
 	}
 
-	runner, ok := session.(source.QueryRunner)
-	if !ok {
-		return nil, fmt.Errorf("querying is not supported for %s", spec.Label)
-	}
-
 	start := time.Now()
 	result, err := runWithContext(ctx, func() (*engine.GetRowsResult, error) {
-		return runner.RunQuery(ctx, query, params...)
+		return m.runQuery(ctx, session, spec.Label, query, params...)
 	})
 	m.logQuery(query, start, result, err)
 	return result, err
@@ -1207,6 +1209,8 @@ func loadStorageUnitMetadata[T any](storageUnitNames []string, load func(string)
 	return results, nil
 }
 
+// ExportToCSV writes every row of a storage unit to a CSV file, streaming them
+// through the plugin's export so no row limit or page size applies.
 func (m *Manager) ExportToCSV(schema, storageUnit, filename, delimiter string) error {
 	start := time.Now()
 	defer func() {
@@ -1215,11 +1219,6 @@ func (m *Manager) ExportToCSV(schema, storageUnit, filename, delimiter string) e
 
 	if m.currentConnection == nil {
 		return fmt.Errorf("not connected to any database")
-	}
-
-	result, err := m.GetRows(schema, storageUnit, nil, 0, 0)
-	if err != nil {
-		return fmt.Errorf("failed to fetch data: %w", err)
 	}
 
 	// Write to a temp file first for atomic replace
@@ -1233,20 +1232,13 @@ func (m *Manager) ExportToCSV(schema, storageUnit, filename, delimiter string) e
 	delimRune := rune(delimiter[0])
 	writer.Comma = delimRune
 
-	// Write headers
-	headers := make([]string, len(result.Columns))
-	for i, col := range result.Columns {
-		headers[i] = col.Name
-	}
-	if err := writer.Write(headers); err != nil {
-		return fmt.Errorf("failed to write headers: %w", err)
-	}
-
-	// Write rows
-	for _, row := range result.Rows {
-		if err := writer.Write(row); err != nil {
-			return fmt.Errorf("failed to write row: %w", err)
-		}
+	// The first record the export writes is the header row
+	if _, err := m.ExportDataStream(schema, storageUnit, func(record []string, kinds []source.CellKind) error {
+		return writer.Write(common.EscapeFormulaRow(record, kinds))
+	}); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpPath)
+		return fmt.Errorf("failed to fetch data: %w", err)
 	}
 
 	writer.Flush()
@@ -1276,8 +1268,10 @@ func (m *Manager) ExportToCSV(schema, storageUnit, filename, delimiter string) e
 }
 
 // ExportDataStream streams storage-unit data row by row via the plugin export
-// callback and returns the number of data rows written.
-func (m *Manager) ExportDataStream(schema, storageUnit string, writer func([]string) error) (int, error) {
+// callback and returns the number of data rows written. The writer receives the
+// values as the source formats them; CSV writers guard the cells marked as free
+// text with common.EscapeFormulaRow.
+func (m *Manager) ExportDataStream(schema, storageUnit string, writer source.ExportWriter) (int, error) {
 	start := time.Now()
 
 	if m.currentConnection == nil {
@@ -1304,13 +1298,13 @@ func (m *Manager) ExportDataStream(schema, storageUnit string, writer func([]str
 
 	headerWritten := false
 	rowCount := 0
-	err = exporter.ExportRows(context.Background(), ref, func(record []string) error {
+	err = exporter.ExportRows(context.Background(), ref, func(record []string, kinds []source.CellKind) error {
 		if headerWritten {
 			rowCount++
 		} else {
 			headerWritten = true
 		}
-		return writer(record)
+		return writer(record, kinds)
 	}, nil)
 	m.logOperation(fmt.Sprintf("ExportDataStream(%s.%s)", schema, storageUnit), start, rowCount, err)
 	if err != nil {
@@ -1320,6 +1314,8 @@ func (m *Manager) ExportDataStream(schema, storageUnit string, writer func([]str
 	return rowCount, nil
 }
 
+// ExportToExcel writes every row of a storage unit to an Excel file, streaming
+// them through the plugin's export so no row limit or page size applies.
 func (m *Manager) ExportToExcel(schema, storageUnit, filename string) error {
 	start := time.Now()
 	defer func() {
@@ -1328,11 +1324,6 @@ func (m *Manager) ExportToExcel(schema, storageUnit, filename string) error {
 
 	if m.currentConnection == nil {
 		return fmt.Errorf("not connected to any database")
-	}
-
-	result, err := m.GetRows(schema, storageUnit, nil, 0, 0)
-	if err != nil {
-		return fmt.Errorf("failed to fetch data: %w", err)
 	}
 
 	// Create Excel file
@@ -1345,18 +1336,21 @@ func (m *Manager) ExportToExcel(schema, storageUnit, filename string) error {
 		return fmt.Errorf("failed to create sheet: %w", err)
 	}
 
-	// Write headers
-	for i, col := range result.Columns {
-		cell, _ := excelize.CoordinatesToCellName(i+1, 1)
-		_ = f.SetCellValue(sheetName, cell, col.Name)
-	}
-
-	// Write rows
-	for rowIdx, row := range result.Rows {
-		for colIdx, value := range row {
-			cell, _ := excelize.CoordinatesToCellName(colIdx+1, rowIdx+2)
-			_ = f.SetCellValue(sheetName, cell, value)
+	// The first record the export writes is the header row
+	sheetRow := 0
+	if _, err := m.ExportDataStream(schema, storageUnit, func(record []string, kinds []source.CellKind) error {
+		sheetRow++
+		for colIdx, value := range record {
+			cell, _ := excelize.CoordinatesToCellName(colIdx+1, sheetRow)
+			if kinds == nil {
+				_ = f.SetCellValue(sheetName, cell, value)
+			} else {
+				_ = f.SetCellValue(sheetName, cell, common.ExcelCellValue(value, kinds[colIdx]))
+			}
 		}
+		return nil
+	}); err != nil {
+		return fmt.Errorf("failed to fetch data: %w", err)
 	}
 
 	f.SetActiveSheet(index)

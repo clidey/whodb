@@ -34,10 +34,11 @@ import (
 	"testing"
 	"time"
 
+	_ "github.com/jackc/pgx/v5/stdlib"
+
 	"github.com/clidey/whodb/cli/e2e/testharness"
 	"github.com/clidey/whodb/cli/internal/config"
 	platformapi "github.com/clidey/whodb/cli/internal/platform"
-	_ "github.com/jackc/pgx/v5/stdlib"
 )
 
 const (
@@ -319,6 +320,7 @@ func TestPlatformMCP_RealReadWriteLifecycle(t *testing.T) {
 			"primaryKey":        "id",
 			"tableName":         "mcp_e2e_target_" + suffix,
 			"schemaName":        "public",
+			"storageMode":       "operational",
 			"icon":              "table",
 			"color":             "#3366ff",
 			"properties": []map[string]any{{
@@ -339,6 +341,7 @@ func TestPlatformMCP_RealReadWriteLifecycle(t *testing.T) {
 			"primaryKey":        "id",
 			"tableName":         "mcp_e2e_entity_" + suffix,
 			"schemaName":        "public",
+			"storageMode":       "operational",
 			"icon":              "table",
 			"color":             "#3366ff",
 			"properties": []map[string]any{
@@ -367,6 +370,16 @@ func TestPlatformMCP_RealReadWriteLifecycle(t *testing.T) {
 		}),
 	})
 	defer func() { liveBestEffortGenericDelete(ctx, "ontology", ontologyID) }()
+	liveMustGenericWrite(t, ctx, "platform_action", "action", PlatformGenericWriteInput{
+		Resource: "ontology", Action: "save_behavior", ID: ontologyID,
+		PayloadJSON: liveJSON(t, map[string]any{
+			"expectedRevision": 0,
+			"document": map[string]any{
+				"api_name": "mcp_e2e_entity_" + suffix, "ontology_id": ontologyID,
+				"actions": map[string]any{"approve": map[string]any{}},
+			},
+		}),
+	})
 	liveMustReadProjectList(t, ctx, "ontologies", func() (int, string) {
 		_, out, err := HandlePlatformOntologies(ctx, nil, PlatformEmptyInput{Fields: []string{"id", "apiName", "displayName"}})
 		if err != nil {
@@ -432,15 +445,17 @@ func TestPlatformMCP_RealReadWriteLifecycle(t *testing.T) {
 		Resource: "ontology",
 		ID:       ontologyID,
 		PayloadJSON: liveJSON(t, map[string]any{
-			"displayName":       "MCP E2E Entity Updated " + suffix,
-			"pluralDisplayName": "MCP E2E Entities Updated " + suffix,
-			"description":       "updated",
-			"primaryKey":        "id",
-			"tableName":         "mcp_e2e_entity_" + suffix,
-			"schemaName":        "public",
-			"status":            "active",
-			"icon":              "table",
-			"color":             "#3366ff",
+			"displayName":         "MCP E2E Entity Updated " + suffix,
+			"pluralDisplayName":   "MCP E2E Entities Updated " + suffix,
+			"description":         "updated",
+			"primaryKey":          "id",
+			"tableName":           "mcp_e2e_entity_" + suffix,
+			"schemaName":          "public",
+			"status":              "active",
+			"embeddingEnabled":    false,
+			"embeddingProperties": []string{},
+			"icon":                "table",
+			"color":               "#3366ff",
 			"properties": []map[string]any{
 				{
 					"apiName": "id", "displayName": "ID", "description": "ID", "columnName": "id", "dataType": "String",
@@ -502,12 +517,62 @@ func TestPlatformMCP_RealReadWriteLifecycle(t *testing.T) {
 	})
 	liveMustGenericWriteConfirmError(t, ctx, "platform_action", "action", PlatformGenericWriteInput{Resource: "function", Action: "deploy", ID: functionID})
 	liveMustGenericWriteConfirmError(t, ctx, "platform_action", "action", PlatformGenericWriteInput{Resource: "function", Action: "redeploy", ID: functionID})
-	liveMustGenericWrite(t, ctx, "platform_action", "action", PlatformGenericWriteInput{
+	// Function execution needs a container runtime inside the platform
+	// container. The isolated stack does not provide one, so execution steps
+	// are verified when available and reported as skipped otherwise; the
+	// write plumbing is still exercised through the confirmation flow.
+	liveFunctionRuntimeAvailable = liveMustGenericWriteUnlessNoRuntime(t, ctx, "platform_action", "action", PlatformGenericWriteInput{
 		Resource: "function", Action: "test", PayloadJSON: liveJSON(t, map[string]any{"functionId": functionID, "input": "{}", "files": []map[string]any{}, "inputFileIds": []string{}}),
 	})
-	liveMustGenericWrite(t, ctx, "platform_action", "action", PlatformGenericWriteInput{
-		Resource: "function", Action: "execute", PayloadJSON: liveJSON(t, map[string]any{"functionId": functionID, "input": "{}", "inputFileIds": []string{}}),
-	})
+	if liveFunctionRuntimeAvailable {
+		// Execution runs the active production version, so promote the draft first.
+		liveMustGenericWrite(t, ctx, "platform_action", "action", PlatformGenericWriteInput{
+			Resource: "object", Action: "promote", PayloadJSON: liveJSON(t, map[string]any{"objectId": functionID, "objectType": "function", "message": "MCP e2e"}),
+		})
+		liveFunctionRuntimeAvailable = liveMustGenericWriteUnlessNoRuntime(t, ctx, "platform_action", "action", PlatformGenericWriteInput{
+			Resource: "function", Action: "execute", PayloadJSON: liveJSON(t, map[string]any{"functionId": functionID, "input": "{}", "inputFileIds": []string{}}),
+		})
+	}
+	functionRunID := ""
+	if liveFunctionRuntimeAvailable {
+		var startResult string
+		startResult, liveFunctionRuntimeAvailable = liveGenericWriteResultUnlessNoRuntime(t, ctx, "platform_action", "action", PlatformGenericWriteInput{
+			Resource: "function", Action: "start_run", PayloadJSON: liveJSON(t, map[string]any{"functionId": functionID, "input": "{}"}),
+		})
+		if liveFunctionRuntimeAvailable {
+			var decoded struct {
+				ID string `json:"id"`
+			}
+			if err := json.Unmarshal([]byte(startResult), &decoded); err != nil || decoded.ID == "" {
+				t.Fatalf("start_run result = %s (%v); want run id", startResult, err)
+			}
+			functionRunID = decoded.ID
+		}
+	}
+	if liveFunctionRuntimeAvailable {
+		_, functionWaitOutput, err := HandlePlatformFunctionWait(ctx, nil, PlatformFunctionWaitInput{RunID: functionRunID, TimeoutSecs: 60, PollSecs: 1, Fields: []string{"id", "status", "error"}})
+		if err != nil || functionWaitOutput.Error != "" {
+			t.Fatalf("HandlePlatformFunctionWait() = %q, %v", functionWaitOutput.Error, err)
+		}
+		liveCoverTool("whodb_platform_function_wait")
+		_, functionRunsOutput, err := HandlePlatformFunctionRuns(ctx, nil, PlatformFunctionRunsInput{FunctionID: functionID, Limit: 5, Fields: []string{"items", "count"}})
+		if err != nil || functionRunsOutput.Error != "" || functionRunsOutput.Count == 0 {
+			t.Fatalf("HandlePlatformFunctionRuns() = count %d, %q, %v; want the started run", functionRunsOutput.Count, functionRunsOutput.Error, err)
+		}
+		liveCoverTool("whodb_platform_function_runs")
+	} else {
+		t.Logf("SKIPPED function execute/start_run/wait: the platform container has no docker or podman runtime")
+		_, functionRunsOutput, err := HandlePlatformFunctionRuns(ctx, nil, PlatformFunctionRunsInput{FunctionID: functionID, Limit: 5, Fields: []string{"items", "count"}})
+		if err != nil || functionRunsOutput.Error != "" {
+			t.Fatalf("HandlePlatformFunctionRuns() = %q, %v", functionRunsOutput.Error, err)
+		}
+		liveCoverTool("whodb_platform_function_runs")
+		_, waitOutput, err := HandlePlatformFunctionWait(ctx, nil, PlatformFunctionWaitInput{RunID: "00000000-0000-0000-0000-000000000000", TimeoutSecs: 2, PollSecs: 1})
+		if err != nil || waitOutput.Error == "" {
+			t.Fatalf("HandlePlatformFunctionWait() for a missing run = %#v, %v; want an output error", waitOutput, err)
+		}
+		liveCoverTool("whodb_platform_function_wait")
+	}
 	liveMustGenericWrite(t, ctx, "platform_action", "action", PlatformGenericWriteInput{
 		Resource: "function", Action: "preview", PayloadJSON: liveJSON(t, map[string]any{"language": "python", "entryPoint": "main", "input": "{}", "files": []map[string]any{{"path": "main.py", "content": "def main(input):\n    return input\n"}}, "dependencies": []string{}}),
 	})
@@ -519,14 +584,29 @@ func TestPlatformMCP_RealReadWriteLifecycle(t *testing.T) {
 		}),
 	})
 	defer func() { liveBestEffortGenericDelete(ctx, "app", appID) }()
+	liveMustGenericWrite(t, ctx, "platform_action", "action", PlatformGenericWriteInput{
+		Resource: "app", Action: "upsert_file",
+		PayloadJSON: liveJSON(t, map[string]any{"appId": appID, "path": "brand.json", "content": `{"brandName":"RetailOS","primary":"navy"}`}),
+	})
+	packageSession, err := loadPlatformWorkspace(ctx)
+	if err != nil {
+		t.Fatalf("load workspace for package creation: %v", err)
+	}
+	packageName := "mcp-e2e-package-" + suffix
 	packageID := liveMustGenericWriteID(t, ctx, "platform_create", "create", PlatformGenericWriteInput{
 		Resource: "package",
 		PayloadJSON: liveJSON(t, map[string]any{
-			"name": "mcp-e2e-package-" + suffix, "version": "1.0.0", "channel": "stable", "description": "MCP e2e package",
-			"items": []map[string]any{{"objectId": datasetID, "objectType": "dataset", "role": "required"}},
+			"name": packageName, "version": "1.0.0", "channel": "stable", "description": "MCP e2e package",
+			"items": []map[string]any{
+				{"sourceProjectId": packageSession.Host.DefaultProjectID, "objectId": datasetID, "objectType": "dataset", "role": "required"},
+				{"sourceProjectId": packageSession.Host.DefaultProjectID, "objectId": appID, "objectType": "app", "role": "required"},
+			},
 		}),
 	})
 	liveMustExtendedPlatformReads(t, ctx, appID, packageID, datasetID)
+	packageTargetProjectID := liveMustCreatePackageTargetProject(t, ctx, packageName+"-target")
+	liveMustPackageCustomizationLifecycle(t, ctx, packageSession, packageTargetProjectID, packageID, packageName, appID, ontologyID)
+	liveMustDeletePackageTargetProject(t, ctx, packageTargetProjectID)
 
 	folderAID := liveMustGenericWriteID(t, ctx, "platform_create", "create", PlatformGenericWriteInput{
 		Resource:    "folder",
@@ -646,10 +726,22 @@ func TestPlatformMCP_RealReadWriteLifecycle(t *testing.T) {
 	liveCoverTool("whodb_platform_project_lineage")
 	liveMustWorkspaceIntelligence(t, ctx, promotedDatasetID)
 	liveMustBundleTools(t, ctx, suffix)
+	liveMustGapCoverage(t, ctx, liveGapFixtures{
+		suffix:           suffix,
+		ontologyID:       ontologyID,
+		ontologyAPIName:  "mcp_e2e_entity_" + suffix,
+		targetOntologyID: targetOntologyID,
+		functionID:       functionID,
+		transformID:      transformID,
+		datasetID:        datasetID,
+		appID:            appID,
+		packageID:        packageID,
+		fileID:           fileID,
+		folderID:         folderAID,
+	})
 
-	liveMustGenericWrite(t, ctx, "platform_delete", "delete", PlatformGenericWriteInput{Resource: "file", ID: fileID})
+	liveMustGapRestorePurge(t, ctx, fileID, folderAID)
 	fileID = ""
-	liveMustGenericWrite(t, ctx, "platform_delete", "delete", PlatformGenericWriteInput{Resource: "folder", ID: folderAID})
 	folderAID = ""
 	liveMustGenericWrite(t, ctx, "platform_delete", "delete", PlatformGenericWriteInput{Resource: "folder", ID: folderBID})
 	folderBID = ""
@@ -681,8 +773,54 @@ func TestPlatformMCP_RealReadWriteLifecycle(t *testing.T) {
 	secretID = ""
 	liveMustDeleteSource(t, ctx, sourceName)
 	_ = sourceID
+	for _, reference := range []struct{ tool, kind, name string }{
+		{"whodb_platform_app_components", "list_components", ""}, {"whodb_platform_app_component", "lookup_component", "button"}, {"whodb_platform_app_sdks", "list_sdk", ""}, {"whodb_platform_app_sdk", "lookup_sdk", "data"},
+	} {
+		_, out, err := handlePlatformExtendedQuery(ctx, reference.tool, "AppBuilderReference", map[string]any{"kind": reference.kind, "name": optionalPlatformString(reference.name)}, nil)
+		if err != nil || out.Error != "" {
+			t.Fatalf("%s: %+v %v", reference.tool, out, err)
+		}
+		liveCoverTool(reference.tool)
+	}
+	_, logic, logicErr := handlePlatformExtendedQuery(ctx, "whodb_platform_app_logic_graph", "AppLogicGraph", map[string]any{"appId": appID}, nil)
+	if logicErr != nil || logic.Error != "" {
+		t.Fatalf("app logic graph: %+v %v", logic, logicErr)
+	}
+	liveCoverTool("whodb_platform_app_logic_graph")
+	liveMustScopeAndCaptureTools(t, ctx, appID)
 	liveMustExerciseExtendedWriteBuilders(t, ctx)
+	liveMustReadAndPreviewOrgBackups(t)
 	coverage.Assert(t)
+}
+
+// Exercise the organization tools separately from project bundles. The backup
+// fixture has no recovery key; verify writes reach the approval boundary.
+func liveMustReadAndPreviewOrgBackups(t *testing.T) {
+	t.Helper()
+	client := scopeTestClient(t)
+	for _, tool := range []string{"whodb_platform_org_backup_status", "whodb_platform_org_backup_scope", "whodb_platform_org_backup_notifications"} {
+		out := scopeCall(t, client, tool, nil)
+		org, _ := out["org_id"].(string)
+		if org == "" || out["result"] == nil {
+			t.Fatalf("%s returned no organization or result: %v", tool, out["error"])
+		}
+		liveCoverTool(tool)
+	}
+	policy := map[string]any{"enabled": false, "schedule": "0 2 * * *", "timeZone": "UTC", "retentionDays": 7, "selection": map[string]any{"projects": []string{}, "resources": []any{}}, "notificationUsers": []string{}}
+	for _, test := range []struct {
+		tool string
+		args map[string]any
+	}{
+		{"whodb_platform_org_backup_create", nil},
+		{"whodb_platform_org_backup_policy_set", map[string]any{"policy": policy}},
+	} {
+		out := scopeCall(t, client, test.tool, test.args)
+		token, _ := out["confirmation_token"].(string)
+		if out["confirmation_required"] != true || token == "" {
+			t.Fatalf("%s did not return a pending approval: %v", test.tool, out["error"])
+		}
+		liveCoverTool(test.tool)
+	}
 }
 
 func liveMustWorkflow(t *testing.T, ctx context.Context, suffix string) {
@@ -798,20 +936,23 @@ func liveMustExtendedPlatformReads(t *testing.T, ctx context.Context, appID, pac
 	}
 	read("whodb_platform_apps", "ProjectApps", nil, []string{"data", "count"}, true)
 	read("whodb_platform_app", "AppDetail", map[string]any{"id": appID}, []string{"data", "scope"}, true)
-	read("whodb_platform_app_files", "AppFiles", map[string]any{"appId": appID}, []string{"data", "count"}, true)
+	if _, output, err := handlePlatformAppFiles(ctx, PlatformAppInput{ID: appID}); err != nil || output.Error != "" || output.Count == 0 {
+		t.Fatalf("whodb_platform_app_files = %v, %#v, want the app's draft files", err, output)
+	}
+	liveCoverTool("whodb_platform_app_files")
 	// A newly-created draft app may not have a published view yet; the platform
 	// legitimately returns null data until one exists.
 	read("whodb_platform_app_view", "AppView", map[string]any{"id": appID}, []string{"data", "scope"}, false)
 	read("whodb_platform_app_version_view", "AppVersionView", map[string]any{"appId": appID, "version": 1}, []string{"data", "scope"}, false)
-	read("whodb_platform_packages", "Packages", nil, []string{"data", "count"}, true)
-	read("whodb_platform_package", "PackageDetail", map[string]any{"packageId": packageID}, []string{"data", "scope"}, true)
+	read("whodb_platform_packages", "OrganizationPackages", nil, []string{"data", "count"}, true)
+	read("whodb_platform_package", "OrganizationPackage", map[string]any{"packageId": packageID}, []string{"data", "scope"}, true)
 	read("whodb_platform_package_installations", "PackageInstallations", nil, []string{"data", "count"}, true)
 	read("whodb_platform_package_installation_update", "PackageInstallationUpdate", map[string]any{"installationId": "missing-installation"}, []string{"data", "scope"}, false)
 	read("whodb_platform_package_library", "PackageLibrary", nil, []string{"data", "count"}, true)
 	read("whodb_platform_shared_package", "SharedPackage", map[string]any{"shareToken": "missing-share-token"}, []string{"data", "scope"}, false)
-	read("whodb_platform_preview_create_package", "PreviewCreatePackage", map[string]any{"input": map[string]any{"name": "preview", "items": []map[string]any{{"objectId": objectID, "objectType": "dataset"}}}}, []string{"data", "scope"}, true)
-	read("whodb_platform_preview_install_package", "PreviewInstallPackage", map[string]any{"input": map[string]any{"sourceProjectId": session.Host.DefaultProjectID, "targetProjectId": session.Host.DefaultProjectID, "packageId": packageID}}, []string{"data", "scope"}, true)
-	read("whodb_platform_preview_import_package", "PreviewImportPackage", map[string]any{"input": map[string]any{"sourceProjectId": session.Host.DefaultProjectID, "targetProjectId": session.Host.DefaultProjectID, "packageId": packageID}}, []string{"data", "scope"}, true)
+	read("whodb_platform_preview_create_package", "PreviewCreatePackage", map[string]any{"input": map[string]any{"name": "preview", "items": []map[string]any{{"sourceProjectId": session.Host.DefaultProjectID, "objectId": objectID, "objectType": "dataset"}}}}, []string{"data", "scope"}, true)
+	read("whodb_platform_preview_install_package", "PreviewInstallPackage", map[string]any{"input": map[string]any{"targetProjectId": session.Host.DefaultProjectID, "packageId": packageID}}, []string{"data", "scope"}, true)
+	read("whodb_platform_preview_import_package", "PreviewImportPackage", map[string]any{"input": map[string]any{"targetProjectId": session.Host.DefaultProjectID, "packageId": packageID}}, []string{"data", "scope"}, true)
 	read("whodb_platform_preview_shared_install", "PreviewSharedPackageInstall", map[string]any{"input": map[string]any{"shareToken": "missing-share-token", "targetProjectId": "selected"}}, []string{"data", "scope"}, false)
 	read("whodb_platform_preview_shared_import", "PreviewSharedPackageImport", map[string]any{"input": map[string]any{"shareToken": "missing-share-token", "targetProjectId": "selected"}}, []string{"data", "scope"}, false)
 	read("whodb_platform_object_versions", "ObjectVersions", map[string]any{"objectId": objectID, "objectType": "dataset"}, []string{"data", "count"}, true)
@@ -833,6 +974,158 @@ func liveMustExtendedPlatformReads(t *testing.T, ctx context.Context, appID, pac
 	read("whodb_platform_my_grants", "MyGrants", nil, []string{"data", "count"}, true)
 	read("whodb_platform_teams", "Teams", nil, []string{"data", "count"}, true)
 	liveCoverTool("whodb_platform_team_members")
+}
+
+func liveMustCreatePackageTargetProject(t *testing.T, ctx context.Context, name string) string {
+	t.Helper()
+	_, output, err := HandlePlatformProjectCreate(ctx, nil, PlatformProjectCreateInput{Name: name, Description: "Package lifecycle target"}, true)
+	if err != nil {
+		t.Fatalf("create package target project: %v", err)
+	}
+	if output.Error != "" || !output.ConfirmationRequired {
+		t.Fatalf("package target project create output = %#v, want pending confirmation", output)
+	}
+	return liveConfirmResultID(t, liveMustConfirm(t, ctx, output.ConfirmationToken), "package target project create")
+}
+
+func liveMustDeletePackageTargetProject(t *testing.T, ctx context.Context, projectID string) {
+	t.Helper()
+	_, output, err := HandlePlatformProjectDelete(ctx, nil, PlatformProjectDeleteInput{Project: projectID}, true)
+	if err != nil {
+		t.Fatalf("delete package target project: %v", err)
+	}
+	if output.Error != "" || !output.ConfirmationRequired {
+		t.Fatalf("package target project delete output = %#v, want pending confirmation", output)
+	}
+	_ = liveMustConfirm(t, ctx, output.ConfirmationToken)
+}
+
+func liveMustPackageCustomizationLifecycle(t *testing.T, ctx context.Context, session *platformToolSession, targetProjectID, packageID, packageName, sourceAppID, sourceOntologyID string) {
+	t.Helper()
+	result := liveMustGenericWrite(t, ctx, "platform_action", "action", PlatformGenericWriteInput{
+		Resource: "package", Action: "install",
+		PayloadJSON: liveJSON(t, map[string]any{"targetProjectId": targetProjectID, "packageId": packageID}),
+	})
+	var installed struct {
+		Installation struct {
+			ID string `json:"id"`
+		} `json:"installation"`
+		Items []struct {
+			SourceObjectID   string `json:"sourceObjectId"`
+			SourceObjectType string `json:"sourceObjectType"`
+			TargetObjectID   string `json:"targetObjectId"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal([]byte(result), &installed); err != nil {
+		t.Fatalf("decode package install result: %v\n%s", err, result)
+	}
+	if installed.Installation.ID == "" {
+		t.Fatalf("package install result omitted installation id: %s", result)
+	}
+	targetAppID := ""
+	targetOntologyID := ""
+	for _, item := range installed.Items {
+		if item.SourceObjectID == sourceAppID && item.SourceObjectType == "app" {
+			targetAppID = item.TargetObjectID
+		}
+		if item.SourceObjectID == sourceOntologyID && item.SourceObjectType == "ontology" {
+			targetOntologyID = item.TargetObjectID
+		}
+	}
+	if targetAppID == "" {
+		t.Fatalf("package install result omitted app mapping: %s", result)
+	}
+	if targetOntologyID == "" {
+		t.Fatalf("package install result omitted ontology mapping: %s", result)
+	}
+	behaviorData, err := session.Client.PlatformQuery(ctx, "OntologyBehavior", map[string]any{"projectId": targetProjectID, "ontologyId": targetOntologyID})
+	if err != nil {
+		t.Fatalf("read installed ontology behavior: %v", err)
+	}
+	behaviorJSON, _ := json.Marshal(behaviorData)
+	if !strings.Contains(string(behaviorJSON), `"approve"`) {
+		t.Fatalf("installed ontology behavior omitted approve action: %s", behaviorJSON)
+	}
+
+	if _, err := session.Client.PlatformMutation(ctx, "UpsertPackageInstallationCustomization", map[string]any{"input": map[string]any{
+		"targetProjectId": targetProjectID,
+		"installationId":  installed.Installation.ID,
+		"objectId":        sourceAppID,
+		"path":            "brand.json",
+		"mode":            "merge_json",
+		"content":         `{"brandName":"Christy"}`,
+	}}); err != nil {
+		t.Fatalf("upsert package customization: %v", err)
+	}
+	liveMustAppFileContent(t, ctx, session, targetProjectID, targetAppID, "brand.json", `"Christy"`, `"navy"`)
+
+	liveMustGenericWrite(t, ctx, "platform_action", "action", PlatformGenericWriteInput{
+		Resource: "app", Action: "upsert_file",
+		PayloadJSON: liveJSON(t, map[string]any{"appId": sourceAppID, "path": "brand.json", "content": `{"brandName":"RetailOS","primary":"navy","accent":"gold"}`}),
+	})
+	updatePackageID := liveMustGenericWriteID(t, ctx, "platform_create", "create", PlatformGenericWriteInput{
+		Resource: "package",
+		PayloadJSON: liveJSON(t, map[string]any{
+			"name": packageName, "version": "1.1.0", "channel": "stable", "description": "MCP e2e package update",
+			"items": []map[string]any{{"sourceProjectId": session.Host.DefaultProjectID, "objectId": sourceAppID, "objectType": "app", "role": "required"}},
+		}),
+	})
+	liveMustGenericWrite(t, ctx, "platform_action", "action", PlatformGenericWriteInput{
+		Resource: "package", Action: "update_installation",
+		PayloadJSON: liveJSON(t, map[string]any{
+			"targetProjectId": targetProjectID,
+			"installationId":  installed.Installation.ID,
+			"packageId":       updatePackageID,
+			"pruneRemoved":    false,
+		}),
+	})
+	liveMustAppFileContent(t, ctx, session, targetProjectID, targetAppID, "brand.json", `"Christy"`, `"navy"`, `"gold"`)
+
+	if _, err := session.Client.PlatformMutation(ctx, "DeletePackageInstallationCustomization", map[string]any{"input": map[string]any{
+		"targetProjectId": targetProjectID,
+		"installationId":  installed.Installation.ID,
+		"objectId":        sourceAppID,
+		"path":            "brand.json",
+	}}); err != nil {
+		t.Fatalf("delete package customization: %v", err)
+	}
+	liveMustAppFileContent(t, ctx, session, targetProjectID, targetAppID, "brand.json", `"RetailOS"`, `"navy"`, `"gold"`)
+
+	liveMustGenericWrite(t, ctx, "platform_action", "action", PlatformGenericWriteInput{
+		Resource: "package", Action: "uninstall",
+		PayloadJSON: liveJSON(t, map[string]any{"targetProjectId": targetProjectID, "installationId": installed.Installation.ID, "deleteObjects": true}),
+	})
+}
+
+func liveMustAppFileContent(t *testing.T, ctx context.Context, session *platformToolSession, projectID, appID, path string, fragments ...string) {
+	t.Helper()
+	data, err := session.Client.PlatformQuery(ctx, "AppFiles", map[string]any{"projectId": projectID, "appId": appID})
+	if err != nil {
+		t.Fatalf("read installed app files: %v", err)
+	}
+	raw, err := json.Marshal(data)
+	if err != nil {
+		t.Fatalf("encode installed app files: %v", err)
+	}
+	var files []struct {
+		Path    string `json:"path"`
+		Content string `json:"content"`
+	}
+	if err := json.Unmarshal(raw, &files); err != nil {
+		t.Fatalf("decode installed app files: %v", err)
+	}
+	for _, file := range files {
+		if file.Path != path {
+			continue
+		}
+		for _, fragment := range fragments {
+			if !strings.Contains(file.Content, fragment) {
+				t.Fatalf("installed %s content %q does not contain %q", path, file.Content, fragment)
+			}
+		}
+		return
+	}
+	t.Fatalf("installed app %s did not contain %s", appID, path)
 }
 
 func liveMustPlatformStatus(t *testing.T, ctx context.Context) PlatformStatusOutput {
@@ -886,14 +1179,6 @@ func liveMustBundleTools(t *testing.T, ctx context.Context, suffix string) {
 	if err != nil {
 		t.Fatalf("marshal exported bundle: %v", err)
 	}
-	_, diff, err := HandlePlatformBundlePlan(ctx, nil, PlatformBundlePlanInput{BundleJSON: string(rawBundle)}, true, "platform_bundle_diff")
-	if err != nil {
-		t.Fatalf("HandlePlatformBundlePlan(diff) error = %v", err)
-	}
-	if diff.Error != "" || diff.Plan == nil || len(diff.Plan.Actions) == 0 {
-		t.Fatalf("bundle diff = %#v, want plan actions without error", diff)
-	}
-	liveCoverTool("whodb_platform_bundle_diff")
 	_, plan, err := HandlePlatformBundlePlan(ctx, nil, PlatformBundlePlanInput{BundleJSON: string(rawBundle)}, true, "platform_bundle_import_plan")
 	if err != nil {
 		t.Fatalf("HandlePlatformBundlePlan(import plan) error = %v", err)
@@ -939,6 +1224,13 @@ func liveMustBundleTools(t *testing.T, ctx context.Context, suffix string) {
 }
 
 func liveMustWorkspaceIntelligence(t *testing.T, ctx context.Context, datasetID string) {
+	for _, mode := range []string{"events", "exports", "verify"} {
+		_, out, err := HandlePlatformSecurityAudit(ctx, nil, PlatformSecurityAuditInput{Mode: mode, Limit: 2})
+		if err != nil || out.Error != "" {
+			t.Fatalf("security audit %s: %v %s", mode, err, out.Error)
+		}
+	}
+	liveCoverTool("whodb_platform_security_audit")
 	t.Helper()
 	_, workspaceMap, err := HandlePlatformWorkspaceMap(ctx, nil, PlatformWorkspaceMapInput{Fields: []string{"counts", "warnings", "lineage"}})
 	if err != nil {
@@ -1108,6 +1400,7 @@ func liveMustProjectTools(t *testing.T, ctx context.Context, suffix string) {
 	liveCoverTool("whodb_platform_project_delete")
 	liveMustReadPending(t, ctx)
 	_ = liveMustConfirm(t, ctx, deleteOutput.ConfirmationToken)
+	liveMustGapProjectRestorePurge(t, ctx, projectID)
 }
 
 func liveMustReadSourceTypes(t *testing.T, ctx context.Context) {
@@ -1479,6 +1772,47 @@ func liveMustClone(t *testing.T, ctx context.Context, input PlatformCloneInput) 
 		t.Fatalf("clone result JSON did not include id: %s", result)
 	}
 	return decoded.ID
+}
+
+// liveFunctionRuntimeAvailable records whether the platform under test can run
+// function containers; set by the lifecycle test before gap coverage runs.
+var liveFunctionRuntimeAvailable bool
+
+// liveMustGenericWriteUnlessNoRuntime confirms a write and returns false only
+// when the platform reports that no container runtime is installed.
+func liveMustGenericWriteUnlessNoRuntime(t *testing.T, ctx context.Context, toolName, operationKind string, input PlatformGenericWriteInput) bool {
+	t.Helper()
+	_, available := liveGenericWriteResultUnlessNoRuntime(t, ctx, toolName, operationKind, input)
+	return available
+}
+
+// liveGenericWriteResultUnlessNoRuntime is liveMustGenericWriteUnlessNoRuntime
+// that also returns the confirmed result_json when the write succeeded.
+func liveGenericWriteResultUnlessNoRuntime(t *testing.T, ctx context.Context, toolName, operationKind string, input PlatformGenericWriteInput) (string, bool) {
+	t.Helper()
+	_, output, err := handlePlatformGenericWrite(ctx, toolName, input, operationKind, true)
+	if err != nil {
+		t.Fatalf("handlePlatformGenericWrite(%s, %s/%s) error = %v", toolName, input.Resource, input.Action, err)
+	}
+	if output.Error != "" || !output.ConfirmationRequired {
+		t.Fatalf("write output for %s %s/%s = %#v, want pending confirmation", toolName, input.Resource, input.Action, output)
+	}
+	liveCoverTool("whodb_" + toolName)
+	liveCoverGenericWrite(operationKind, input)
+	liveMustReadPending(t, ctx)
+	_, confirm, err := HandlePlatformConfirm(ctx, nil, ConfirmInput{Token: output.ConfirmationToken})
+	if err != nil {
+		t.Fatalf("HandlePlatformConfirm(%s/%s) handler error = %v", input.Resource, input.Action, err)
+	}
+	liveCoverTool("whodb_platform_confirm")
+	if confirm.Error == "" {
+		return liveConfirmColumn(t, confirm, "result_json"), true
+	}
+	if strings.Contains(confirm.Error, "neither docker nor podman") {
+		return "", false
+	}
+	t.Fatalf("confirm output for %s %s/%s = %#v", toolName, input.Resource, input.Action, confirm)
+	return "", false
 }
 
 func liveMustGenericWriteConfirmError(t *testing.T, ctx context.Context, toolName, operationKind string, input PlatformGenericWriteInput) {

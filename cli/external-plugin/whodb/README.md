@@ -1,6 +1,6 @@
 # WhoDB Plugin for Claude Code
 
-Database management tools for Claude Code. Query databases, explore schemas, analyze data, and get optimization recommendations.
+WhoDB platform and database-only MCP tools for Claude Code. Work across platform hosts and projects, or query databases directly.
 
 ## Installation Methods
 
@@ -8,27 +8,29 @@ This plugin supports multiple installation methods. Choose the one that works be
 
 ### Method 1: npm (Recommended - No pre-install needed)
 
+Run `whodb mcp setup` to enable platform tools, database-only tools, or both. Keep one MCP entry at `whodb mcp serve`; agents can guide setup with `whodb mcp setup inspect`, `validate`, `apply`, and `verify`. Sign in to platform hosts through `whodb login --host <url>` and target workspaces per call. Docker examples below use an explicit database-only override; saved setup applies to the configuration directory of the running CLI.
+
 The default configuration uses npx to auto-download and run the MCP server:
 
 ```json
 {
   "whodb": {
     "command": "npx",
-    "args": ["-y", "@clidey/whodb-cli", "mcp", "serve"]
+    "args": ["-y", "whodb", "mcp", "serve"]
   }
 }
 ```
 
-### Method 2: Docker (No pre-install needed)
+### Method 2: Docker (Database-only MCP)
 
-If you prefer Docker, update your Claude settings (`.claude/settings.local.json`):
+For database-only MCP access through Docker, update your Claude settings (`.claude/settings.local.json`):
 
 ```json
 {
   "mcpServers": {
     "whodb": {
       "command": "docker",
-      "args": ["run", "-i", "--rm", "--network", "host", "clidey/whodb-cli", "mcp", "serve"]
+      "args": ["run", "-i", "--rm", "--network", "host", "clidey/whodb-cli", "mcp", "serve", "--database"]
     }
   }
 }
@@ -46,7 +48,7 @@ Install the CLI once, then it runs instantly:
 {
   "mcpServers": {
     "whodb": {
-      "command": "whodb-cli",
+      "command": "whodb",
       "args": ["mcp", "serve"]
     }
   }
@@ -56,8 +58,10 @@ Install the CLI once, then it runs instantly:
 ### Method 4: Homebrew (macOS/Linux)
 
 ```bash
-brew install clidey/tap/whodb-cli
+brew install whodb-cli
 ```
+
+The formula is named `whodb-cli` (the `whodb` name is used by the desktop app cask), but it installs the `whodb` command.
 
 ### Method 5: Go Install (Requires Go)
 
@@ -76,9 +80,9 @@ go install github.com/clidey/whodb/cli@latest
 - Elasticsearch
 - And more via WhoDB plugins
 
-## Prerequisites
+## Manual CLI installation
 
-Install the WhoDB CLI before using this plugin:
+For the local binary method, install the CLI using one of these options:
 
 ### Option 1: Download Binary
 
@@ -89,8 +93,8 @@ Download the latest release from [GitHub Releases](https://github.com/clidey/who
 ```bash
 git clone https://github.com/clidey/whodb.git
 cd whodb/cli
-go build -o whodb-cli .
-sudo mv whodb-cli /usr/local/bin/
+go build -o whodb .
+sudo mv whodb /usr/local/bin/
 ```
 
 ### Option 3: Docker
@@ -101,14 +105,17 @@ If you prefer Docker, update your Claude Code settings to use:
 {
   "whodb": {
     "command": "docker",
-    "args": ["run", "-i", "--rm", "--network", "host", "clidey/whodb-cli", "mcp", "serve"]
+    "args": ["run", "-i", "--rm", "--network", "host", "clidey/whodb-cli", "mcp", "serve", "--database"]
   }
 }
 ```
 
 ## Configuration
 
-### Database Connections
+### Database-only MCP connections
+
+These connection settings apply to `whodb mcp serve --database`. Platform mode
+uses the sources configured in the selected platform workspace.
 
 Configure database connections using environment variables:
 
@@ -121,7 +128,7 @@ export WHODB_MYSQL_1='{"alias":"dev","host":"localhost","user":"user","password"
 Or use the CLI to save connections:
 
 ```bash
-whodb-cli connect --type postgres --host localhost --port 5432 --user myuser --database mydb --name prod
+whodb connect --type postgres --host localhost --port 5432 --user myuser --database mydb --name prod
 ```
 
 ## MCP Tools
@@ -151,8 +158,8 @@ By default, write operations require confirmation before executing (confirm-writ
 |------|-------------|
 | *(default)* | Confirm-writes: all writes require user confirmation |
 | `--safe-mode` | Read-only + strict security (for demos and playgrounds) |
-| `--read-only` | Read-only: SELECT, SHOW, DESCRIBE, EXPLAIN only |
-| `--allow-write` | Full write access without confirmation (use with caution) |
+| `--write-mode read-only` | Read-only: SELECT, SHOW, DESCRIBE, EXPLAIN only |
+| `--write-mode allow` | Full write access without confirmation (use with caution) |
 | `--security=strict` | Blocks dangerous functions (pg_read_file, COPY, LOAD_FILE, etc.) |
 | `--security=standard` | Basic validation (default) |
 | `--security=minimal` | Only blocks DELETE without WHERE (when writes allowed) |
@@ -163,14 +170,14 @@ Additional options:
 |------|-------------|
 | `--timeout=30s` | Query timeout duration |
 | `--max-rows=100` | Limit rows returned per query (0 = unlimited) |
-| `--allow-drop` | Allow DROP/TRUNCATE even with `--allow-write` |
+| `--allow-drop` | Allow DROP/TRUNCATE even with `--write-mode allow` |
 | `--allow-multi-statement` | Allow multiple SQL statements in one query |
 | `--tools=schemas,tables` | Comma-separated list of tools to enable (default: all) |
 | `--disable-tools=query` | Comma-separated list of tools to disable |
 | `--default-connection=prod` | Set default connection (no access restriction) |
 | `--allowed-connections=prod,staging` | Restrict access to listed connections only |
 | `--transport=http` | Run as HTTP service instead of stdio |
-| `--host=localhost` | Bind address (HTTP mode only) |
+| `--listen=localhost` | Bind address (HTTP mode only) |
 | `--port=3000` | Listen port (HTTP mode only) |
 | `--no-analytics` | Disable anonymous usage analytics |
 
@@ -242,3 +249,14 @@ Help me design a schema for a blog with posts, comments, and tags
 ## License
 
 Apache License 2.0
+
+### MCP without skills
+
+Skills are optional supplements. MCP initialization instructions, tool schemas,
+and `whodb://mcp/configuration` provide essential guidance directly. Use
+`whodb_mcp_setup` actions `inspect`, `preview` (with a settings patch), `apply`
+(with the exact approved preview token and `approved: true`), and `verify`.
+No shell access is required for these actions. Browser login and credential entry
+remain user actions. Restart after changing settings; verification checks the
+active process. The setup tool follows tool filters and can be disabled when
+configuration should remain outside the agent.

@@ -22,7 +22,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/posthog/posthog-go"
+	"github.com/posthog/posthog-go/v2"
 
 	"github.com/clidey/whodb/core/src/common/config"
 	"github.com/clidey/whodb/core/src/common/datadir"
@@ -50,6 +50,13 @@ type telemetryConfig struct {
 // install id and would pollute install counts.
 func heartbeatDisabled() bool {
 	return os.Getenv(HeartbeatDisabledEnv) == "true" || os.Getenv("CI") == "true"
+}
+
+// InstallID returns the persisted anonymous install identifier so events other
+// than the heartbeat can share it. The CLI uses it as its analytics distinct
+// id instead of "anonymous"; it is a random UUID with no relation to the user.
+func InstallID(opts datadir.Options) string {
+	return installID(opts)
 }
 
 // installID returns the persisted anonymous install identifier, creating and
@@ -84,6 +91,7 @@ func sendHeartbeat(id string, now time.Time) {
 	// means a source/dev build (go run, local compile). Tag rather than skip:
 	// some people genuinely run from source, so keep them countable but
 	// filterable.
+	cfg := loadConfig()
 	version := cfg.AppVersion
 	if version == "" {
 		version = "dev"

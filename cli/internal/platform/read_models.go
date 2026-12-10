@@ -16,6 +16,8 @@
 
 package platform
 
+import "strings"
+
 // ForeignKeyDefinition describes a source field foreign key target.
 type ForeignKeyDefinition struct {
 	Table  string `json:"table"`
@@ -118,6 +120,8 @@ type OntologyLink struct {
 	DisplayName              string `json:"displayName"`
 	PluralDisplayName        string `json:"pluralDisplayName"`
 	ReverseDisplayName       string `json:"reverseDisplayName"`
+	TargetKind               string `json:"targetKind"`
+	TargetReferenceID        string `json:"targetReferenceId"`
 }
 
 // Ontology describes one hosted ontology object type.
@@ -132,6 +136,7 @@ type Ontology struct {
 	SourceID          *string            `json:"sourceId,omitempty"`
 	TableName         string             `json:"tableName"`
 	SchemaName        string             `json:"schemaName"`
+	StorageMode       string             `json:"storageMode"`
 	Status            string             `json:"status"`
 	Icon              string             `json:"icon"`
 	Color             string             `json:"color"`
@@ -179,6 +184,7 @@ type Dataset struct {
 	Description string      `json:"description"`
 	Schema      []ColumnDef `json:"schema"`
 	SchemaMode  string      `json:"schemaMode"`
+	StorageMode string      `json:"storageMode"`
 	OwnerID     string      `json:"ownerId"`
 	RowCount    int         `json:"rowCount"`
 	SizeBytes   int         `json:"sizeBytes"`
@@ -188,16 +194,21 @@ type Dataset struct {
 
 // DatasetQueryResult contains tabular dataset or ontology rows.
 type DatasetQueryResult struct {
-	Columns []string   `json:"columns"`
-	Rows    [][]string `json:"rows"`
-	Total   int        `json:"total"`
+	// Partial reports incomplete source scans; nil means completeness is unknown.
+	Partial *bool `json:"partial,omitempty"`
+	// ScannedRows includes lookahead rows across all bounded query sources.
+	ScannedRows *int       `json:"scannedRows,omitempty"`
+	Columns     []string   `json:"columns"`
+	Rows        [][]string `json:"rows"`
+	Total       int        `json:"total"`
 }
 
 // LineageNode describes one lineage graph node.
 type LineageNode struct {
-	ID       string `json:"id"`
-	NodeType string `json:"nodeType"`
-	Name     string `json:"name"`
+	ID         string  `json:"id"`
+	NodeType   string  `json:"nodeType"`
+	ProviderID *string `json:"providerId,omitempty"`
+	Name       string  `json:"name"`
 }
 
 // LineageEdge describes one lineage graph edge.
@@ -217,15 +228,21 @@ type LineageGraph struct {
 
 // Transform describes one hosted transform.
 type Transform struct {
-	ID           string `json:"id"`
-	ProjectID    string `json:"projectId"`
-	Name         string `json:"name"`
-	Description  string `json:"description"`
-	GraphJSON    string `json:"graphJson"`
-	ScheduleCron string `json:"scheduleCron"`
-	TriggerMode  string `json:"triggerMode"`
-	CreatedAt    string `json:"createdAt"`
-	UpdatedAt    string `json:"updatedAt"`
+	ID                   string `json:"id"`
+	ProjectID            string `json:"projectId"`
+	Name                 string `json:"name"`
+	Description          string `json:"description"`
+	GraphJSON            string `json:"graphJson"`
+	ScheduleCron         string `json:"scheduleCron"`
+	TriggerMode          string `json:"triggerMode"`
+	LastRunStatus        string `json:"lastRunStatus"`
+	LastRunAt            string `json:"lastRunAt"`
+	LiveStatus           string `json:"liveStatus"`
+	LiveLastProcessedAt  string `json:"liveLastProcessedAt"`
+	LiveRecordsProcessed string `json:"liveRecordsProcessed"`
+	LiveLastError        string `json:"liveLastError"`
+	CreatedAt            string `json:"createdAt"`
+	UpdatedAt            string `json:"updatedAt"`
 }
 
 // TransformRun describes one hosted transform run.
@@ -268,6 +285,10 @@ type FunctionDependency struct {
 
 // Function describes one hosted ontology function.
 type Function struct {
+	ExecutionMode       string                   `json:"executionMode"`
+	LiveBehavior        string                   `json:"liveBehavior"`
+	EdgeRunnerID        string                   `json:"edgeRunnerId"`
+	CurrentRunStatus    *string                  `json:"currentRunStatus"`
 	ID                  string                   `json:"id"`
 	ProjectID           string                   `json:"projectId"`
 	Name                string                   `json:"name"`
@@ -290,6 +311,10 @@ type Function struct {
 	DefaultMaxTokens    int                      `json:"defaultMaxTokens"`
 	DefaultTemperature  float64                  `json:"defaultTemperature"`
 	IsDeployed          bool                     `json:"isDeployed"`
+	ScheduleCron        string                   `json:"scheduleCron"`
+	ScheduleInput       string                   `json:"scheduleInput"`
+	ScheduleVersion     int                      `json:"scheduleVersion"`
+	ScheduleLastRunAt   *string                  `json:"scheduleLastRunAt,omitempty"`
 }
 
 // FunctionExecutionResult describes one hosted function execution result.
@@ -299,6 +324,37 @@ type FunctionExecutionResult struct {
 	DurationMS int     `json:"durationMs"`
 	Success    bool    `json:"success"`
 	Error      *string `json:"error,omitempty"`
+}
+
+// FunctionRun is one persisted function run: the record a caller polls instead of holding an
+// ExecuteFunction request open. Status is queued, starting, running, completed, failed, canceling or canceled.
+type FunctionRun struct {
+	ID            string  `json:"id"`
+	FunctionID    string  `json:"functionId"`
+	ExecutionMode string  `json:"executionMode"`
+	LiveBehavior  string  `json:"liveBehavior"`
+	Status        string  `json:"status"`
+	DesiredState  string  `json:"desiredState"`
+	Input         string  `json:"input"`
+	Output        *string `json:"output,omitempty"`
+	Logs          string  `json:"logs"`
+	Error         string  `json:"error"`
+	Attempt       int     `json:"attempt"`
+	CreatedBy     string  `json:"createdBy"`
+	StartedAt     *string `json:"startedAt,omitempty"`
+	HeartbeatAt   *string `json:"heartbeatAt,omitempty"`
+	CompletedAt   *string `json:"completedAt,omitempty"`
+	CreatedAt     string  `json:"createdAt"`
+	UpdatedAt     string  `json:"updatedAt"`
+}
+
+// Finished reports whether the run reached a terminal status.
+func (r *FunctionRun) Finished() bool {
+	switch strings.ToLower(r.Status) {
+	case "completed", "failed", "canceled", "cancelled":
+		return true
+	}
+	return false
 }
 
 // ObjectVersion describes one promoted hosted platform object version.

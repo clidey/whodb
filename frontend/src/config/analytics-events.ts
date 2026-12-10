@@ -30,6 +30,7 @@ export const ANALYTICS_EVENTS = {
     UI_STORAGE_UNIT_CREATED: 'ui.storage_unit_created',
     UI_STORAGE_UNIT_CREATE_BLOCKED: 'ui.storage_unit_create_blocked',
     UI_STORAGE_UNIT_CREATE_FAILED: 'ui.storage_unit_create_failed',
+    UI_REQUEST_RETRIED: 'ui.request_retried',
 
     AUTH_LOGIN_BLOCKED: 'auth.login_blocked',
     AUTH_LOGIN_FAILED: 'auth.login_failed',
@@ -50,6 +51,9 @@ export const ANALYTICS_EVENTS = {
     CHAT_SQL_CONFIRMATION_ACCEPTED: 'chat.sql_confirmation_accepted',
     CHAT_SQL_CONFIRMATION_DECLINED: 'chat.sql_confirmation_declined',
     CHAT_SQL_CONFIRMATION_QUERY_TOGGLED: 'chat.sql_confirmation_query_toggled',
+    CHAT_DECISION_RUN_CONFIRMED: 'chat.decision_run_confirmed',
+    CHAT_DECISION_RUN_DECLINED: 'chat.decision_run_declined',
+    CHAT_DECISION_RUN_STOPPED: 'chat.decision_run_stopped',
     CHAT_SESSION_CREATED: 'chat.session_created',
     CHAT_SESSION_SELECTED: 'chat.session_selected',
     CHAT_SESSION_DELETED: 'chat.session_deleted',
@@ -73,6 +77,15 @@ export const ANALYTICS_EVENTS = {
     CLOUD_PROVIDER_TEST_BLOCKED: 'cloud_provider.test_blocked',
     CLOUD_PROVIDER_TEST_SUCCEEDED: 'cloud_provider.test_succeeded',
     CLOUD_PROVIDER_TEST_FAILED: 'cloud_provider.test_failed',
+
+    PLATFORM_FUNNEL_OPENED: 'platform.funnel_opened',
+    PLATFORM_FUNNEL_DISMISSED: 'platform.funnel_dismissed',
+    PLATFORM_LINK_OPENED: 'platform.link_opened',
+    PLATFORM_IMPORT_OPENED: 'platform.import_opened',
+    PLATFORM_IMPORT_DISMISSED: 'platform.import_dismissed',
+    PLATFORM_IMPORT_STAGED: 'platform.import_staged',
+    PLATFORM_IMPORT_FAILED: 'platform.import_failed',
+    PLATFORM_NUDGE_DISMISSED: 'platform.nudge_dismissed',
 } as const;
 
 export type AnalyticsEventName = typeof ANALYTICS_EVENTS[keyof typeof ANALYTICS_EVENTS];
@@ -92,6 +105,8 @@ export const SAFE_ANALYTICS_PROPERTY_KEYS = new Set([
     'direction',
     'enabled',
     'error_code',
+    'error_component',
+    'error_frame',
     'field',
     'form',
     'group_type',

@@ -53,6 +53,10 @@ The native installer:
 - Installs to `~/.local/bin` (macOS/Linux) or `%LOCALAPPDATA%\WhoDB\bin` (Windows)
 - Adds to PATH if needed
 
+> **Linux note:** if the WhoDB desktop snap is installed, it also provides a `whodb` command at `/snap/bin/whodb`. Which one runs depends on your PATH order.
+
+> **Renamed from `whodb-cli`:** the command used to be `whodb-cli`. The installer, Homebrew formula, npm package, and Docker image all still provide a deprecated `whodb-cli` alias that prints a warning and forwards to `whodb`. The alias will be removed in a future release — update any scripts or configs to use `whodb`.
+
 To install a specific version:
 
 ```bash
@@ -69,16 +73,18 @@ $env:WHODB_VERSION = "v0.62.0"; irm https://raw.githubusercontent.com/clidey/who
 brew install whodb-cli
 ```
 
+The formula is named `whodb-cli` (the `whodb` name is used by the desktop app cask), but it installs the `whodb` command.
+
 ### npm
 
 ```bash
-npm install -g @clidey/whodb-cli
+npm install -g @clidey/whodb
 ```
 
 Or with npx (no install):
 
 ```bash
-npx @clidey/whodb-cli
+npx @clidey/whodb
 ```
 
 ### From Source
@@ -88,7 +94,7 @@ Requires Go 1.21+:
 ```bash
 git clone https://github.com/clidey/whodb.git
 cd whodb/cli
-go build -o whodb-cli .
+go build -o whodb .
 ```
 
 Or using the Makefile:
@@ -112,27 +118,29 @@ docker pull clidey/whodb-cli:latest
 ### Verify Installation
 
 ```bash
-whodb-cli --version
-whodb-cli --help
+whodb --version
+whodb --help
 ```
 
 ## Quick Start
 
 For hosted WhoDB platform login and source management, see
-[the hosted platform CLI guide](../.agents/docs/hosted-platform-cli.md).
+[the hosted platform CLI guide](docs/hosted-platform.md).
+For task-oriented MCP catalogs, unattended service-account jobs and security
+ledger access, see [platform operations](docs/platform-operations.md).
 
 ### 1. Connect to a Database
 
 If you omit required flags, the interactive connection form opens:
 
 ```bash
-whodb-cli connect
+whodb connect
 ```
 
 #### PostgreSQL
 
 ```bash
-whodb-cli connect \
+whodb connect \
   --type postgres \
   --host localhost \
   --port 5432 \
@@ -144,7 +152,7 @@ whodb-cli connect \
 #### PostgreSQL (non-interactive password)
 
 ```bash
-printf "%s\n" "$PGPASSWORD" | whodb-cli connect \
+printf "%s\n" "$PGPASSWORD" | whodb connect \
   --type postgres \
   --host localhost \
   --port 5432 \
@@ -157,7 +165,7 @@ printf "%s\n" "$PGPASSWORD" | whodb-cli connect \
 #### PostgreSQL with SSL
 
 ```bash
-whodb-cli connect \
+whodb connect \
   --type postgres \
   --host localhost \
   --port 5432 \
@@ -171,10 +179,10 @@ whodb-cli connect \
 
 ```bash
 # Open the TUI form prefilled from discovery
-whodb-cli connect --discovered aws-prod-us-west-2/prod-db
+whodb connect --discovered aws-prod-us-west-2/prod-db
 
 # One-shot connect when you already know the missing credentials
-whodb-cli connect \
+whodb connect \
   --discovered aws-prod-us-west-2/prod-db \
   --user postgres \
   --database app
@@ -183,7 +191,7 @@ whodb-cli connect \
 #### MySQL
 
 ```bash
-whodb-cli connect \
+whodb connect \
   --type mysql \
   --host localhost \
   --port 3306 \
@@ -195,7 +203,7 @@ whodb-cli connect \
 #### SQLite
 
 ```bash
-whodb-cli connect \
+whodb connect \
   --type sqlite \
   --user sqlite \
   --database /path/to/database.db \
@@ -205,7 +213,7 @@ whodb-cli connect \
 #### MongoDB
 
 ```bash
-whodb-cli connect \
+whodb connect \
   --type mongodb \
   --host localhost \
   --port 27017 \
@@ -229,24 +237,24 @@ export WHODB_MYSQL_1='{"alias":"dev","host":"localhost","user":"user","password"
 ### 2. Start Interactive Mode
 
 ```bash
-# Start the TUI (default behavior)
-whodb-cli
+# Start the database TUI
+whodb --tui
 ```
 
 ### 3. Execute a Quick Query
 
 ```bash
-whodb-cli query "SELECT * FROM users LIMIT 10" --connection my-postgres
+whodb query "SELECT * FROM users LIMIT 10" --connection my-postgres
 ```
 
 ## Commands
 
 ### Root Command (Interactive Mode)
 
-Running `whodb-cli` without arguments starts the interactive TUI.
+Running `whodb` without arguments starts the interactive TUI.
 
 ```bash
-whodb-cli [flags]
+whodb [flags]
 ```
 
 Flags:
@@ -259,7 +267,7 @@ Flags:
 Connect to a database and optionally save the connection. If required flags are missing, the interactive connection form opens.
 
 ```bash
-whodb-cli connect [flags]
+whodb connect [flags]
 ```
 
 Flags:
@@ -285,12 +293,12 @@ On a TTY, you will be prompted for the password with input hidden.
 Execute a SQL query directly. Use `-` to read SQL from stdin.
 
 ```bash
-whodb-cli query "SQL" [flags]
+whodb query "SQL" [flags]
 ```
 
 Flags:
 
-- `--connection, -c`: Connection name to use (optional; if omitted, the first available connection is used)
+- `--connection, -c`: Connection name to use (optional with one connection; specify a name in scripts when several are available)
 - `--format, -f`: Output format: `auto`, `table`, `plain`, `json`, `ndjson`, `csv`
 - `--stream`: Stream result rows incrementally (supported for `plain`, `json`, `ndjson`, and `csv`)
 - `--quiet, -q`: Suppress informational messages
@@ -303,8 +311,8 @@ Flags:
 Show backend-generated query suggestions for a connection.
 
 ```bash
-whodb-cli suggestions --connection my-postgres
-whodb-cli suggestions --connection my-postgres --format json
+whodb suggestions --connection my-postgres
+whodb suggestions --connection my-postgres --format json
 ```
 
 Flags:
@@ -320,30 +328,30 @@ Generate or install shell completion scripts.
 
 ```bash
 # Show help
-whodb-cli completion
+whodb completion
 
 # Print completion script to stdout
-whodb-cli completion bash
-whodb-cli completion zsh
-whodb-cli completion fish
-whodb-cli completion powershell
+whodb completion bash
+whodb completion zsh
+whodb completion fish
+whodb completion powershell
 
 # Install completion (auto-detects shell)
-whodb-cli completion install
+whodb completion install
 
 # Install for specific shell
-whodb-cli completion install bash
+whodb completion install bash
 
 # Uninstall completion
-whodb-cli completion uninstall
+whodb completion uninstall
 ```
 
 Install paths (bash/zsh rc files updated automatically):
 
-- Bash: `~/.local/share/bash-completion/completions/whodb-cli`
-- Zsh: `~/.zsh/completions/_whodb-cli`
-- Fish: `~/.config/fish/completions/whodb-cli.fish`
-- PowerShell: Manual install (see `whodb-cli completion powershell`)
+- Bash: `~/.local/share/bash-completion/completions/whodb`
+- Zsh: `~/.zsh/completions/_whodb`
+- Fish: `~/.config/fish/completions/whodb.fish`
+- PowerShell: Manual install (see `whodb completion powershell`)
 
 ## Programmatic Commands
 
@@ -358,7 +366,7 @@ These commands output structured data for scripting, automation, and AI integrat
 Emit a machine-readable manifest of WhoDB's agent-facing surface. The manifest includes source types, connection fields, programmatic commands, MCP tools, platform MCP prompts/resources, safety modes, and built-in workflows.
 
 ```bash
-whodb-cli agent schema --format json
+whodb agent schema --format json
 ```
 
 Flags:
@@ -369,8 +377,8 @@ Flags:
 Run redacted connection, schema, and metadata diagnostics for one connection.
 
 ```bash
-whodb-cli doctor --connection my-postgres
-whodb-cli doctor --connection my-postgres --schema public --format json
+whodb doctor --connection my-postgres
+whodb doctor --connection my-postgres --schema public --format json
 ```
 
 Flags:
@@ -385,19 +393,19 @@ List, describe, and run built-in database workflows. Built-in runbooks are inten
 
 ```bash
 # List available workflows
-whodb-cli runbooks list
+whodb runbooks list
 
 # Inspect a workflow
-whodb-cli runbooks describe schema-audit
+whodb runbooks describe schema-audit
 
 # Show planned steps without executing
-whodb-cli runbooks run schema-audit --connection my-postgres --dry-run
+whodb runbooks run schema-audit --connection my-postgres --dry-run
 
 # Run a schema audit
-whodb-cli runbooks run schema-audit --connection my-postgres --schema public --format json
+whodb runbooks run schema-audit --connection my-postgres --schema public --format json
 
 # Compare two environments
-whodb-cli runbooks run schema-diff --from staging --to prod --format json
+whodb runbooks run schema-diff --from staging --to prod --format json
 ```
 
 Built-in runbooks:
@@ -422,25 +430,25 @@ List bundled WhoDB assistant skills and install native assistant integrations.
 
 ```bash
 # List bundled skills and agents
-whodb-cli skills list
-whodb-cli skills list --format json
+whodb skills list
+whodb skills list --format json
 
 # Install all skills into an explicit skills directory
-whodb-cli skills install --target-dir ~/.codex/skills
+whodb skills install --target-dir ~/.codex/skills
 
 # Install one skill
-whodb-cli skills install query-builder --target-dir ~/.codex/skills
+whodb skills install query-builder --target-dir ~/.codex/skills
 
 # Install skills and bundled agents for Claude Code
-whodb-cli skills install --target claude-code --include-agents
+whodb skills install --target claude-code --include-agents
 
 # Install native MCP configuration for an assistant
-whodb-cli skills install --target cursor
-whodb-cli skills install --target vscode
-whodb-cli skills install --target gemini-cli
+whodb skills install --target cursor
+whodb skills install --target vscode
+whodb skills install --target gemini-cli
 
 # Preview files without modifying disk
-whodb-cli skills install --target cursor --dry-run
+whodb skills install --target cursor --dry-run
 ```
 
 Supported targets:
@@ -479,8 +487,8 @@ Flags:
 Run `EXPLAIN` using the current database plugin's native explain prefix.
 
 ```bash
-whodb-cli explain --connection my-postgres "SELECT * FROM users"
-whodb-cli explain --connection my-postgres --format json "SELECT * FROM users"
+whodb explain --connection my-postgres "SELECT * FROM users"
+whodb explain --connection my-postgres --format json "SELECT * FROM users"
 ```
 
 Flags:
@@ -493,11 +501,11 @@ Flags:
 List database schemas.
 
 ```bash
-whodb-cli schemas --connection my-postgres --format json
+whodb schemas --connection my-postgres --format json
 ```
 
 Flags:
-- `--connection, -c`: Connection name (optional; if omitted, the first available connection is used)
+- `--connection, -c`: Connection name (optional with one connection; specify a name in scripts when several are available)
 - `--format, -f`: Output format: `auto`, `table`, `plain`, `json`, `csv`
 - `--quiet, -q`: Suppress informational messages
 
@@ -506,11 +514,11 @@ Flags:
 List tables in a schema.
 
 ```bash
-whodb-cli tables --connection my-postgres --schema public --format json
+whodb tables --connection my-postgres --schema public --format json
 ```
 
 Flags:
-- `--connection, -c`: Connection name (optional; if omitted, the first available connection is used)
+- `--connection, -c`: Connection name (optional with one connection; specify a name in scripts when several are available)
 - `--schema, -s`: Schema name (default varies by database)
 - `--format, -f`: Output format: `auto`, `table`, `plain`, `json`, `csv`
 - `--quiet, -q`: Suppress informational messages
@@ -520,11 +528,11 @@ Flags:
 Describe table columns.
 
 ```bash
-whodb-cli columns --connection my-postgres --table users --format json
+whodb columns --connection my-postgres --table users --format json
 ```
 
 Flags:
-- `--connection, -c`: Connection name (optional; if omitted, the first available connection is used)
+- `--connection, -c`: Connection name (optional with one connection; specify a name in scripts when several are available)
 - `--table, -t`: Table name (required)
 - `--schema, -s`: Schema name
 - `--format, -f`: Output format: `auto`, `table`, `plain`, `json`, `csv`
@@ -536,16 +544,16 @@ Manage saved connections.
 
 ```bash
 # List connections
-whodb-cli connections list --format json
+whodb connections list --format json
 
 # Test a connection
-whodb-cli connections test my-postgres --format json
+whodb connections test my-postgres --format json
 
 # Add a connection
-whodb-cli connections add --name prod --type postgres --host db.example.com --port 5432 --user app --database mydb --format json
+whodb connections add --name prod --type postgres --host db.example.com --port 5432 --user app --database mydb --format json
 
 # Remove a connection
-whodb-cli connections remove prod --format json
+whodb connections remove prod --format json
 ```
 
 Flags (applies to all subcommands):
@@ -563,19 +571,19 @@ Cloud provider support follows the shared provider flags:
 
 ```bash
 # List configured providers
-whodb-cli cloud providers list
+whodb cloud providers list
 
 # Test or refresh providers
-whodb-cli cloud providers test aws-prod-us-west-2
-whodb-cli cloud providers refresh --all
+whodb cloud providers test aws-prod-us-west-2
+whodb cloud providers refresh --all
 
 # List discovered resources
-whodb-cli cloud connections list
-whodb-cli cloud connections list --provider aws-prod-us-west-2
+whodb cloud connections list
+whodb cloud connections list --provider aws-prod-us-west-2
 
 # Use a discovered resource in the normal connect/save flows
-whodb-cli connect --discovered aws-prod-us-west-2/prod-db
-whodb-cli connections add --from-discovered aws-prod-us-west-2/prod-db --user alice --database app
+whodb connect --discovered aws-prod-us-west-2/prod-db
+whodb connections add --from-discovered aws-prod-us-west-2/prod-db --user alice --database app
 ```
 
 ### diff
@@ -588,16 +596,16 @@ connection's configured database when no schema flag is provided.
 
 ```bash
 # Compare two connections using their default schemas
-whodb-cli diff --from staging --to prod
+whodb diff --from staging --to prod
 
 # Compare the same schema on both sides
-whodb-cli diff --from staging --to prod --schema public
+whodb diff --from staging --to prod --schema public
 
 # Compare Postgres to MySQL using each connection's configured namespace
-whodb-cli diff --from dev-e2e_postgres-1 --to dev-e2e_mysql-1
+whodb diff --from dev-e2e_postgres-1 --to dev-e2e_mysql-1
 
 # Emit machine-readable JSON
-whodb-cli diff --from staging --to prod --format json
+whodb diff --from staging --to prod --format json
 ```
 
 Flags:
@@ -614,8 +622,8 @@ Flags:
 Render the same backend graph metadata used by the TUI ER diagram view.
 
 ```bash
-whodb-cli erd --connection my-postgres
-whodb-cli erd --connection my-postgres --schema public --format json
+whodb erd --connection my-postgres
+whodb erd --connection my-postgres --schema public --format json
 ```
 
 Flags:
@@ -630,17 +638,17 @@ Export table data or query results to file.
 
 ```bash
 # Export to CSV
-whodb-cli export --connection my-postgres --table users --format csv --output users.csv
+whodb export --connection my-postgres --table users --format csv --output users.csv
 
 # Export to Excel
-whodb-cli export --connection my-postgres --table orders --format excel --output orders.xlsx
+whodb export --connection my-postgres --table orders --format excel --output orders.xlsx
 
 # Export query results
-whodb-cli export --connection my-postgres --query "SELECT * FROM users" --output users.csv
+whodb export --connection my-postgres --query "SELECT * FROM users" --output users.csv
 ```
 
 Flags:
-- `--connection, -c`: Connection name (optional; if omitted, the first available connection is used)
+- `--connection, -c`: Connection name (optional with one connection; specify a name in scripts when several are available)
 - `--table, -t`: Table name (required unless using `--query`)
 - `--query, -Q`: SQL query to export results from (use instead of `--table`)
 - `--schema, -s`: Schema name
@@ -656,13 +664,13 @@ Access query history.
 
 ```bash
 # List recent queries
-whodb-cli history list --limit 20 --format json
+whodb history list --limit 20 --format json
 
 # Search history
-whodb-cli history search "SELECT.*users"
+whodb history search "SELECT.*users"
 
 # Clear history
-whodb-cli history clear --format json
+whodb history clear --format json
 ```
 
 Flags:
@@ -675,10 +683,10 @@ Flags:
 Manage the same saved query bookmarks used by the TUI editor.
 
 ```bash
-whodb-cli bookmarks list
-whodb-cli bookmarks save recent-users "SELECT * FROM users ORDER BY id DESC"
-whodb-cli bookmarks load recent-users
-whodb-cli bookmarks delete recent-users --format json
+whodb bookmarks list
+whodb bookmarks save recent-users "SELECT * FROM users ORDER BY id DESC"
+whodb bookmarks load recent-users
+whodb bookmarks delete recent-users --format json
 ```
 
 ### profiles
@@ -686,28 +694,174 @@ whodb-cli bookmarks delete recent-users --format json
 Manage the same saved connection profiles used by the TUI.
 
 ```bash
-whodb-cli profiles list
-whodb-cli profiles save production --connection prod --theme Dracula --page-size 100 --timeout 30
-whodb-cli profiles show production --format json
-whodb-cli profiles delete production --format json
-whodb-cli --profile production
+whodb profiles list
+whodb profiles save production --connection prod --theme Dracula --page-size 100 --timeout 30
+whodb profiles show production --format json
+whodb profiles delete production --format json
+whodb --profile production
 ```
+
+## Startup modes
+
+Bare `whodb` shows saved platform login/workspace metadata and next commands;
+`whodb status` checks the live login. Use `whodb --tui` for the existing database
+terminal UI. Use `whodb status --all` to list saved accounts offline and
+`whodb use --host URL` to resume one. Bare `whodb logout` prompts in a terminal.
+Scripts must pass `whodb logout --host URL`.
+
+Direct database commands use the sole connection automatically. With several
+connections, choose one in the terminal or pass `--connection NAME` in scripts.
+Use `whodb --profile NAME` to restore a connection and TUI preferences.
+
+`whodb mcp setup` saves the modules and access settings used by `whodb mcp serve`.
+Platform tools are enabled by default. Enable database-only tools or both modules
+in setup; every configuration uses the same MCP command. `--database` remains an
+advanced override for a database-only process, and `--platform` remains a
+compatibility override for platform-only tools. Both modules support stdio and
+HTTP transports; database-only does not imply that the database is local.
+
+## Guided MCP setup
+
+Run `whodb mcp setup` once. The wizard lets you choose modules, write access, hosts,
+database connections, and optional restrictions. It previews the settings before
+saving, offers browser sign-in for platform hosts, and can verify connections.
+Existing settings are the defaults when you run the wizard again. You can also
+choose an optional default platform workspace using canonical organization and
+project IDs. Password entry is hidden and passwords are stored through the existing CLI credential store.
+
+Keep one entry in your MCP client:
+
+```json
+{
+  "mcpServers": {
+    "whodb": {"command": "whodb", "args": ["mcp", "serve"]}
+  }
+}
+```
+
+### Agent-guided setup
+
+**MCP is self-sufficient; skills are optional supplements.** The server supplies
+startup instructions, tool descriptions, schemas, workflow guidance, and recovery
+steps. If a WhoDB skill is installed, agents may use it as additional guidance;
+no essential setup or usage instructions require it.
+
+An agent with MCP access alone can call `whodb_mcp_setup`:
+
+1. `action: "inspect"` returns saved settings, allowed target metadata, choices,
+   schema, active process settings, and usage guidance.
+2. `action: "preview", patch: {...}` validates changes without saving and returns
+   the proposed settings and a confirmation token.
+3. After showing the exact preview and obtaining user approval,
+   `action: "apply", confirmation_token: "...", approved: true` saves that preview.
+   Do not include a patch in apply. Tokens expire after five minutes, are consumed
+   by apply, and are replaced by a newer preview. Changed saved settings invalidate
+   the preview.
+4. Restart the MCP connection after changes, then `action: "verify"` checks active
+   host logins, workspaces, and database connections. Until restart, verification
+   uses the original process settings.
+
+The setup tool manages local MCP configuration, including access restrictions;
+it always requires preview approval to save, even in allow-write mode. It follows
+normal tool filters: include `whodb_mcp_setup` when using an explicit enabled-tool
+list, or disable it to keep configuration management outside the agent. Changes
+never relax the current process's controls. Startup flags still override saved
+settings after restart. Browser sign-in and credential entry remain user actions;
+agents can relay the required commands without needing shell access.
+
+Agents with shell access can also use the non-interactive JSON commands:
+
+```bash
+whodb mcp setup inspect
+whodb mcp setup validate --file setup.json
+# After the user approves the proposed settings:
+whodb mcp setup apply --file setup.json --yes
+whodb mcp setup verify
+```
+
+`inspect` returns current settings, available target metadata, tool choices and a
+settings schema. `validate` previews the merged settings without saving. `apply`
+requires `--yes` and reports whether a restart is needed. `verify` checks the
+configured host logins and database connections, reporting each failure and next
+command. Authentication is separate: use `whodb login --host <url>` for browser
+sign-in. Agents must not request passwords or tokens in chat or setup JSON.
+
+Example `setup.json` enabling both modules with production read-only:
+
+```json
+{
+  "modules": ["platform", "database"],
+  "write_mode": "confirm",
+  "platform_policy": {
+    "allowed_hosts": ["https://uat.whodb.com", "https://app.whodb.com"],
+    "read_only_hosts": ["https://app.whodb.com"]
+  },
+  "allowed_connections": ["development"]
+}
+```
+
+Settings patches preserve omitted fields; arrays replace existing arrays. Use
+`[]` to clear a tool/connection allowlist and `"platform_policy": null` to clear
+platform restrictions. The empty allowlists mean unrestricted access. Unknown
+fields are rejected. Settings are saved in the `mcp` section of WhoDB's existing
+configuration file; applying a settings patch does not rewrite the credential or
+connection section. Use `--file -` to supply a patch on stdin.
+
+Restart an existing MCP connection after changing modules or access settings.
+An optional `default_workspace` uses `{host, org, project}` with canonical IDs.
+Explicit process flags or session environment variables replace that saved
+default target; calls with `workspace` still override it. Platform policies apply
+to platform tools; database tools use `allowed_connections` and the shared
+`write_mode`.
+
+Host/project targeting remains per-call: platform tools accept `workspace`,
+database-only tools accept `connection`. You do not need another MCP entry or a
+restart to target a different saved host/project. Read `whodb://mcp/configuration`
+for the running server's active modules and restrictions. Explicit startup flags
+override saved settings for that process without saving those overrides.
+
+To keep one chat on one host (for example UAT in one Claude Code or Codex window
+and production in another) without separate MCP entries, the agent calls
+`whodb_platform_session_use` with `workspace {host, org, project}` once. That
+default applies to later calls in that MCP session only, is never written to
+disk, and is removed with `whodb_platform_session_clear`.
+`whodb_platform_status` shows it as `session_scope`. Resolution order for a call
+without `workspace`: session default, then process flags/environment, then the
+saved CLI default. `whodb use` changes the saved default for every session, so
+it is the wrong tool for switching a single chat.
 
 ## MCP Server
 
 WhoDB can run as an MCP (Model Context Protocol) server, enabling AI assistants like Claude, Cursor, and others to query your databases.
 
+### Access modes
+
+The default supports reads and writes, with confirmation required before writes
+execute. Platform tools always enforce the signed-in user's platform permissions.
+For direct database tools, access is limited by the configured database account's
+privileges; platform permissions do not apply to those connections.
+
+- Default (`whodb mcp serve`): reads and confirmed writes.
+- `--write-mode read-only`: restrict operations to reads.
+- `--safe-mode`: read-only with strict security checks.
+- `--write-mode allow`: execute writes without the MCP confirmation step, for trusted
+  automation. Database and platform permissions still apply.
+
+Saved setup settings can select a different default. Inspect them with
+`whodb mcp setup inspect`; restart the MCP connection after changing access modes.
+
 ### Start the MCP Server
 
 ```bash
 # Default: stdio transport (for Claude Desktop, Claude Code, etc.)
-whodb-cli mcp serve
+whodb mcp serve
 
 # HTTP transport (for cloud deployments, Docker, Kubernetes)
-whodb-cli mcp serve --transport=http --port=3000
+whodb mcp serve --transport=http --port=3000
 ```
 
-This starts an MCP server that exposes these tools:
+The platform module exposes `whodb_platform_*` tools. Enable the database module
+in `whodb mcp setup` to expose the following tools in the same server:
 
 | Tool | Description |
 |------|-------------|
@@ -724,36 +878,289 @@ This starts an MCP server that exposes these tools:
 | `whodb_audit` | Run data quality audits for a schema or table |
 | `whodb_suggestions` | Get backend-generated starter queries |
 
-Start with `--platform` to run hosted WhoDB platform mode. In this mode, only
-hosted platform tools are exposed; local database tools are not registered.
-Local tool selection flags such as `--tools` and `--disable-tools` do not apply
-to platform mode.
+Without saved settings, only the platform module is enabled. Setup can enable
+either module or both together.
+`--tools` and `--disable-tools` work in both modes. Platform mode uses full
+`whodb_platform_*` names; database-only mode uses short names such as `query`.
+
+### Platform access policy and tool selection
+
+Save `platform_policy` through setup to restrict access independently of saved
+logins. The advanced `--platform-policy policy.json` flag overrides that policy
+for one process. For example, allow two hosts but keep production read-only:
+
+```json
+{
+  "allowed_hosts": ["https://uat.whodb.com", "https://app.whodb.com"],
+  "read_only_hosts": ["https://app.whodb.com"]
+}
+```
+
+```bash
+whodb mcp serve --platform-policy policy.json
+whodb mcp serve --tools whodb_platform_hosts,whodb_platform_workspace_resolve,whodb_platform_sources
+whodb mcp serve --disable-tools whodb_platform_source_delete,whodb_platform_delete
+```
+
+For project restrictions, add `allowed_workspaces` or `read_only_workspaces`:
+
+```json
+{
+  "allowed_workspaces": [
+    {"host": "https://uat.whodb.com", "org": "<org-id>", "project": "<project-id>"},
+    {"host": "https://app.whodb.com", "org": "<org-id>", "project": "<project-id>"}
+  ],
+  "read_only_workspaces": [
+    {"host": "https://app.whodb.com", "org": "<org-id>", "project": "<project-id>"}
+  ]
+}
+```
+
+Policy workspace entries require canonical organization and project IDs, not
+names or slugs. Tool calls can still resolve names through `workspace`.
+When a policy is configured, include matching `workspace.org` and
+`workspace.project` when using tools with top-level `org` or `project` arguments. Host and workspace allowlists intersect; omitted or
+empty allowlists impose no restriction. Read-only rules override `--write-mode allow`
+and also apply when confirming an earlier preview. Global `--write-mode read-only` remains
+stricter than any per-target setting. Discovery lists omit disallowed targets.
+The policy is loaded at startup; restart MCP after changing it.
+
+Tool disabling takes precedence over enabling. Unknown platform tool names are
+rejected at startup. Include `whodb_platform_confirm` and `whodb_platform_pending`
+when selecting tools that need write confirmation. Tool filtering controls tool
+availability; generic write tools can support overlapping operations. Use
+read-only policies to block all writes to a target. Platform authorization still
+applies to every request.
+
+`whodb://platform/schema` reports the active access policy and enabled tools.
+Failed operations set MCP `isError` while preserving structured error details,
+request IDs, scope, and recovery guidance when supplied by the handler.
+
+### Per-call workspace targeting
+
+`whodb mcp serve` exposes hosted platform tools. Sign in to each required host with
+`whodb login --host <url>`. Start with `whodb_platform_hosts` to discover saved
+hosts and accounts, then `whodb_platform_orgs` with `workspace: {host}` and
+`whodb_platform_projects` with `workspace: {host, org}`.
+
+Resolve the intended target with `whodb_platform_workspace_resolve`. Pass an
+explicit `workspace: {host, org, project}` on subsequent tools when working across
+UAT, production, or projects. Targets apply to one call, including parallel calls,
+and never change saved defaults. Check the returned `scope`. Do not run `whodb use`
+to switch another session's defaults. Omitted targets use process overrides, then
+saved defaults. Read `whodb://platform/schema` for operations and payloads.
+
+Writes return a preview bound to its host, account, organization, and project.
+Confirm only after approval of that exact preview. Changing defaults does not
+redirect a pending confirmation. Persisted workflow plans from before account
+binding must be recreated before applying them. Ask for `whodb login --host <url>` when a host
+needs authentication; no separate login is needed per project.
+
+Example arguments for `whodb_platform_sources`:
+
+```json
+{"workspace":{"host":"https://uat.whodb.com","org":"acme","project":"analytics"}}
+```
+
+An explicit host uses that host's saved defaults. An explicit organization clears
+any inherited project; project-scoped operations then require a project. Invalid
+or ambiguous selectors fail instead of using another workspace. Host discovery
+reads local metadata; it does not claim the saved login is still valid.
 
 Hosted setup:
 
 ```bash
 # Sign in to app.whodb.com
-whodb-cli login
+whodb login
 
-# Select the hosted workspace used by platform tools
-whodb-cli use --org <org> --project <project>
+# Optional: save a default for calls without an explicit workspace
+whodb use --org <org> --project <project>
 
 # Start stdio MCP for your MCP client
-whodb-cli mcp serve --platform
+whodb mcp serve
 
 # Read-only hosted platform MCP
-whodb-cli mcp serve --platform --read-only
+whodb mcp serve --write-mode read-only
 
 # Hosted writes without confirmation; use only for trusted automation
-whodb-cli mcp serve --platform --allow-write
+whodb mcp serve --write-mode allow
 ```
+
+To capture an actual rendered app with its current data, use the app commands
+or the `whodb_platform_app_views` and `whodb_platform_app_screenshot` MCP tools.
+The MCP screenshot tool returns WebP image content directly to the model. Both
+paths use the selected hosted workspace and are available in read-only mode.
+
+```bash
+whodb apps views "Clidey Sales" --org clidey-erp --project erp-demo --env dev
+whodb apps screenshot "Clidey Sales" --org clidey-erp --project erp-demo \
+  --env dev --tab Catalog --output sales-catalog.webp
+whodb apps setup-capture
+# Or install the optional browser on demand when taking a screenshot:
+whodb apps screenshot "Clidey Sales" --install --org clidey-erp --project erp-demo
+```
+
+For a specific page or interactive state, list pages first, then pass `--page`.
+Use `--click` for a visible app control, or `--actions` for an ordered sequence.
+Selectors are Playwright selectors inside the app frame. Each action selector
+must match one element; scope repeated text to a node or table row. `--js` evaluates a
+JavaScript expression or IIFE in that frame after the actions; `--script-file`
+reads the expression from a file. JSON output includes the screenshot path,
+visible text, browser console errors, page errors, failed requests, HTTP error
+responses, and the JavaScript result.
+For content loaded after mount, include a `wait_for` action on an expected row
+or control so the screenshot captures the loaded state.
+An assertion in `--js` can throw an error. The command still saves the screenshot
+and JSON diagnostics, sets `checks_passed` to `false`, and exits nonzero.
+`checks_passed` confirms that actions ran and explicit `wait_for` or JavaScript
+assertions passed; a click alone does not prove the app reached an intended view.
+
+```bash
+whodb apps views "Clidey Sales" --org clidey-erp --project erp-demo --env dev
+whodb apps screenshot "Clidey Sales" --org clidey-erp --project erp-demo \
+  --env dev --page main --click 'text=Orders' \
+  --js '(() => ({ rows: document.querySelectorAll("tr").length }))()' \
+  --output sales-orders.webp --format json
+
+# Capture the same app with mobile viewport and touch behavior.
+whodb apps screenshot "Clidey Sales" --mobile --org clidey-erp --project erp-demo \
+  --output sales-orders-mobile.webp
+
+# Capture a tablet in landscape orientation.
+whodb apps screenshot "Clidey Sales" --tablet --orientation landscape \
+  --org clidey-erp --project erp-demo --output sales-orders-tablet.webp
+```
+
+The MCP screenshot tool accepts the same `page`, `tab`, `actions`, `script`, `mobile`, `tablet`, and `orientation`
+inputs, so an agent can click, fill, press, wait for a selector, or inspect DOM
+state without creating a Playwright script. For example, use an action
+`{"kind":"click","selector":"text=Orders"}` followed by a script
+`"(() => document.querySelectorAll('tr').length)()"`.
+Set `trace: true` to request an interaction trace from a compatible hosted runtime.
+
+App capture needs Node.js and npm. `setup-capture` installs Playwright and
+Chromium in the user's cache; `--install` does the same before capturing.
+Without them, the command and MCP tool return setup instructions. Existing
+Playwright installations in the WhoDB source checkout work without setup.
+`apps screenshot` and the MCP screenshot tool only allow hosted GraphQL reads
+by default. Use `--allow-writes` for a function call or another mutation.
+`apps dev` and `apps verify` have their own write setting, described below.
+Captures never upload or publish the image.
+Inspect sample data and loading states before using a capture as product media.
+
+### Build an app from a local folder
+
+An app folder contains `app.json`, `pages/<page>/tree.json`, page scripts and
+state, and optional `shared/` files. `app.json` declares `name`, `defaultPage`,
+and optional `ontologies`, `readOnlyOntologies`, and `functions` arrays. Resource
+entries use the ontology API name or function name; the CLI resolves them to IDs
+in the selected project. App scripts use the normal `ctx.whodb` browser API for
+ontology and function calls.
+
+```bash
+whodb apps init ./orders --name Orders
+whodb apps check ./orders --format json
+
+# Or start from an existing hosted app's draft files and bindings.
+whodb apps init ./existing-orders --from <app-id-or-name> --org <org> --project <project>
+
+# Create the hosted app identity and bind its resources without promoting it.
+whodb apps publish ./orders --draft --org <org> --project <project>
+
+# Files are read from disk on each reload; edits are not uploaded.
+whodb apps dev ./orders --org <org> --project <project>
+
+# Replay the generated scenario, save a WebP, and return a JSON flow trace.
+whodb apps verify ./orders --scenario ./orders/scenarios/smoke.json \
+  --output /tmp/orders.webp --format json --org <org> --project <project>
+
+# Replay the same flow at a phone viewport.
+whodb apps verify ./orders --mobile --scenario ./orders/scenarios/smoke.json \
+  --output /tmp/orders-mobile.webp --format json --org <org> --project <project>
+
+# Replay at the default tablet viewport.
+whodb apps verify ./orders --tablet --scenario ./orders/scenarios/smoke.json \
+  --output /tmp/orders-tablet.webp --format json --org <org> --project <project>
+
+# Sync changed and deleted files, then promote the resulting app version.
+whodb apps publish ./orders --message "Orders v1" --org <org> --project <project>
+```
+
+`apps check` validates file structure and handler references; it does not render
+the app or verify scroll behavior.
+`apps dev` and `apps verify` use the hosted app runner and its existing resource
+permissions while replacing app files with the local folder in the browser.
+For a desktop app with a sidebar that should stay visible, make the main pane
+the scroll container: set the root `Row` to viewport height with hidden overflow,
+the sidebar to full height with auto overflow, and the main `Col` to full height
+with `minH: 0` and auto overflow. Test a page longer than the viewport by
+scrolling the main pane; a full-height root with overflowing content makes a
+sticky sidebar move with the outer app viewport.
+`apps init --from` creates a new local folder from the selected app's readable
+draft files, preserving existing `app.json` settings and writing resource names
+for version control. It refuses to overwrite an existing folder. The hosted app
+is unchanged; pass its ID with `--app` to `apps dev`, `apps verify`, or
+`apps publish` if you rename the local app.
+
+`apps dev` and `apps verify` require an app in the selected project with the same resource bindings as
+`app.json`. Use `--app <id-or-name>` when the hosted name differs. Both commands
+allow app actions to write to the selected project's data by default; pass
+`--allow-writes=false` only when the preview needs GraphQL queries and no
+function calls. Every `ctx.whodb.call()` uses a GraphQL mutation, including
+reporting functions, and is blocked by that flag. Local app files are overlaid
+in the browser, while ontology and function calls still use the selected hosted
+project. Select an isolated development project for workflow tests, and keep
+`--host`, `--org`, and `--project` aligned with the MCP workspace you inspected.
+MCP read-only mode does not change the CLI preview's write setting. Both CLI
+commands require Node.js and the optional capture browser (`apps setup-capture`
+or `--install`).
+`--mobile` on `apps screenshot` or `apps verify` uses a 390x844 viewport with
+mobile and touch emulation. Pass `--width` and `--height` with it to test another
+phone size. `--tablet` uses an 820x1180 touch viewport. Add `--orientation
+landscape` to rotate either device preset; explicit `--width` and `--height`
+can set another size. Default filenames include `-landscape` when applicable.
+When testing a locally built app runtime, pass the directory containing
+`sandbox.html`, `sandbox-kernel.js`, and `sandbox-kernel.css` with `--kernel-dir`
+or `WHODB_APP_KERNEL_DIR`. Flow tracing requires a compatible runtime;
+`apps dev` can use the hosted runtime for visual preview.
+
+A scenario is JSON with an `actions` array. It accepts `click`, `fill`, `press`,
+`wait_for`, `wait`, `expect_text`, and `expect_not_text` actions. Selectors run
+inside the app frame; stable node IDs can be selected with
+`[data-node-id='save-button']`. For text repeated in multiple tables, scope the
+selector to a table, such as `[data-node-id='attention-table'] tbody tr:first-child`.
+An empty `value` on `fill` clears an input. `apps verify` waits for handlers and bridge calls
+to settle, then outputs visible text, browser diagnostics, and a trace of
+handlers, state writes, navigation, and WhoDB calls. It exits nonzero on a failed
+assertion or runtime error. `apps publish --dry-run` reports file changes without
+writing them. File writes update the draft one at a time; an interrupted sync
+can be completed by rerunning the command. Published file content changes only
+after promotion; changes to the app's resource bindings take effect when the
+draft metadata is updated.
+
+MCP clients can read `whodb://platform/app-workflow` or request the
+`whodb_platform_build_app_workflow` prompt for the app build sequence. The prompt
+guides the agent through a brief-specific visual plan, real data and SDK contracts,
+working interactions, and screenshot critique across viewports. MCP prompts are
+client-requested; the server instructions point app-building agents to this prompt.
+The `whodb_platform_workflow_recipe` tool also returns an app-specific plan. Hosted
+MCP tools can inspect and edit hosted draft files and capture hosted views.
+`whodb_platform_app_screenshot` accepts `trace: true` on runtimes that support
+interaction tracing. `whodb_platform_app_components`,
+`whodb_platform_app_component`, `whodb_platform_app_sdks`, and
+`whodb_platform_app_sdk` read the same reference material as the in-app builder
+when the hosted platform advertises that capability.
+`whodb_platform_app_logic_graph` runs the builder's interaction and function
+contract audit on an authorized hosted draft. A
+client needs local filesystem and CLI access to use `apps init`, `apps dev`,
+`apps verify`, and `apps publish` against a version-controlled folder.
 
 Local or staging setup:
 
 ```bash
-whodb-cli login --host http://localhost:8080
-whodb-cli use --host http://localhost:8080 --org <org> --project <project>
-whodb-cli mcp serve --platform
+whodb login --host http://localhost:8080
+whodb use --host http://localhost:8080 --org <org> --project <project>
+whodb mcp serve
 ```
 
 Recommended MCP client behavior:
@@ -768,7 +1175,7 @@ Recommended MCP client behavior:
 4. For writes in default mode, explain `confirmation_preview` to the user and
    call `whodb_platform_confirm` only after the user approves that exact
    preview.
-5. In `--allow-write`, hosted writes execute immediately, so ask the user before
+5. In `--write-mode allow`, hosted writes execute immediately, so ask the user before
    calling the mutating tool itself.
 
 Most hosted read tools accept a `fields` array. Agents should request only the
@@ -778,8 +1185,8 @@ what the signed-in user can see or change.
 
 Platform mode uses the same permission modes as local MCP. By default, hosted
 create, update, delete, and action tools return confirmation tokens and do not
-execute until approved with `whodb_platform_confirm`. `--read-only` and
-`--safe-mode` hide hosted write tools entirely. `--allow-write` executes hosted
+execute until approved with `whodb_platform_confirm`. `--write-mode read-only` and
+`--safe-mode` hide hosted write tools entirely. `--write-mode allow` executes hosted
 writes immediately without confirmation.
 
 | Tool | Description |
@@ -806,6 +1213,30 @@ writes immediately without confirmation.
 | `whodb_platform_ontology_fast_lookup_suggestions` | List suggested fast lookups |
 | `whodb_platform_ontology_rows` | Preview rows for one ontology |
 | `whodb_platform_ontology_follow_link` | Follow one ontology link from a row |
+| `whodb_platform_ontology_describe` | Describe ontologies, fields and relationships in text and structure |
+| `whodb_platform_ontology_query` | Filter, search, join, group and compute metrics over ontology rows (bounded scan) |
+| `whodb_platform_ontology_aggregate` | Exact SQL COUNT/SUM/AVG/MIN/MAX over one ontology, grouped and filtered |
+| `whodb_platform_ontology_stats` | Min, max, total and non-null counts for one property |
+| `whodb_platform_ontology_similar` | Similarity search over an ontology with embeddings enabled |
+| `whodb_platform_ontology_embedding_jobs` | Embedding backfill job status for one ontology |
+| `whodb_platform_ontology_record_capabilities` | Readable/writable properties and allowed behavior actions for a record |
+| `whodb_platform_ontology_action_preview` | Preview a behavior action without executing it |
+| `whodb_platform_ontology_action_executions` | Behavior action execution history for a record |
+| `whodb_platform_shared_ontologies` | Ontologies the project shares with other projects |
+| `whodb_platform_discover_shared_ontologies` | Shared ontologies the project may reference |
+| `whodb_platform_ontology_references` | Shared ontologies referenced by the project |
+| `whodb_platform_ontology_reference_impact` | Dependents of one ontology reference |
+| `whodb_platform_transform_preview` | Run a transform graph without saving it. Executes its script, AI and function nodes, so it needs write access |
+| `whodb_platform_service_accounts` | Service accounts and key metadata (no secrets) |
+| `whodb_platform_org_backup_status` | Organization backup jobs and permitted settings |
+| `whodb_platform_org_backup_scope` | Content and dependencies a backup selection covers (owner only) |
+| `whodb_platform_org_backup_notifications` | Backup failure notices addressed to the caller |
+| `whodb_platform_lineage_providers` | OpenLineage providers for the project |
+| `whodb_platform_user_owned_resources` | Resources owned by one member |
+| `whodb_platform_user_resource_access` | Resources one member can access and why |
+| `whodb_platform_share_dependents` | Resources that must be shared alongside a resource |
+| `whodb_platform_org_package_installations` | Package installations across the organization |
+| `whodb_platform_app_page_files` | Generated files for one app page |
 | `whodb_platform_datasets` | List hosted datasets |
 | `whodb_platform_dataset` | Inspect one hosted dataset |
 | `whodb_platform_dataset_rows` | Preview hosted dataset rows |
@@ -827,7 +1258,8 @@ writes immediately without confirmation.
 | `whodb_platform_create` | Prepare generic hosted resource creation |
 | `whodb_platform_update` | Prepare generic hosted resource updates |
 | `whodb_platform_delete` | Prepare generic hosted resource deletion |
-| `whodb_platform_action` | Prepare generic hosted actions such as upload, move, run, deploy |
+| `whodb_platform_add_ontology_records` | Add many ontology rows at once with an idempotency key |
+| `whodb_platform_action` | Prepare generic hosted actions such as upload, move, run, cancel_run, deploy, restore, purge, share, reembed, service account and package actions |
 | `whodb_platform_pending` | List pending hosted platform confirmations |
 | `whodb_platform_confirm` | Confirm pending hosted platform writes after user approval |
 
@@ -836,6 +1268,51 @@ default and do not execute until approved with `whodb_platform_confirm`. Use
 `whodb_platform_pending` to recover active confirmation tokens. Agents should
 explain the returned `confirmation_preview` to the user before confirming,
 especially for delete, deploy, move, and source/object changes.
+
+#### Answering data questions
+
+Agents answer questions about ontology data without paging through rows:
+
+1. `whodb_platform_ontology_describe` to learn entity and property names.
+2. `whodb_platform_ontology_stats` to profile the properties involved.
+3. `whodb_platform_ontology_aggregate` for exact totals and group-bys, or
+   `whodb_platform_ontology_query` for filtered rows, free-text search, joins
+   and in-memory metrics. The query scans at most `scan_limit` rows (default
+   1000, max 5000) before filtering, so prefer the aggregate for large entities.
+4. `whodb_platform_ontology_rows` or `whodb_platform_ontology_follow_link` to
+   drill into the rows behind a number.
+
+Every ontology read tool accepts the same `where` object: `{prop: value}`,
+`{prop: {op: value}}` and `_and` / `_or` lists with operators `eq`, `neq`,
+`gt`, `gte`, `lt`, `lte`, `contains`, `icontains`, `startswith`, `in`, `nin`,
+`between` and `isnull`. The aggregate, stats and similarity tools translate it
+to the platform `WhereCondition` for you; a raw `WhereCondition` object is still
+accepted. Organization-scoped actions default `orgId` to the selected
+organization, so it only needs to be passed when targeting another organization.
+
+#### Bulk inserts, run control, restore and purge
+
+- `whodb_platform_add_ontology_records` inserts many rows in one confirmation
+  and accepts an `idempotency_key` so a retried call never duplicates rows.
+- `whodb_platform_action` with resource `function_run` and action `cancel`,
+  resource `transform` and action `cancel_run`, or resource `app` and action
+  `cancel_generation` stops work that is still running.
+- `whodb_platform_restore` now covers `project`, `file` and `folder`; the
+  matching `purge` actions permanently delete soft-deleted resources, and
+  `purge_data` on an `ontology` or `dataset` empties it while keeping the
+  definition.
+- Service accounts are managed through `whodb_platform_action` on the
+  `organization` resource: `create_service_account`,
+  `create_service_account_key` (the `rawKey` is returned once),
+  `revoke_service_account_key` and `delete_service_account`.
+- Ontologies are shared with `share` / `unshare` actions and consumed from
+  another project through the `ontology_reference` resource.
+
+The same capabilities are available from the CLI: `whodb ontologies
+query|aggregate|stats|explain|similar`, `whodb ontologies records add-many`,
+`whodb functions runs cancel`, `whodb transforms runs cancel`, `whodb projects
+restore|purge`, `whodb service-accounts ...`, and generically `whodb resources
+action <resource> <action>` or `whodb resources query <Operation>`.
 
 Security model:
 
@@ -852,9 +1329,11 @@ For source creation, agents should call `whodb_platform_source_types` and
 `whodb_platform_source_fields` first so they use backend-published source type
 ids and field names.
 
-If no workspace is selected yet, agents should call `whodb_platform_orgs` and
-`whodb_platform_projects`, then ask the user to run
-`whodb-cli use --org <org> --project <project>`.
+If no workspace is selected yet, agents should discover saved hosts with
+`whodb_platform_hosts`, then call `whodb_platform_orgs` with `workspace: {host}`
+and `whodb_platform_projects` with `workspace: {host, org}`. Resolve the chosen
+target with `whodb_platform_workspace_resolve` and pass its canonical IDs in
+`workspace` on subsequent calls. `whodb use` is optional for saving a default.
 For single-workspace accounts, hosted `login` or `status` can select the only
 organization/project automatically and report what was selected.
 
@@ -864,21 +1343,22 @@ Example hosted platform MCP config:
 {
   "mcpServers": {
     "whodb-platform": {
-      "command": "whodb-cli",
-      "args": ["mcp", "serve", "--platform"]
+      "command": "whodb",
+      "args": ["mcp", "serve"]
     }
   }
 }
 ```
 
-Example read-only hosted platform MCP config:
+For read-only access, save `{"write_mode":"read-only"}` through setup. The MCP
+client entry remains the same:
 
 ```json
 {
   "mcpServers": {
     "whodb-platform-readonly": {
-      "command": "whodb-cli",
-      "args": ["mcp", "serve", "--platform", "--read-only"]
+      "command": "whodb",
+      "args": ["mcp", "serve"]
     }
   }
 }
@@ -890,19 +1370,20 @@ Example local or staging platform MCP config:
 {
   "mcpServers": {
     "whodb-platform-local": {
-      "command": "whodb-cli",
-      "args": ["mcp", "serve", "--platform"]
+      "command": "whodb",
+      "args": ["mcp", "serve"]
     }
   }
 }
 ```
 
-The server uses the single active hosted login selected by `whodb-cli login` and
-`whodb-cli use`. If you switch hosts, run `login --host ...` and `use --host ...`
-before starting the MCP server. The MCP server does not need a host flag because
-it reads the active hosted login from the CLI config.
+One MCP server can use multiple saved host logins. Sign in to each host with
+`whodb login --host <url>`, then pass `workspace: {host, org, project}` per tool
+call to target local, UAT, or production workspaces without restarting the MCP
+server or changing saved defaults. Without an explicit target, the server uses
+its process overrides and then saved defaults.
 
-Local MCP exposes these resources:
+Database-only MCP exposes these resources:
 
 | Resource | Description |
 |----------|-------------|
@@ -917,26 +1398,78 @@ Platform MCP exposes these resources instead:
 | `whodb://platform/workspace` | Current hosted login and selected workspace metadata |
 | `whodb://platform/tool-guide` | Platform tool categories, recommended usage, field projection guidance, and write behavior |
 
-The same metadata is available from `whodb-cli agent schema --format json`.
-Its `platform_mcp` section describes the `--platform` flag, default host,
+The same metadata is available from `whodb agent schema --format json`.
+Its `platform_mcp` section describes the default platform mode, default host,
 login/workspace requirements, field projection support, platform-only tool
 prefix, platform prompts/resources, and write behavior for confirm, read-only,
 safe, and allow-write modes.
 
-Write operations require confirmation by default. Use `--allow-write` to disable confirmations, or `--read-only` to block writes entirely.
+Write operations require confirmation by default. Use `--write-mode allow` to disable confirmations, or `--write-mode read-only` to block writes entirely.
+
+#### Upload review and confirmation limitations
+
+For file uploads, the write plan, confirmation preview, and pending-action list
+show the full absolute source path, destination host and project, and folder ID
+(`null` means the project root). The summary quotes the path and escapes control
+characters. Relative paths are resolved against the MCP server's working
+directory when the action is prepared; confirmation uses that stored absolute
+path. A literal `~` is not expanded to the user's home directory.
+
+The CLI reads file contents only when the upload executes. The preview approves
+a path, not an immutable file snapshot: replacing the file or changing a symlink
+before execution can change the uploaded contents. This flow does not sandbox
+local file access; the CLI can read files permitted by its operating-system
+identity.
+
+**A confirmation token does not independently prove human approval.** The model
+receives the token and can call `whodb_platform_confirm`. The assistant is
+instructed to ask the user first, but an independent approval guarantee requires
+the MCP host or another trusted interaction outside the model's control to
+enforce that approval. Clear previews support informed review; they do not
+prevent a malicious or prompt-injected model from calling available tools.
+Use `--write-mode read-only` or `--safe-mode` to hide hosted write tools when writes are not
+needed. `--write-mode allow` executes uploads without the CLI confirmation step.
+
+Upload source paths are intentionally visible to the MCP client for review.
+They are excluded from WhoDB upload telemetry; client-side logging and retention
+are controlled by the MCP host. Other sensitive fields remain redacted, and
+persisted workflow payloads still reject local file paths.
+
+#### Organization backups
+
+Organization backups are encrypted recovery archives of WhoDB-owned organization content. They
+need a signed-in owner or admin; service accounts are refused. Commands print JSON and take
+`--host` and `--org`.
+
+```bash
+whodb backups status --org my-org
+whodb backups scope --org my-org --selection-file selection.json
+whodb backups create --org my-org
+whodb backups key generate --org my-org --out ./recovery-key.txt
+whodb backups key confirm --org my-org --id <key-id>
+whodb backups policy set --org my-org --file policy.json
+whodb backups download --org my-org --id <backup-id> --out ./backup.age
+whodb backups upload --org my-org --file ./backup.age --retention-days 30
+whodb backups restore preview --org my-org --id <backup-id> --key-file ./recovery-key.txt --mode copy
+whodb backups restore start --org my-org --id <restore-id> --digest <preview-digest> --yes
+```
+
+MCP has `whodb_platform_org_backup_status`, `_scope` and `_notifications` for reads and
+`_create` and `_policy_set` as confirmed writes. Recovery keys, archive transfer and restore are
+CLI and web UI only, so recovery material never enters a tool conversation.
 
 ### Transport Modes
 
 **stdio (default)** - For local CLI integration with Claude Desktop, Claude Code, etc.
 
 ```bash
-whodb-cli mcp serve
+whodb mcp serve
 ```
 
 **HTTP** - For cloud deployments, Docker, Kubernetes, or shared access.
 
 ```bash
-whodb-cli mcp serve --transport=http --host=0.0.0.0 --port=8080
+whodb mcp serve --transport=http --listen=0.0.0.0 --port=8080
 ```
 
 HTTP mode exposes:
@@ -949,16 +1482,16 @@ HTTP mode exposes:
 |------|------|-------------|
 | Confirm-writes | *(default)* | Write operations require user approval |
 | Safe mode | `--safe-mode` | Read-only + strict security (for demos/playgrounds) |
-| Read-only | `--read-only` | Blocks all write operations |
-| Allow-write | `--allow-write` | Full write access without confirmation |
+| Read-only | `--write-mode read-only` | Blocks all write operations |
+| Allow-write | `--write-mode allow` | Full write access without confirmation |
 
 ### MCP Flags
 
 **Security:**
 - `--safe-mode`: Read-only + strict security (for demos/playgrounds)
-- `--read-only`: Block all write operations
-- `--allow-write`: Allow writes without confirmation (use with caution)
-- `--allow-drop`: Allow DROP/TRUNCATE when running with `--allow-write`
+- `--write-mode read-only`: Block all write operations
+- `--write-mode allow`: Allow writes without confirmation (use with caution)
+- `--allow-drop`: Allow DROP/TRUNCATE when running with `--write-mode allow`
 - `--security`: Validation level (`strict`, `standard`, `minimal`)
 
 **Query Limits:**
@@ -968,7 +1501,7 @@ HTTP mode exposes:
 
 **Transport:**
 - `--transport`: `stdio` (default) or `http`
-- `--host`: Bind address (default: localhost)
+- `--listen`: Bind address (default: localhost)
 - `--port`: Listen port (default: 3000)
 
 **Connection Scoping:**
@@ -976,17 +1509,18 @@ HTTP mode exposes:
 - `--default-connection`: Default connection when not specified (does not restrict access)
 
 **Hosted Platform:**
-- `--platform`: Run hosted platform MCP mode only. Requires `whodb-cli login` and `whodb-cli use --org <org> --project <project>`.
+- `--database`: Expose database-only MCP tools instead of platform tools.
+- `--platform`: Compatibility alias for the default; prints a notice to stderr.
 
 ```bash
 # Restrict AI to specific connections only
-whodb-cli mcp serve --allowed-connections prod,staging
+whodb mcp serve --database --allowed-connections prod,staging
 
 # Set default without restricting access
-whodb-cli mcp serve --default-connection prod
+whodb mcp serve --database --default-connection prod
 
 # Combine: restrict to prod/staging, default to staging
-whodb-cli mcp serve --allowed-connections prod,staging --default-connection staging
+whodb mcp serve --database --allowed-connections prod,staging --default-connection staging
 ```
 
 When `--allowed-connections` is set:
@@ -1017,19 +1551,19 @@ Saved connections take precedence if names collide.
 
 **Option 2: Saved Connections**
 
-Use `whodb-cli connect --name mydb ...` to save connections that the MCP server can access.
+Use `whodb connect --name mydb ...` to save connections that the MCP server can access.
 
 If a tool call omits `connection`, the MCP server uses the only available connection or returns an error if multiple are available.
 
 ### MCP Client Configuration (Example)
 
-Example configuration (from `whodb-cli mcp serve --help`):
+Example client entry with a database profile supplied through the environment:
 
 ```json
 {
   "mcpServers": {
       "whodb": {
-        "command": "whodb-cli",
+        "command": "whodb",
         "args": ["mcp", "serve"],
         "env": {
           "WHODB_POSTGRES_1": "{\"alias\":\"prod\",\"host\":\"localhost\",\"user\":\"user\",\"password\":\"pass\",\"database\":\"db\"}"
@@ -1045,7 +1579,7 @@ Example configuration (from `whodb-cli mcp serve --help`):
 docker run -i --rm \
   -e WHODB_POSTGRES_1='{"alias":"prod","host":"host","user":"user","password":"pass","database":"db"}' \
   --network host \
-  whodb-cli:latest mcp serve
+  whodb-cli:latest mcp serve --database
 ```
 
 ## Interactive Mode Views
@@ -1182,7 +1716,7 @@ WhoDB CLI stores data in the unified WhoDB config:
 
 Development builds append `-dev` to the data directory name, and EE builds append `-ee`.
 
-Query history is stored alongside the config as `history.json`. If a legacy `~/.whodb-cli/config.yaml` exists, it is migrated automatically.
+Query history is stored alongside the config as `history.json`.
 
 ### Config Structure
 
@@ -1218,7 +1752,11 @@ Query history is stored alongside the config as `history.json`. If a legacy `~/.
 }
 ```
 
-Passwords are stored in the OS keyring when available. If not available, they are written to `config.json` (new files are created with `0600` permissions).
+Database and SSH passwords are stored in the OS keyring. If it is unavailable,
+saving passwords requires explicitly setting
+`WHODB_CLI_ALLOW_PLAINTEXT_CREDENTIALS=true`; they are then written to
+`config.json` (new files are created with `0600` permissions). A failed keyring
+write aborts saving. Hosted login refresh tokens always require secure storage.
 
 ### Environment Variables
 
@@ -1330,7 +1868,7 @@ Recommended terminals: iTerm2, Alacritty, Windows Terminal, Kitty
 
 ```bash
 mkdir -p ~/.local/share/whodb
-whodb-cli connect --type postgres --host localhost --name test
+whodb connect --type postgres --host localhost --name test
 ```
 Adjust the path for your OS (see Configuration).
 
@@ -1344,7 +1882,7 @@ chmod 600 ~/.local/share/whodb/config.json ~/.local/share/whodb/history.json
 ### Debug Mode
 
 ```bash
-whodb-cli --debug
+whodb --debug
 ```
 
 ## Architecture
@@ -1418,7 +1956,7 @@ go run .
 go test ./...
 
 # Build with race detector
-go build -race -o whodb-cli .
+go build -race -o whodb .
 
 # Lint
 golangci-lint run ./...
@@ -1427,3 +1965,29 @@ golangci-lint run ./...
 ## License
 
 Apache License 2.0 - See LICENSE file for details.
+
+### HTTP MCP authentication and credential storage
+
+HTTP MCP listeners bound outside loopback require `--auth-token` or
+`WHODB_MCP_AUTH_TOKEN`. Clients send that value as a bearer token on `/mcp`.
+Loopback HTTP and stdio retain their local defaults.
+
+Saving database or SSH passwords requires the OS keyring. If it is unavailable,
+plaintext storage requires the explicit environment setting
+`WHODB_CLI_ALLOW_PLAINTEXT_CREDENTIALS=true`; the config file has mode 0600.
+A failed keyring write aborts saving instead of copying passwords to disk.
+Hosted login refresh tokens always require secure storage.
+
+Platform collection tools use server-side metadata pages when the host advertises
+`PlatformResources`: 50 items by default, at most 100, with `offset` and
+`truncated` indicating continuation. Filters run before pagination and access
+checks run before rows are selected. Use the corresponding detail tool for full
+source, schema, bindings, or usage. Explicit function, ontology, dataset, and app
+fields can fetch details for the selected page. Older hosts retain their existing
+list contract.
+
+Platform wait tools return the latest observed running status with a warning when
+their wait budget expires; repeat with the same run ID. Write idempotency keys are
+limited to 200 bytes and scoped to the account, workspace, and operation. Matching
+completed requests replay bounded identifiers/status for 30 days; secret values
+and job output are never retained for replay. Conflicting payloads are rejected.

@@ -22,7 +22,9 @@ import (
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/go-chi/chi/v5"
 )
@@ -62,6 +64,64 @@ func TestFileServerServesIndexAndAssets(t *testing.T) {
 	}
 }
 
+func TestStaticFileHandlerCacheHeaders(t *testing.T) {
+	staticFS := fstest.MapFS{
+		"index.html":             {Data: []byte("<html></html>")},
+		"assets/index-abc123.js": {Data: []byte("console.log(1)")},
+		"fonts/brand/font.woff2": {Data: []byte("font")},
+		"images/logo.svg":        {Data: []byte("<svg/>")},
+		"sandbox-kernel.js":      {Data: []byte("kernel")},
+	}
+	handler := newStaticFileHandler(staticFS, "/")
+
+	cases := []struct {
+		path         string
+		cacheControl string
+	}{
+		{"/assets/index-abc123.js", "public, max-age=31536000, immutable"},
+		{"/fonts/brand/font.woff2", "public, max-age=86400"},
+		{"/images/logo.svg", "public, max-age=86400"},
+		{"/sandbox-kernel.js", "no-cache"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.path, func(t *testing.T) {
+			rr := httptest.NewRecorder()
+			handler.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, tc.path, nil))
+			if rr.Code != http.StatusOK {
+				t.Fatalf("expected 200, got %d", rr.Code)
+			}
+			if got := rr.Header().Get("Cache-Control"); got != tc.cacheControl {
+				t.Fatalf("expected Cache-Control %q, got %q", tc.cacheControl, got)
+			}
+			etag := rr.Header().Get("ETag")
+			if !strings.HasPrefix(etag, `W/"`) {
+				t.Fatalf("expected weak ETag, got %q", etag)
+			}
+
+			req := httptest.NewRequest(http.MethodGet, tc.path, nil)
+			req.Header.Set("If-None-Match", etag)
+			rr = httptest.NewRecorder()
+			handler.ServeHTTP(rr, req)
+			if rr.Code != http.StatusNotModified {
+				t.Fatalf("expected 304 for matching ETag, got %d", rr.Code)
+			}
+		})
+	}
+}
+
+func TestStaticFileHandlerMissingHashedAssetUsesNoStore(t *testing.T) {
+	handler := newStaticFileHandler(fstest.MapFS{"index.html": {Data: []byte("<html></html>")}}, "/")
+
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/assets/index-missing.js", nil))
+	if rr.Code != http.StatusNotFound {
+		t.Fatalf("expected 404, got %d", rr.Code)
+	}
+	if got := rr.Header().Get("Cache-Control"); got != "no-store" {
+		t.Fatalf("expected Cache-Control no-store on a missing asset, got %q", got)
+	}
+}
+
 func TestFileServerFallsBackToIndexForNestedRoute(t *testing.T) {
 	// Check if test files are available - the fileServer looks for "build" subdirectory with index.html
 	buildFS, err := fs.Sub(testStaticFiles, "build")
@@ -80,5 +140,42 @@ func TestFileServerFallsBackToIndexForNestedRoute(t *testing.T) {
 	r.ServeHTTP(rr, req)
 	if rr.Code != http.StatusOK {
 		t.Fatalf("expected nested route to serve index.html, got status %d", rr.Code)
+	}
+}
+
+// A page route whose last segment contains a dot is still a page route: it must
+// get the app shell so the frontend's own not-found page renders, while anything
+// that names a static asset keeps a real 404.
+func TestStaticFileHandlerDottedRouteFallsBackToApp(t *testing.T) {
+	handler := newStaticFileHandler(fstest.MapFS{
+		"index.html":          {Data: []byte("<html>app</html>")},
+		"manifest.json":       {Data: []byte("{}")},
+		"assets/index-abc.js": {Data: []byte("console.log(1)")},
+		"images/logo.svg":     {Data: []byte("<svg/>")},
+	}, "/")
+
+	serve := func(path string) *httptest.ResponseRecorder {
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, path, nil))
+		return rr
+	}
+
+	for _, route := range []string{"/test/replica-tests/platform/dashboardd.dd", "/platform/report.v2", "/org/project.name/apps"} {
+		rr := serve(route)
+		if rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), "app") {
+			t.Fatalf("%s: expected the app shell, got %d %q", route, rr.Code, rr.Body.String())
+		}
+	}
+
+	for _, asset := range []string{"/assets/index-old.js", "/images/missing.png", "/fonts/missing.woff2", "/sitemap.xml", "/favicon.ico", "/platform/data.json"} {
+		if rr := serve(asset); rr.Code != http.StatusNotFound {
+			t.Fatalf("%s: expected 404 for a missing asset, got %d", asset, rr.Code)
+		}
+	}
+
+	for _, existing := range []string{"/manifest.json", "/assets/index-abc.js", "/images/logo.svg"} {
+		if rr := serve(existing); rr.Code != http.StatusOK || rr.Header().Get("ETag") == "" {
+			t.Fatalf("%s: expected the file with an ETag, got %d", existing, rr.Code)
+		}
 	}
 }

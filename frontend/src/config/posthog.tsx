@@ -16,12 +16,13 @@
 
 import type {PostHog} from 'posthog-js';
 import type * as PostHogModule from 'posthog-js';
-import {featureFlags} from './features';
 import {getEdition} from './edition';
 import { ANALYTICS_EVENTS } from './analytics-events';
 import {
     sanitizeAnalyticsIdentityProperties,
     sanitizeAnalyticsProperties,
+    summarizeComponentStack,
+    summarizeErrorLocation,
     type AnalyticsRuntimeContext,
     type SafeAnalyticsPropertyValue,
 } from './analytics-sanitize';
@@ -59,6 +60,14 @@ let cachedDistinctId: string | null = null;
 const configuredDeploymentName = import.meta.env.VITE_POSTHOG_DEPLOYMENT?.trim();
 
 let deploymentName: string | null = configuredDeploymentName?.length ? configuredDeploymentName : null;
+let mobileAppPlatform: MobileAppPlatform | null = null;
+
+/** Operating system of a native mobile app that hosts this web UI in a web view. */
+export type MobileAppPlatform = 'ios' | 'android';
+
+const runtimeAppType = () => isDesktopApp() ? 'desktop' : mobileAppPlatform ? 'mobile' : 'web';
+const runtimePlatform = () => isDesktopApp() ? 'wails' : mobileAppPlatform ?? 'browser';
+let remoteAnalyticsHostAllowlist: readonly string[] | null = null;
 
 const posthogKey = "phc_hbXcCoPTdxm5ADL8PmLSYTIUvS6oRWFM2JAK8SMbfnH";
 const apiHost = "https://z.clidey.com";
@@ -100,19 +109,36 @@ const isLocalAnalyticsHost = () => {
     return localHostPattern.test(hostname) || privateHostPattern.test(hostname);
 };
 
+/**
+ * Restricts remote analytics to the given public hostnames. Call at boot when
+ * one build serves several hosts and only some of them should report events.
+ * Passing null restores the default (any non-local host).
+ */
+export const setRemoteAnalyticsHostAllowlist = (hosts: readonly string[] | null): void => {
+    remoteAnalyticsHostAllowlist = hosts;
+};
+
 /** Reports whether events may be sent to the remote PostHog instance in this runtime. */
 export const remoteAnalyticsAllowed = () => {
     if (isE2ETest() || !remoteAnalyticsEnabled()) {
         return false;
     }
-    return getEnvEnvironment() === 'production' && !isLocalAnalyticsHost();
+    if (getEnvEnvironment() !== 'production' || isLocalAnalyticsHost()) {
+        return false;
+    }
+    if (remoteAnalyticsHostAllowlist === null) {
+        return true;
+    }
+    const hostname = typeof window === 'undefined' ? '' : window.location.hostname.toLowerCase();
+    return remoteAnalyticsHostAllowlist.some((allowed) => allowed.toLowerCase() === hostname);
 };
 
 const analyticsRuntimeContext = (): AnalyticsRuntimeContext => ({
     buildEdition: getBuildEdition(),
     buildEnvironment: getEnvEnvironment(),
-    appType: isDesktopApp() ? 'desktop' : 'web',
-    platform: isDesktopApp() ? 'wails' : 'browser',
+    appType: runtimeAppType(),
+    platform: runtimePlatform(),
+    appVersion: __APP_VERSION__,
     deployment: deploymentName,
 });
 
@@ -169,6 +195,26 @@ const persistConsent = (consent: ConsentState) => {
     } catch (e) {
         console.warn('Failed to persist consent to localStorage:', e);
     }
+    // Told even when storing failed: a refusal must reach everything that reports. A listener
+    // that throws must not stop the others, or the caller's own shutdown that follows.
+    consentListeners.forEach(listener => {
+        try {
+            listener(consent);
+        } catch (e) {
+            console.warn('A consent listener failed:', e);
+        }
+    });
+};
+
+const consentListeners = new Set<(consent: ConsentState) => void>();
+
+/**
+ * Calls `listener` every time the analytics consent is changed, so reporting that lives outside
+ * this module follows the choice at once. Returns a function that stops the calls.
+ */
+export const onConsentChange = (listener: (consent: ConsentState) => void): (() => void) => {
+    consentListeners.add(listener);
+    return () => { consentListeners.delete(listener); };
 };
 
 const persistDistinctId = (distinctId: string | null) => {
@@ -216,15 +262,13 @@ const registerContext = (client: PostHog) => {
     }
     const domain = window.location.hostname || 'localhost';
 
-    const isDesktop = isDesktopApp();
-
     const properties: Record<string, string> = {
         source: 'web',
         site_domain: domain,
         build_environment: getEnvEnvironment(),
         build_edition: getBuildEdition(),
-        app_type: isDesktop ? 'desktop' : 'web',
-        platform: isDesktop ? 'wails' : 'browser',
+        app_type: runtimeAppType(),
+        platform: runtimePlatform(),
         session_replay_enabled: String(isSessionReplayEnabled()),
     };
     if (deploymentName) {
@@ -235,7 +279,25 @@ const registerContext = (client: PostHog) => {
 
 const captureClientException = (client: PostHog, error: unknown, properties: Record<string, unknown>) => {
     try {
-        client.captureException(error, properties);
+        // Error messages and stacks can contain query text, URLs and credentials.
+        // Keep the detailed exception in the browser console; report a fixed category.
+        const name = error instanceof Error && ['TypeError', 'ReferenceError', 'RangeError', 'SyntaxError'].includes(error.name)
+            ? error.name : 'Error';
+        const safeError = new Error('Unexpected frontend error');
+        safeError.name = name;
+        safeError.stack = undefined;
+        const reference = typeof properties.reference === 'string' && /^ERR-[A-F0-9]{8}$/.test(properties.reference)
+            ? properties.reference : undefined;
+        // Only the bundle file:line:column and component name are kept; both are build
+        // identifiers, not user data, and the message and stack stay in the console.
+        client.captureException(safeError, {
+            ...sanitizeEventProperties({
+                error_code: 'internal_error',
+                error_frame: error instanceof Error ? summarizeErrorLocation(error.stack, window.location.origin) : undefined,
+                error_component: summarizeComponentStack(properties.componentStack),
+            }),
+            ...(reference ? { reference } : {}),
+        });
     } catch (captureError) {
         console.warn('PostHog exception capture failed', captureError);
     }
@@ -276,9 +338,6 @@ const ensureInitializedClient = async (): Promise<PostHog | null> => {
     }
     if (initPromise) {
         return initPromise;
-    }
-    if (!featureFlags.sampleDatabaseTour) {
-        return null;
     }
     if (isE2ETest()) {
         return null;
@@ -326,6 +385,9 @@ const ensureInitializedClient = async (): Promise<PostHog | null> => {
             autocapture: enabled,
             capture_pageview: enabled,
             enable_heatmaps: enabled,
+            // Web Vitals (load, layout shift, input delay) on whether or not the project setting is,
+            // under the same consent as other events. Network timing only feeds session replay.
+            capture_performance: { web_vitals: true, network_timing: false },
             //@ts-ignore session replay options are available in the installed SDK runtime.
             disable_session_recording: !shouldRecordSession(consent),
             //@ts-ignore session replay options are available in the installed SDK runtime.
@@ -342,9 +404,9 @@ const ensureInitializedClient = async (): Promise<PostHog | null> => {
             //@ts-ignore
             opt_out_capturing_by_default: !enabled,
             loaded: (client) => {
-                activeClient = client as PostHog;
-                registerContext(client as PostHog);
-                registerGlobalHandlers(client as PostHog);
+                activeClient = posthog;
+                registerContext(posthog);
+                registerGlobalHandlers(posthog);
 
                 if (enabled) {
                     client.opt_in_capturing();
@@ -547,4 +609,12 @@ export const captureException = async (error: unknown, properties?: Record<strin
 
 export const setDeploymentName = (name: string) => {
     deploymentName = name;
+};
+
+/**
+ * Marks this page as running inside a native mobile app's web view, so events carry
+ * that platform. Call at boot, before analytics initializes.
+ */
+export const setMobileAppPlatform = (platform: MobileAppPlatform | null) => {
+    mobileAppPlatform = platform;
 };

@@ -34,7 +34,7 @@ func LoginSource(ctx context.Context, credentials *source.Credentials) (*model.S
 	values := credentials.CloneValues()
 	log.Debugf("[LoginSource] sourceType=%s, values=%d", credentials.SourceType, len(values))
 
-	if credentials.ID != nil && *credentials.ID != "" {
+	if credentials.UserSupplied && credentials.ID != nil && *credentials.ID != "" {
 		storedCredentials := &source.Credentials{
 			ID:          credentials.ID,
 			SourceType:  credentials.SourceType,

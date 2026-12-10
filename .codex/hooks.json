@@ -36,6 +36,17 @@
             "timeout": 300
           }
         ]
+      },
+      {
+        "matcher": "^apply_patch$|Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$(git rev-parse --show-toplevel)/.agents/hooks/repo-hooks.py\"",
+            "timeout": 300,
+            "statusMessage": "Running repository hooks"
+          }
+        ]
       }
     ],
     "Stop": [
@@ -46,6 +57,29 @@
             "command": "bash \"$(git rev-parse --show-toplevel)/.agents/hooks/verify-build.sh\"",
             "statusMessage": "Verifying build / type-check",
             "timeout": 600
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$(git rev-parse --show-toplevel)/.agents/hooks/repo-hooks.py\"",
+            "timeout": 600,
+            "statusMessage": "Running repository checks"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "^apply_patch$|Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$(git rev-parse --show-toplevel)/.agents/hooks/repo-hooks.py\"",
+            "timeout": 30,
+            "statusMessage": "Checking edit rules"
           }
         ]
       }

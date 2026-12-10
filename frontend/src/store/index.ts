@@ -19,19 +19,20 @@ import { combineReducers, configureStore } from '@reduxjs/toolkit';
 import { persistReducer, persistStore, createTransform } from 'redux-persist';
 import storage from 'redux-persist/es/storage';
 import { authReducers } from './auth';
+import type { IAuthState } from './auth';
 import { databaseReducers } from './database';
 import { settingsReducers } from "./settings";
 import { houdiniReducers } from './chat';
 import { aiModelsReducers } from './ai-models';
 import type { IScratchpadState } from './scratchpad';
 import { scratchpadReducers } from './scratchpad';
-import type { IChatState } from './chat';
+import type { IChatMessage, IChatState } from './chat';
 import { tourReducers } from './tour';
-import { providersReducers } from './providers';
 import { healthReducers } from './health';
 import { exploreConditionsReducers } from './explore-conditions';
 import { runMigrations } from './migrations';
 import { stripProfileSecrets } from '../utils/credential-secrets';
+import { isDesktopApp } from '../utils/external-links';
 
 // Run migrations before initializing the store
 runMigrations();
@@ -140,9 +141,14 @@ const chatTransform = createTransform(
       if (isNaN(createdAt.getTime())) {
         createdAt = new Date();
       }
+      // A run cannot continue after a reload; it is never resumed, so show it as stopped.
+      const messages = session.messages?.map((message: IChatMessage) => message.decisionRun?.status === 'running'
+        ? { ...message, decisionRun: { ...message.decisionRun, status: 'stopped' } }
+        : message);
       return {
         ...session,
-        createdAt
+        createdAt,
+        messages,
       };
     });
 
@@ -154,16 +160,6 @@ const chatTransform = createTransform(
   { whitelist: ['houdini'] }
 );
 
-// authPersistTransform strips secrets before the auth slice is written to
-// localStorage. Credentials now live server-side (session cookie), so only
-// non-secret fields are persisted — enough to keep the logged-in status and
-// profile switcher across reloads without ever storing passwords or SSL private
-// keys in the browser. The valid session cookie re-establishes access on the
-// backend.
-//
-// redux-persist applies transforms per top-level field of the slice (the `key`
-// argument), so strip secrets from the `current` profile and each `profiles`
-// entry individually.
 const authPersistTransform = createTransform(
   (inboundState: any, key) => {
     if (key === 'current') {
@@ -178,27 +174,26 @@ const authPersistTransform = createTransform(
   { whitelist: ['current', 'profiles'] }
 );
 
-const settingsPersistTransform = createTransform(
-  (inboundState: any) => {
-    if (!inboundState) return inboundState;
-    const { newUIEnabled: _newUIEnabled, ...settingsToPersist } = inboundState;
-    return settingsToPersist;
-  },
-  (outboundState: any) => outboundState,
-  { whitelist: ['settings'] }
-);
+const migrateSettings = async (state: any) => {
+  if (!state) return state;
+  const { os: _os, newUIEnabled: _newUIEnabled, ...settings } = state;
+  return settings;
+};
 
 const PERSIST_THROTTLE = 2000;
 
+const authReducer: Reducer<IAuthState> = isDesktopApp()
+  ? persistReducer({ key: "auth", storage, transforms: [authPersistTransform] }, authReducers) as unknown as Reducer<IAuthState>
+  : authReducers;
+
 const ceReducerMap = {
-  auth: persistReducer({ key: "auth", storage, transforms: [authPersistTransform] }, authReducers),
+  auth: authReducer,
   database: persistReducer({ key: "database", storage }, databaseReducers),
-  settings: persistReducer({ key: "settings", storage, transforms: [settingsPersistTransform] }, settingsReducers),
+  settings: persistReducer({ key: "settings", storage, blacklist: ['os', 'newUIEnabled'], migrate: migrateSettings }, settingsReducers),
   houdini: persistReducer({ key: "houdini", storage, transforms: [chatTransform], throttle: PERSIST_THROTTLE }, houdiniReducers),
   aiModels: persistReducer({ key: "aiModels", storage }, aiModelsReducers),
   scratchpad: persistReducer({ key: "scratchpad", storage, transforms: [scratchpadTransform], throttle: PERSIST_THROTTLE }, scratchpadReducers),
   tour: persistReducer({ key: "tour", storage }, tourReducers),
-  providers: persistReducer({ key: "providers", storage }, providersReducers),
   health: healthReducers,
   exploreConditions: persistReducer({ key: 'exploreConditions', storage, throttle: PERSIST_THROTTLE }, exploreConditionsReducers),
 };
@@ -218,14 +213,17 @@ export const reduxStore = configureStore({
   },
 });
 
-/** Injects an additional reducer slice into the store. Called by EE at boot to add EE-specific state. */
-export function registerReducer(key: string, reducer: Reducer): void {
+/** Injects or overrides a reducer slice, optionally without browser persistence. */
+export function registerReducer(key: string, reducer: Reducer, options: { persist?: boolean } = {}): void {
   if (key in eeReducerMap) return;
-  // Persist EE reducers (like platform)
-  const persistedReducer = persistReducer({ key, storage }, reducer);
-  eeReducerMap[key] = persistedReducer;
+  eeReducerMap[key] = options.persist === false
+    ? reducer
+    : persistReducer({ key, storage }, reducer);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   reduxStore.replaceReducer(buildRootReducer() as any);
+  if (options.persist !== false) {
+    reduxStorePersistor.persist();
+  }
 }
 
 export const reduxStorePersistor = persistStore(reduxStore);

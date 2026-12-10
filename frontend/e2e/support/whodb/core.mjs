@@ -14,8 +14,8 @@
  * limitations under the License.
  */
 
-import {expect} from "@playwright/test";
-import {TIMEOUT} from "../helpers/test-utils.mjs";
+import {expect, test} from "@playwright/test";
+import {TIMEOUT, fetchSourceSession} from "../helpers/test-utils.mjs";
 
 const BASE_URL = process.env.BASE_URL || "http://localhost:3000";
 
@@ -82,6 +82,9 @@ export const coreMethods = {
      * @param {string} route
      */
     async goto(route) {
+        if (route === "settings") {
+            test.skip(test.info().project.metadata.uiFeatures?.settingsPage === false, "The source settings page is disabled in this UI");
+        }
         await this.page.goto(this.url(`/${route}`));
     },
 
@@ -280,15 +283,8 @@ export const coreMethods = {
         await this.page.locator(`[data-value="${selectedDatabase}"]`).click();
         await expect(this.page.locator('[data-testid="sidebar-database"]')).toContainText(selectedDatabase, { timeout: TIMEOUT.NAVIGATION });
         await expect.poll(async () => {
-            return await this.page.evaluate(() => {
-                const rawAuth = localStorage.getItem("persist:auth");
-                if (!rawAuth) return null;
-
-                const auth = JSON.parse(rawAuth);
-                if (!auth.current) return null;
-
-                return JSON.parse(auth.current).Database;
-            });
+            const session = await fetchSourceSession(this.page);
+            return session?.database ?? null;
         }, { timeout: TIMEOUT.NAVIGATION }).toBe(selectedDatabase);
     },
 
@@ -314,6 +310,9 @@ export const coreMethods = {
             console.log("No sidebar found - skipping logout (may not be logged in)");
             return;
         }
+
+        // A closing Radix overlay (e.g. a Select) briefly sets pointer-events: none on body, which swallows forced clicks.
+        await this.page.waitForFunction(() => document.body.style.pointerEvents !== "none", null, { timeout: TIMEOUT.ELEMENT });
 
         const sidebarTriggerVisible = await this.page.locator('[data-sidebar="trigger"]').filter({ visible: true }).count();
         const bodyText = await this.page.locator("body").innerText();

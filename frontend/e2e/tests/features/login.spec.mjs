@@ -17,6 +17,7 @@
 import { test, expect } from '../../support/test-fixture.mjs';
 import { getDatabaseConfig } from '../../support/database-config.mjs';
 import { clearBrowserState } from '../../support/helpers/animation.mjs';
+import { TIMEOUT } from '../../support/helpers/test-utils.mjs';
 
 async function pasteIntoField(page, testId, value) {
     await page.evaluate(({ selector, text }) => {
@@ -56,6 +57,25 @@ test.describe('Login & Authentication', () => {
         if (await disableBtn.count() > 0) {
             await disableBtn.click();
         }
+    });
+
+    test('shows a visible error when the source catalog cannot load', async ({ page }) => {
+        await page.route('**/api/query', async route => {
+            if (route.request().postDataJSON()?.operationName !== 'SourceTypes') {
+                await route.continue();
+                return;
+            }
+            await route.fulfill({
+                json: {
+                    errors: [{ message: 'authentication required', extensions: { code: 'UNAUTHENTICATED' } }],
+                    data: null,
+                },
+            });
+        });
+        await page.reload();
+
+        await expect(page.getByTestId('source-catalog-error')).toBeVisible();
+        await expect(page.getByTestId('source-catalog-error')).toContainText('Could not load available connections');
     });
 
     test.describe('Database Type Selection', () => {
@@ -98,13 +118,55 @@ test.describe('Login & Authentication', () => {
     });
 
     test.describe('Form Validation', () => {
-        test('disables login button when required fields are empty', async ({ whodb, page }) => {
+        test('blocks login and shows an error when required fields are empty', async ({ whodb, page }) => {
             // Select PostgreSQL which requires all fields
             await page.locator('[data-testid="database-type-select"]').click();
             await page.locator('[data-value="Postgres"]').click();
 
-            // Login button should be disabled when fields are empty
-            await expect(page.locator('[data-testid="login-button"]')).toBeDisabled();
+            // The landing login button stays enabled and reports missing fields on submit
+            await page.locator('[data-testid="login-button"]').click();
+            await expect(page.getByRole('alert').filter({ hasText: 'All Fields Are Required' })).toBeVisible();
+            await expect(page).toHaveURL(/\/login/);
+        });
+
+        test('toggles password visibility', async ({ whodb, page }) => {
+            await page.locator('[data-testid="database-type-select"]').click();
+            await page.locator('[data-value="Postgres"]').click();
+
+            const password = page.locator('[data-testid="password"]');
+            await password.fill('secret-value');
+            await expect(password).toHaveAttribute('type', 'password');
+
+            await page.locator('[data-testid="password-toggle"]').click();
+            await expect(password).toHaveAttribute('type', 'text');
+            await expect(password).toHaveValue('secret-value');
+
+            await page.locator('[data-testid="password-toggle"]').click();
+            await expect(password).toHaveAttribute('type', 'password');
+        });
+
+        test('tests the connection before logging in', async ({ whodb, page }) => {
+            test.skip(process.env.DATABASE && process.env.DATABASE.toLowerCase() !== 'postgres', 'Uses the PostgreSQL fixture');
+            const db = getDatabaseConfig('postgres');
+            await page.locator('[data-testid="database-type-select"]').click();
+            await page.locator('[data-value="Postgres"]').click();
+
+            await page.locator('[data-testid="hostname"]').fill(db.connection.host);
+            await page.locator('[data-testid="username"]').fill(db.connection.user);
+            await page.locator('[data-testid="password"]').fill('wrong-password');
+            await page.locator('[data-testid="database"]').fill(db.connection.database);
+            await page.locator('[data-testid="port"]').fill(String(db.connection.advanced?.Port ?? db.connection.port));
+
+            await page.locator('[data-testid="connection-test-button"]').click();
+            const result = page.locator('[data-testid="connection-test-result"]');
+            await expect(result).toBeVisible({ timeout: TIMEOUT.ACTION });
+            await expect(result).toHaveAttribute('data-variant', 'destructive');
+
+            await page.locator('[data-testid="password"]').fill(db.connection.password);
+            await page.locator('[data-testid="connection-test-button"]').click();
+            await expect(result).toContainText('Connection successful', { timeout: TIMEOUT.ACTION });
+            await expect(result).toHaveAttribute('data-variant', 'success');
+            await expect(page).toHaveURL(/\/login/);
         });
 
         test('enables login button when required fields are filled', async ({ whodb, page }) => {
@@ -258,6 +320,7 @@ test.describe('Login & Authentication', () => {
 
     test.describe('Direct Credentials Login', () => {
         test('successfully logs in with valid credentials', async ({ whodb, page }) => {
+            test.skip(process.env.DATABASE && process.env.DATABASE.toLowerCase() !== 'postgres', 'Uses the PostgreSQL fixture');
             // Use PostgreSQL config from fixtures
             const db = getDatabaseConfig('postgres');
 
@@ -265,6 +328,7 @@ test.describe('Login & Authentication', () => {
             await page.locator(`[data-value="${db.type}"]`).click();
 
             await page.locator('[data-testid="hostname"]').fill(db.connection.host);
+            await page.locator('[data-testid="port"]').fill(String(db.connection.advanced?.Port ?? db.connection.port));
             await page.locator('[data-testid="username"]').fill(db.connection.user);
             await page.locator('[data-testid="password"]').fill(db.connection.password);
             await page.locator('[data-testid="database"]').fill(db.connection.database);
@@ -273,13 +337,14 @@ test.describe('Login & Authentication', () => {
             if (db.connection.advanced && Object.keys(db.connection.advanced).length > 0) {
                 await page.locator('[data-testid="advanced-button"]').click();
                 for (const [key, value] of Object.entries(db.connection.advanced)) {
+                    if (key.toLowerCase() === 'port') continue;
                     await page.locator(`[data-testid="${key}-input"]`).clear();
                     await page.locator(`[data-testid="${key}-input"]`).fill(String(value));
                 }
             }
 
             const loginResponsePromise = page.waitForResponse(resp =>
-                resp.url().includes('/api/query') && resp.request().method() === 'POST'
+                resp.url().includes('/api/query') && resp.request().method() === 'POST' && resp.request().postDataJSON()?.operationName === 'LoginSource'
             );
             await page.locator('[data-testid="login-button"]').click();
 
@@ -293,16 +358,19 @@ test.describe('Login & Authentication', () => {
         });
 
         test('shows error message on invalid credentials', async ({ whodb, page }) => {
+            test.skip(process.env.DATABASE && process.env.DATABASE.toLowerCase() !== 'postgres', 'Uses the PostgreSQL fixture');
+            const db = getDatabaseConfig('postgres');
             await page.locator('[data-testid="database-type-select"]').click();
             await page.locator('[data-value="Postgres"]').click();
 
-            await page.locator('[data-testid="hostname"]').fill('localhost');
+            await page.locator('[data-testid="hostname"]').fill(db.connection.host);
+            await page.locator('[data-testid="port"]').fill(String(db.connection.advanced?.Port ?? db.connection.port));
             await page.locator('[data-testid="username"]').fill('invalid_user');
             await page.locator('[data-testid="password"]').fill('wrong_password');
             await page.locator('[data-testid="database"]').fill('nonexistent_db');
 
             const loginResponsePromise = page.waitForResponse(resp =>
-                resp.url().includes('/api/query') && resp.request().method() === 'POST'
+                resp.url().includes('/api/query') && resp.request().method() === 'POST' && resp.request().postDataJSON()?.operationName === 'LoginSource'
             );
             await page.locator('[data-testid="login-button"]').click();
 

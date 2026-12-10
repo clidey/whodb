@@ -82,15 +82,17 @@ var LogLevel = os.Getenv("WHODB_LOG_LEVEL")
 var AccessLogFile = os.Getenv("WHODB_ACCESS_LOG_FILE") // where to store the http access logs
 var LogFile = os.Getenv("WHODB_LOG_FILE")              // where to store all other non-http logs
 var LogFormat = os.Getenv("WHODB_LOG_FORMAT")          // only option right now is "json". leave blank for default format
+var AuditLogFile = os.Getenv("WHODB_AUDIT_LOG_FILE")   // where to store the NDJSON audit log (CE only)
 
 // BasePath is the optional URL path prefix used when WhoDB serves its bundled
 // frontend, for example "/whodb".
 var BasePath = getBasePath()
 
-// Default log paths used when the AccessLogFile and LogFile vars are set to "default".
+// Default log paths used when the AccessLogFile, LogFile and AuditLogFile vars are set to "default".
 const DefaultLogDir = "/var/log/whodb"
 const DefaultLogFile = DefaultLogDir + "/whodb.log"
 const DefaultAccessLogFile = DefaultLogDir + "/whodb.access.log"
+const DefaultAuditLogFile = DefaultLogDir + "/whodb.audit.log"
 
 // GetDisableUpdateCheck returns true if update checking is disabled.
 func GetDisableUpdateCheck() bool {
@@ -106,6 +108,11 @@ var ApplicationEnvironment = os.Getenv("WHODB_APPLICATION_ENVIRONMENT")
 // default so self-hosted deployments can use local model servers (Ollama, etc.);
 // multi-tenant/hosted deployments should set this to "true".
 var BlockInternalAIEndpoints = os.Getenv("WHODB_BLOCK_INTERNAL_AI_ENDPOINTS") == "true"
+
+// AIEndpointBlockedCIDRs lists deployment-specific address ranges that
+// user-configured AI provider endpoints must not reach. This includes any
+// network-specific IPv4/IPv6 translation prefixes used by the deployment.
+var AIEndpointBlockedCIDRs = strings.TrimSpace(os.Getenv("WHODB_AI_ENDPOINT_BLOCKED_CIDRS"))
 
 var ApplicationVersion string
 
@@ -127,6 +134,10 @@ var IsNewUIEnabled = os.Getenv("WHODB_ENABLE_NEW_UI") == "true"
 
 // DisableCredentialForm controls whether the credential form is disabled.
 var DisableCredentialForm = os.Getenv("WHODB_DISABLE_CREDENTIAL_FORM") == "true"
+
+// DisableAIDecisions turns off chat Decisions, which send approved query rows to
+// the AI provider. Set via WHODB_DISABLE_AI_DECISIONS.
+var DisableAIDecisions = os.Getenv("WHODB_DISABLE_AI_DECISIONS") == "true"
 
 var BridgeURL = os.Getenv("WHODB_BRIDGE_URL")
 
