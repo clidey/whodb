@@ -83,7 +83,7 @@ jobs:
 
       # Upload source maps to PostHog for production error tracking
       - name: Upload source maps to PostHog
-        uses: PostHog/upload-source-maps@991172e085213c222c61d2ba6a0b9e57c81e5066 # v2.0.0
+        uses: PostHog/upload-source-maps@233e5123a47b709706e351dfd1a01f541e995ebd # v3.0.0
         with:
           cli-version: "0.18.7"
           directory: frontend/build
