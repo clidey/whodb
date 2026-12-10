@@ -788,7 +788,7 @@ func platformGenericConfirmationOutput(ctx context.Context, requestID, token str
 		ConfirmationAction:   mutation,
 		ConfirmationPreview:  preview,
 		ConfirmationExpiry:   expiresAt.UTC().Format(time.RFC3339),
-		Warning:              platformConfirmationWarning(ctx, preview),
+		Warning:              platformConfirmationWarning(ctx, token, preview),
 		RequestID:            requestID,
 	}
 }

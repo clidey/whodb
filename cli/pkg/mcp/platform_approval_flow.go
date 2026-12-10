@@ -14,11 +14,12 @@ import (
 // Approval methods a hosted user can choose for MCP writes.
 const (
 	// PlatformApprovalBrowser approves on the hosted approvals page, in the
-	// user's own browser session. It is the default and always available.
+	// user's own browser session. It is always available.
 	PlatformApprovalBrowser = "browser"
 	// PlatformApprovalDialog approves in the client's own dialog (MCP form
 	// elicitation). The assistant cannot answer it, but the server cannot tell
-	// whether a person did: a client can answer it automatically.
+	// whether a person did: a client can answer it automatically. It is the
+	// default for a user who has chosen no method.
 	PlatformApprovalDialog = "dialog"
 )
 

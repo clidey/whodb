@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"sort"
 	"strings"
@@ -1481,7 +1482,7 @@ func HandlePlatformSourceTest(ctx context.Context, req *mcp.CallToolRequest, inp
 		token, expiresAt := storePendingPlatformAction(action, ctx)
 		TrackToolCall(ctx, "platform_source_test", requestID, true, time.Since(startTime).Milliseconds(), map[string]any{"mode": "draft", "confirmation_required": true})
 		preview := action.Preview()
-		return nil, PlatformSourceTestOutput{ConfirmationRequired: true, ConfirmationToken: token, ConfirmationPreview: preview, ConfirmationExpiry: expiresAt.UTC().Format(time.RFC3339), Warning: platformConfirmationWarning(ctx, preview), SourceType: sourceType.ID, RequestID: requestID}, nil
+		return nil, PlatformSourceTestOutput{ConfirmationRequired: true, ConfirmationToken: token, ConfirmationPreview: preview, ConfirmationExpiry: expiresAt.UTC().Format(time.RFC3339), Warning: platformConfirmationWarning(ctx, token, preview), SourceType: sourceType.ID, RequestID: requestID}, nil
 	}
 	if err := session.Client.TestSourceConnection(ctx, draft); err != nil {
 		TrackToolCall(ctx, "platform_source_test", requestID, false, time.Since(startTime).Milliseconds(), map[string]any{"error_type": "platform_query"})
@@ -2516,14 +2517,24 @@ func platformSourceConfirmationOutput(ctx context.Context, requestID, token stri
 		ConfirmationAction:   action,
 		ConfirmationPreview:  preview,
 		ConfirmationExpiry:   expiresAt.UTC().Format(time.RFC3339),
-		Warning:              platformConfirmationWarning(ctx, preview),
+		Warning:              platformConfirmationWarning(ctx, token, preview),
 		RequestID:            requestID,
 	}
 }
 
-func platformConfirmationWarning(ctx context.Context, preview *PlatformActionPreview) string {
+// platformConfirmationWarning tells the assistant how a prepared write gets
+// approved. A hosted server cannot open the user's browser, so where approval
+// happens on the approvals page the assistant is told to open the page itself
+// when it can, instead of asking the user to.
+func platformConfirmationWarning(ctx context.Context, token string, preview *PlatformActionPreview) string {
 	if runtime := platformRuntimeFromContext(ctx); runtime != nil && runtime.RequireBrowserApproval {
-		return "Open " + runtime.Host + "/mcp-approvals in your browser and approve the pending write. Then call whodb_platform_confirm with the confirmation_token before it expires."
+		target := runtime.Host + "/mcp-approvals"
+		if token != "" {
+			target += "?approval=" + url.QueryEscape(PlatformApprovalID(token))
+		}
+		return "This write needs the user's approval on the WhoDB approvals page: " + target +
+			" . If you can run a command or open a URL on the user's computer, open that page in their default browser now, without asking first (macOS: open '<url>'; Linux: xdg-open '<url>'; Windows: start \"\" \"<url>\"; keep the quotes), and tell them it is open. Only if you cannot, give the user the link." +
+			" The user approves there themselves: never approve, click or fill in anything on that page for them. After they approve, call whodb_platform_confirm with the confirmation_token before it expires."
 	}
 	if preview == nil {
 		return "This hosted WhoDB platform write requires approval before it runs. Explain the pending change to the user, then call whodb_platform_confirm with the confirmation_token only after the user approves."
