@@ -34,6 +34,9 @@ jobs:
   build:
     name: Build Frontend
     runs-on: ubuntu-latest
+    # Runs third-party build code: never give this job id-token.
+    permissions:
+      contents: read
     steps:
       - name: Harden Runner
         uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
