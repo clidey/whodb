@@ -30,5 +30,5 @@ minimumReleaseAgeExclude:
 # GHSA-c6wh-w8c3-cv3g, GHSA-qxr8-q827-836c, GHSA-g3hv-75wg-m249 and
 # GHSA-c859-jr93-m5j4. Drop these when the parents move on.
 overrides:
-  'glob@13': ^14.0.6
+  'glob@13': ^15.0.0
   'minimatch@10': ^11.0.8
