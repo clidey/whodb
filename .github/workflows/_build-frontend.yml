@@ -34,6 +34,10 @@ jobs:
   build:
     name: Build Frontend
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # PostHog's source-map upload logs in with the job's OIDC token.
+      id-token: write
     steps:
       - name: Harden Runner
         uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
@@ -48,6 +52,7 @@ jobs:
             registry.npmjs.org:443
             posthog-cloud-prod-us-east-1-app-assets.s3-accelerate.amazonaws.com:443
             s3.us-east-1.amazonaws.com:443
+            token.actions.githubusercontent.com:443
             release-assets.githubusercontent.com:443
             releases.posthog.com:443
             us.i.posthog.com:443
@@ -83,12 +88,13 @@ jobs:
 
       # Upload source maps to PostHog for production error tracking
       - name: Upload source maps to PostHog
-        uses: PostHog/upload-source-maps@991172e085213c222c61d2ba6a0b9e57c81e5066 # v2.0.0
+        uses: PostHog/upload-source-maps@233e5123a47b709706e351dfd1a01f541e995ebd # v3.0.0
         with:
-          cli-version: "0.18.7"
+          hog-version: "1.1.0"
+          # hog-linux-x64.tar.gz in hog 1.1.0's SHA256SUMS
+          hog-sha256: f24b57bb498a0b3add0d00549b0a2db52bd2678090e9184440846a2307404619
           directory: frontend/build
           project-id: ${{ secrets.POSTHOG_PROJECT_ID }}
-          api-key: ${{ secrets.POSTHOG_API_KEY }}
           release-version: ${{ inputs.version }}
           delete-after-upload: true
         continue-on-error: true
