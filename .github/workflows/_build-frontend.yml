@@ -34,10 +34,6 @@ jobs:
   build:
     name: Build Frontend
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      # PostHog's source-map upload logs in with the job's OIDC token.
-      id-token: write
     steps:
       - name: Harden Runner
         uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
@@ -52,7 +48,6 @@ jobs:
             registry.npmjs.org:443
             posthog-cloud-prod-us-east-1-app-assets.s3-accelerate.amazonaws.com:443
             s3.us-east-1.amazonaws.com:443
-            token.actions.githubusercontent.com:443
             release-assets.githubusercontent.com:443
             releases.posthog.com:443
             us.i.posthog.com:443
@@ -85,6 +80,47 @@ jobs:
           pnpm run build:ce
           test -f build/.whodb-edition
           grep -qx 'ce' build/.whodb-edition
+
+      # The bundles go to the source-maps job, which injects their debug IDs,
+      # uploads the maps and publishes the shipped artifact. This job runs
+      # third-party build code, so it gets no OIDC token.
+      - name: Upload the build with its source maps
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: frontend-build-ce-with-maps
+          path: frontend/build
+          include-hidden-files: true
+          retention-days: 1
+
+  source-maps:
+    name: Upload Source Maps
+    needs: build
+    runs-on: ubuntu-latest
+    # Only this job can mint an OIDC token. It runs no project code: it downloads
+    # the build and runs the pinned PostHog action and shell steps.
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: block
+          allowed-endpoints: >
+            api.github.com:443
+            github.com:443
+            objects.githubusercontent.com:443
+            release-assets.githubusercontent.com:443
+            releases.posthog.com:443
+            token.actions.githubusercontent.com:443
+            us.i.posthog.com:443
+            us.posthog.com:443
+
+      - name: Download the build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: frontend-build-ce-with-maps
+          path: frontend/build
 
       # Upload source maps to PostHog for production error tracking
       - name: Upload source maps to PostHog
