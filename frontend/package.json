@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@apollo/client": "4.3.8",
+    "@apollo/client": "4.3.9",
     "@clidey/connparse": "0.12.0",
     "@clidey/ux": "1.6.4",
     "@codemirror/autocomplete": "6.20.4",
@@ -28,7 +28,7 @@
     "graphql": "17.1.0",
     "html-to-image": "1.11.13",
     "lodash": "4.18.1",
-    "posthog-js": "1.456.7",
+    "posthog-js": "1.457.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-markdown": "10.1.0",
