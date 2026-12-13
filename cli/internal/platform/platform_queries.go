@@ -152,6 +152,48 @@ var platformQuerySpecs = map[string]string{
 }`,
 }
 
+// AppFileHash is one app file's path and content hash.
+type AppFileHash struct {
+	Path string `json:"path"`
+	Hash string `json:"hash"`
+}
+
+const appFileHashesQuery = `query CLIPlatformAppFileHashes($projectId: ID!, $appId: ID!) {
+  AppFiles(projectId: $projectId, appId: $appId) { path hash }
+}`
+
+// AppFileHashes lists an app's file paths and content hashes without their
+// contents. ok is false when the server does not send hashes; callers then
+// read the files with PlatformQuery("AppFiles").
+func (c *Client) AppFileHashes(ctx context.Context, projectID, appID string) (files []AppFileHash, ok bool, err error) {
+	if err := c.RequireOperation("Query", "AppFiles", "platform read"); err != nil {
+		return nil, false, err
+	}
+	if c.manifest != nil && len(c.manifest.SelectFields("AppFile", []string{"hash"})) == 0 {
+		return nil, false, nil
+	}
+	var response struct {
+		AppFiles []struct {
+			Path string  `json:"path"`
+			Hash *string `json:"hash"`
+		} `json:"AppFiles"`
+	}
+	if err := c.graphQLWithRetry(ctx, func() string { return appFileHashesQuery }, map[string]any{"projectId": projectID, "appId": appID}, &response); err != nil {
+		if IsGraphQLValidationError(err) {
+			return nil, false, nil // an older server without the field
+		}
+		return nil, false, err
+	}
+	files = make([]AppFileHash, 0, len(response.AppFiles))
+	for _, file := range response.AppFiles {
+		if file.Hash == nil || *file.Hash == "" {
+			return nil, false, nil
+		}
+		files = append(files, AppFileHash{Path: file.Path, Hash: *file.Hash})
+	}
+	return files, true, nil
+}
+
 // PlatformQuery executes one allow-listed hosted platform query and returns its
 // decoded data object. Workspace identifiers are injected by the MCP layer.
 func (c *Client) PlatformQuery(ctx context.Context, operation string, variables map[string]any) (any, error) {

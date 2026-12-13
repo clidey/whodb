@@ -38,8 +38,13 @@ func TestPublishAppFolderSyncsBindingsFilesAndPromotesLast(t *testing.T) {
 			respond("OntologyEntities", `[{"id":"ont-1","apiName":"Order"}]`)
 		case strings.Contains(call.Query, "ProjectFunctions"):
 			respond("ProjectFunctions", `[{"id":"fn-1","name":"submit_order"}]`)
+		case strings.Contains(call.Query, "AppFileHashes"):
+			// Hashes only: unchanged files are never downloaded.
+			old := appFileContentHash("old")
+			respond("AppFiles", `[{"path":"app.json","hash":"`+old+`"},{"path":"pages/old/tree.json","hash":"`+old+`"},{"path":"pages/same/tree.json","hash":"`+appFileContentHash("same")+`"}]`)
 		case strings.Contains(call.Query, "AppFiles"):
-			respond("AppFiles", `[{"path":"app.json","content":"old"},{"path":"pages/old/tree.json","content":"old"}]`)
+			t.Error("publishing downloaded file contents from a server that sends hashes")
+			respond("AppFiles", `[]`)
 		case strings.Contains(call.Query, "UpdateApp"):
 			input := call.Variables["input"].(map[string]any)
 			if !reflect.DeepEqual(input["ontologyIds"], []any{"ont-1"}) || !reflect.DeepEqual(input["functionIds"], []any{"fn-1"}) {
@@ -72,7 +77,7 @@ func TestPublishAppFolderSyncsBindingsFilesAndPromotesLast(t *testing.T) {
 	client.SetWorkspaceContext("org-1", "proj-1")
 	workspace := &appfolder.Workspace{
 		Manifest: appfolder.Manifest{Name: "Orders", Ontologies: []string{"Order"}, Functions: []string{"submit_order"}},
-		Files:    []appfolder.File{{Path: "app.json", Content: "new"}},
+		Files:    []appfolder.File{{Path: "app.json", Content: "new"}, {Path: "pages/same/tree.json", Content: "same"}},
 	}
 	plan, err := publishAppFolder(context.Background(), &platformSession{Client: client}, "proj-1", workspace, "", false, false, "ship")
 	if err != nil {
@@ -184,5 +189,38 @@ func TestLocalAppFunctionEnvironment(t *testing.T) {
 			t.Fatalf("hosted screenshot environment changed to %q", appCaptureEnv)
 		}
 		_ = flag.Value.Set(prior)
+	}
+}
+
+func TestPublishAppFolderComparesContentsOnServersWithoutHashes(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+		var call struct {
+			Query string `json:"query"`
+		}
+		if err := json.NewDecoder(request.Body).Decode(&call); err != nil {
+			t.Error(err)
+			return
+		}
+		switch {
+		case strings.Contains(call.Query, "ProjectApps"):
+			_, _ = w.Write([]byte(`{"data":{"ProjectApps":[{"id":"app-1","name":"Orders","ontologyIds":[],"readOnlyOntologyIds":[],"functionIds":[]}]}}`))
+		case strings.Contains(call.Query, "AppFiles"):
+			_, _ = w.Write([]byte(`{"data":{"AppFiles":[{"path":"app.json","content":"same"},{"path":"old.json","content":"x"}]}}`))
+		default:
+			t.Errorf("unexpected operation %s", call.Query)
+		}
+	}))
+	t.Cleanup(server.Close)
+	client, err := platform.NewClient(server.URL, "token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	workspace := &appfolder.Workspace{Manifest: appfolder.Manifest{Name: "Orders"}, Files: []appfolder.File{{Path: "app.json", Content: "same"}}}
+	plan, err := publishAppFolder(context.Background(), &platformSession{Client: client}, "proj-1", workspace, "", true, false, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.UpsertPaths) != 0 || !reflect.DeepEqual(plan.DeletePaths, []string{"old.json"}) {
+		t.Fatalf("plan = %#v", plan)
 	}
 }
