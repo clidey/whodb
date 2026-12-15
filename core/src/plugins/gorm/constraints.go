@@ -40,11 +40,8 @@ func (p *GormPlugin) ValidateMockDataOverwrite(config *engine.PluginConfig, sche
 			// change cannot slip between validation and the first delete.
 			if config.Transaction != nil {
 				query := p.GormPluginFunctions.CreateSQLBuilder(db).GetTableQuery(schema, table)
-				rows, err := query.Select("1").Limit(0).Rows()
-				if err != nil {
-					return false, err
-				}
-				if err := rows.Close(); err != nil {
+				var unused int
+				if err := query.Select("1").Limit(0).Scan(&unused).Error; err != nil {
 					return false, err
 				}
 			}

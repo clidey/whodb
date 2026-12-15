@@ -135,7 +135,9 @@ func (g *Generator) AnalyzeDependencies(
 	rowCount int,
 ) (*DependencyAnalysis, error) {
 	analysis, err := g.analyzeDependencies(plugin, config, schema, table, rowCount, false)
-	if err == nil && analysis.Error == "" {
+	if err != nil {
+		analysis.Error = err.Error()
+	} else {
 		plan, err := overwritePlan(plugin, config, schema, table, analysis)
 		if err != nil {
 			analysis.OverwriteError = err.Error()
@@ -143,7 +145,7 @@ func (g *Generator) AnalyzeDependencies(
 			analysis.OverwriteTables = plan.Tables
 		}
 	}
-	return analysis, err
+	return analysis, nil
 }
 
 func (g *Generator) analyzeDependencies(plugin engine.PluginFunctions, config *engine.PluginConfig, schema, table string, rowCount int, strict bool) (*DependencyAnalysis, error) {
@@ -152,20 +154,17 @@ func (g *Generator) analyzeDependencies(plugin engine.PluginFunctions, config *e
 	}
 
 	// Collect all FK relationships recursively
-	visited := make(map[string]bool)
 	tableInfo := make(map[string]*TableDependency)
 	adjacency := make(map[string][]string)
 
-	if err := g.collectDependencies(plugin, config, schema, table, rowCount, visited, tableInfo, adjacency, strict); err != nil {
-		analysis.Error = err.Error()
-		return analysis, nil //nolint:nilerr
+	if err := g.collectDependencies(plugin, config, schema, table, rowCount, tableInfo, adjacency, strict); err != nil {
+		return analysis, err
 	}
 
 	// Topological sort with cycle detection
 	order, err := topoSort(adjacency)
 	if err != nil {
-		analysis.Error = err.Error()
-		return analysis, nil //nolint:nilerr
+		return analysis, err
 	}
 
 	// Build result in generation order
@@ -190,16 +189,15 @@ func (g *Generator) collectDependencies(
 	config *engine.PluginConfig,
 	schema, table string,
 	rowCount int,
-	visited map[string]bool,
 	tableInfo map[string]*TableDependency,
 	adjacency map[string][]string,
 	strict bool,
 ) error {
-	if visited[table] {
+	if _, visited := adjacency[table]; visited {
 		log.WithField("table", table).Debug("Table already visited, skipping")
 		return nil
 	}
-	visited[table] = true
+	adjacency[table] = nil
 
 	log.WithFields(map[string]any{
 		"table":    table,
@@ -243,12 +241,6 @@ func (g *Generator) collectDependencies(
 		DependsOn:        []string{},
 	}
 
-	// Ensure table is in adjacency map even if it has no FKs
-	// This is needed for topoSort to include tables with no dependencies
-	if _, exists := adjacency[table]; !exists {
-		adjacency[table] = []string{}
-	}
-
 	// Process each FK
 	for colName, fk := range fks {
 		// Skip self-references
@@ -277,7 +269,7 @@ func (g *Generator) collectDependencies(
 		}).Debug("Following FK to parent table")
 
 		// Recursively collect parent dependencies
-		if err := g.collectDependencies(plugin, config, schema, fk.ReferencedTable, parentRowCount, visited, tableInfo, adjacency, strict); err != nil {
+		if err := g.collectDependencies(plugin, config, schema, fk.ReferencedTable, parentRowCount, tableInfo, adjacency, strict); err != nil {
 			return err
 		}
 	}
@@ -392,24 +384,18 @@ func (g *Generator) Generate(
 		if err != nil {
 			return nil, err
 		}
-		if analysis.Error != "" {
-			return nil, errors.New(analysis.Error)
-		}
 	}
 	err = plugin.WithTransaction(config, func(tx any) error {
 		transactionConfig := *config
 		transactionConfig.Transaction = tx
 		txConfig := &transactionConfig
 		if overwrite && tx == nil {
-			return fmt.Errorf("this source does not support atomic mock-data overwrite")
+			return errors.New("this source does not support atomic mock-data overwrite")
 		}
 		if overwrite {
 			analysis, err = g.analyzeDependencies(plugin, txConfig, schema, table, rowCount, true)
 			if err != nil {
 				return err
-			}
-			if analysis.Error != "" {
-				return errors.New(analysis.Error)
 			}
 			plan, err := overwritePlan(plugin, txConfig, schema, table, analysis)
 			if err != nil {
@@ -501,7 +487,7 @@ func overwritePlan(plugin engine.PluginFunctions, config *engine.PluginConfig, s
 		ValidateMockDataOverwrite(*engine.PluginConfig, string, []string) error
 	})
 	if !ok {
-		return nil, fmt.Errorf("this source does not support atomic mock-data overwrite")
+		return nil, errors.New("this source does not support atomic mock-data overwrite")
 	}
 	if err := validator.ValidateMockDataOverwrite(config, schema, nil); err != nil {
 		return nil, err

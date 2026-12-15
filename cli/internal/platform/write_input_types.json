@@ -522,6 +522,7 @@
       "providerId": "ID!"
     },
     "FunctionSecretBindingInput": {
+      "edgeRunnerId": "ID",
       "name": "String!",
       "secretId": "ID!",
       "target": "SecretBindingTarget!"
@@ -629,7 +630,8 @@
       "hidden"
     ],
     "SecretBindingTarget": [
-      "ENV"
+      "ENV",
+      "EDGE_RUNTIME"
     ],
     "SharedOntologyVisibility": [
       "organization",
