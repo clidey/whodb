@@ -241,6 +241,27 @@ func ReadFile(path string, maxBytes int64) ([]byte, error) {
 
 // DetectCSVDelimiter detects a CSV delimiter from a sample of input data.
 func DetectCSVDelimiter(data []byte) (string, error) {
+	valid := matchingDelimiters(data, false)
+	if len(valid) > 1 {
+		return "", newImportError(importValidationAmbiguousDelimiter, nil)
+	}
+	if len(valid) == 1 {
+		return valid[0], nil
+	}
+
+	// Rows may omit trailing values, so look again without requiring equal lengths.
+	valid = matchingDelimiters(data, true)
+	if len(valid) == 1 {
+		return valid[0], nil
+	}
+
+	return ",", nil
+}
+
+// matchingDelimiters returns the delimiters that split the first records of data
+// into the same number of fields. With allowShortRows, later records may have fewer
+// fields than the first, as long as at least one of them is still split.
+func matchingDelimiters(data []byte, allowShortRows bool) []string {
 	candidates := []rune{',', '\t', ';', '|'}
 	valid := make([]string, 0, len(candidates))
 
@@ -252,6 +273,7 @@ func DetectCSVDelimiter(data []byte) (string, error) {
 		records := 0
 		expectedFields := -1
 		consistent := true
+		splitsLaterRow := false
 		for records < 5 {
 			row, err := reader.Read()
 			if errors.Is(err, io.EOF) {
@@ -269,9 +291,14 @@ func DetectCSVDelimiter(data []byte) (string, error) {
 			fieldCount := len(row)
 			if expectedFields == -1 {
 				expectedFields = fieldCount
-			} else if expectedFields != fieldCount {
-				consistent = false
-				break
+			} else {
+				if fieldCount > expectedFields || (fieldCount < expectedFields && !allowShortRows) {
+					consistent = false
+					break
+				}
+				if fieldCount > 1 {
+					splitsLaterRow = true
+				}
 			}
 			records++
 		}
@@ -279,18 +306,14 @@ func DetectCSVDelimiter(data []byte) (string, error) {
 		if !consistent || records == 0 || expectedFields <= 1 {
 			continue
 		}
+		if allowShortRows && !splitsLaterRow {
+			continue
+		}
 
 		valid = append(valid, string(candidate))
 	}
 
-	if len(valid) == 0 {
-		return ",", nil
-	}
-	if len(valid) > 1 {
-		return "", newImportError(importValidationAmbiguousDelimiter, nil)
-	}
-
-	return valid[0], nil
+	return valid
 }
 
 // ParseFile parses a structured import file into normalized columns and rows.
