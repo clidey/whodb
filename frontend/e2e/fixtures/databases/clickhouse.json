@@ -3,6 +3,7 @@
   "category": "sql",
   "dataTypesTable": "data_types",
   "mockData": {
+    "atomicOverwrite": false,
     "supportedTable": "products",
     "tableWithFKs": null
   },

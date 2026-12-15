@@ -54,6 +54,9 @@ func (g *Generator) generateTableRows(
 
 	// Enrich columns with auto-increment and computed column flags
 	if err := plugin.MarkGeneratedColumns(config, schema, table, columns); err != nil {
+		if overwrite {
+			return 0, err
+		}
 		log.WithError(err).Warn("Failed to mark generated columns for " + table)
 	}
 
@@ -78,6 +81,9 @@ func (g *Generator) generateTableRows(
 
 	constraints, err := plugin.GetColumnConstraints(config, schema, table)
 	if err != nil {
+		if overwrite {
+			return 0, err
+		}
 		log.WithError(err).WithField("table", table).Warn("Failed to get constraints, using defaults")
 		constraints = make(map[string]map[string]any)
 	} else {
@@ -108,6 +114,9 @@ func (g *Generator) generateTableRows(
 	// Get FK relationships
 	fks, err := plugin.GetForeignKeyRelationships(config, schema, table)
 	if err != nil {
+		if overwrite {
+			return 0, err
+		}
 		log.WithError(err).WithField("table", table).Warn("Failed to get FK relationships")
 		fks = make(map[string]*engine.ForeignKeyRelationship)
 	} else if len(fks) > 0 {
@@ -119,8 +128,11 @@ func (g *Generator) generateTableRows(
 
 	// Load existing PKs to prevent uniqueness violations (only when not overwriting)
 	// When overwriting, tables are already cleared at the top level in Generate()
-	if !overwrite {
+	if !overwrite || !isTargetTable {
 		if err := g.loadExistingPKsForUniqueness(plugin, config, schema, table, columns); err != nil {
+			if overwrite {
+				return 0, err
+			}
 			log.WithError(err).WithField("table", table).Warn("Failed to load existing PKs for uniqueness check")
 			// Continue anyway - worst case we get unique constraint errors
 		}
@@ -206,9 +218,14 @@ func (g *Generator) generateRowsBulk(
 	}).Debug("Generated rows, starting bulk insert")
 
 	// Bulk insert all rows
-	if _, err := plugin.BulkAddRows(config, schema, table, rows); err != nil {
+	ok, err := plugin.BulkAddRows(config, schema, table, rows)
+	if err != nil {
 		log.WithError(err).WithField("table", table).WithField("rowCount", len(rows)).Error("Failed to bulk insert rows")
 		return 0, fmt.Errorf("failed to bulk insert rows: %w", err)
+	}
+
+	if !ok {
+		return 0, fmt.Errorf("bulk insert into %s did not succeed", table)
 	}
 
 	log.WithFields(map[string]any{

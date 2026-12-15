@@ -376,6 +376,7 @@
     }
   },
   "mockData": {
+    "overwriteTable": "test_casting",
     "supportedTable": "products",
     "tableWithFKs": "orders",
     "fkRelationships": {

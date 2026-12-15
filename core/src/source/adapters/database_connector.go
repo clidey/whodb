@@ -674,7 +674,7 @@ func (s *DatabaseSession) GenerateMockData(ctx context.Context, ref source.Objec
 	name := objectName(ref)
 
 	generator := src.NewMockDataGenerator(fkDensityRatio)
-	result, err := generator.Generate(s.plugin, config, namespace, name, rowCount, overwriteExisting)
+	result, err := generator.Generate(s.plugin.PluginFunctions, config, namespace, name, rowCount, overwriteExisting)
 	if err != nil {
 		return nil, err
 	}
@@ -707,7 +707,7 @@ func (s *DatabaseSession) AnalyzeMockDataDependencies(ctx context.Context, ref s
 	name := objectName(ref)
 
 	generator := src.NewMockDataGenerator(fkDensityRatio)
-	analysis, err := generator.AnalyzeDependencies(s.plugin, config, namespace, name, rowCount)
+	analysis, err := generator.AnalyzeDependencies(s.plugin.PluginFunctions, config, namespace, name, rowCount)
 	if err != nil {
 		return nil, err
 	}
@@ -724,6 +724,8 @@ func (s *DatabaseSession) AnalyzeMockDataDependencies(ctx context.Context, ref s
 	}
 
 	return &source.MockDataDependencyAnalysis{
+		OverwriteTables: analysis.OverwriteTables,
+		OverwriteError:  analysis.OverwriteError,
 		GenerationOrder: slices.Clone(analysis.GenerationOrder),
 		Tables:          tables,
 		TotalRows:       analysis.TotalRows,

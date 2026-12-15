@@ -8,12 +8,51 @@ import (
 	"time"
 
 	duckdbDriver "github.com/duckdb/duckdb-go/v2"
+	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
 	"github.com/clidey/whodb/core/src/engine"
 	"github.com/clidey/whodb/core/src/env"
 	_ "github.com/clidey/whodb/core/src/sources/database"
 )
+
+func TestAddRowReturningIDJoinsOuterTransaction(t *testing.T) {
+	db, err := gorm.Open(Open(":memory:"), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = pool.Close() })
+	if err := db.Exec(`CREATE SEQUENCE user_ids START 42;
+		CREATE TABLE users (id INTEGER PRIMARY KEY DEFAULT nextval('user_ids'), name VARCHAR);
+		CREATE TABLE orders (user_id INTEGER REFERENCES users(id))`).Error; err != nil {
+		t.Fatal(err)
+	}
+	tx := db.Begin()
+	if tx.Error != nil {
+		t.Fatal(tx.Error)
+	}
+	defer tx.Rollback()
+	plugin := NewDuckDBPlugin().PluginFunctions.(*DuckDBPlugin)
+	config := &engine.PluginConfig{Transaction: tx, Context: t.Context()}
+	id, err := plugin.AddRowReturningID(config, "main", "users", []engine.Record{{Key: "name", Value: "Alice"}})
+	if err != nil || id != 42 {
+		t.Fatalf("insert parent: id=%d err=%v", id, err)
+	}
+	if err := tx.Exec("INSERT INTO orders VALUES (?)", id).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Rollback().Error; err != nil {
+		t.Fatal(err)
+	}
+	var remaining int
+	if err := db.Raw("SELECT (SELECT count(*) FROM users) + (SELECT count(*) FROM orders)").Scan(&remaining).Error; err != nil || remaining != 0 {
+		t.Fatalf("after rollback: rows=%d err=%v", remaining, err)
+	}
+}
 
 func TestDuckDBColumnCodec(t *testing.T) {
 	plugin := &DuckDBPlugin{}

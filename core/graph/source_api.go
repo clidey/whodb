@@ -642,7 +642,13 @@ func analyzeMockDataDependenciesForRef(ctx context.Context, ref model.SourceObje
 		errorPtr = &analysis.Error
 	}
 
+	var overwriteError *string
+	if analysis.OverwriteError != "" {
+		overwriteError = &analysis.OverwriteError
+	}
 	return &model.MockDataDependencyAnalysis{
+		OverwriteError:  overwriteError,
+		OverwriteTables: analysis.OverwriteTables,
 		GenerationOrder: analysis.GenerationOrder,
 		Tables:          tables,
 		TotalRows:       analysis.TotalRows,

@@ -18,6 +18,29 @@ import { test, expect, forEachDatabase, skipIfNoFeature } from '../../support/te
 import { hasFeature } from '../../support/database-config.mjs';
 import { TIMEOUT } from '../../support/helpers/test-utils.mjs';
 
+async function verifyOverwriteUnavailable(whodb, page, table) {
+    await whodb.data(table);
+    const original = await whodb.getTableData();
+    const previewRequest = page.waitForRequest(r => r.url().endsWith('/api/query')
+        && r.postDataJSON()?.operationName === 'AnalyzeMockDataDependencies');
+    await whodb.selectMockData();
+    const request = await previewRequest;
+    await expect(page.getByTestId('mock-data-sheet')).toContainText('does not support atomic mock-data overwrite');
+    await page.getByTestId('mock-data-handling-select').click();
+    await expect(page.locator('[data-value="overwrite"]')).toBeDisabled();
+
+    const response = await page.request.post('/api/query', {
+        headers: { 'X-Csrf-Token': request.headers()['x-csrf-token'] },
+        data: {
+            query: 'mutation VerifyOverwrite($input: MockDataGenerationInput!) { GenerateMockData(input: $input) { AmountGenerated } }',
+            variables: { input: { Ref: request.postDataJSON().variables.ref, RowCount: 2, Method: 'Normal', OverwriteExisting: true } },
+        },
+    });
+    expect((await response.json()).errors?.[0]?.message).toContain('does not support atomic mock-data overwrite');
+    await whodb.data(table);
+    expect(await whodb.getTableData()).toEqual(original);
+}
+
 test.describe('Mock Data Generation', () => {
 
     // Mock data generation can be slow under parallel load (especially ClickHouse)
@@ -26,6 +49,8 @@ test.describe('Mock Data Generation', () => {
     // SQL Databases with mock data support
     forEachDatabase('sql', (db) => {
         const supportedTable = db.mockData.supportedTable;
+        const overwriteTable = db.mockData.overwriteTable ?? supportedTable;
+        const supportsOverwrite = db.mockData.atomicOverwrite !== false;
         const tableWithFKs = db.mockData.tableWithFKs;
 
         test('shows mock data generation UI', async ({ whodb, page }) => {
@@ -56,8 +81,12 @@ test.describe('Mock Data Generation', () => {
             await page.keyboard.press('Escape');
         });
 
-        test('shows overwrite confirmation dialog', async ({ whodb, page }) => {
-            await whodb.data(supportedTable);
+        test(supportsOverwrite ? 'shows overwrite confirmation dialog' : 'disables overwrite and explains why', async ({ whodb, page }) => {
+            if (!supportsOverwrite) {
+                await verifyOverwriteUnavailable(whodb, page, overwriteTable);
+                return;
+            }
+            await whodb.data(overwriteTable);
 
             await whodb.selectMockData();
 
@@ -307,16 +336,74 @@ test.describe('Mock Data Generation', () => {
             });
         }
 
-        // Test overwrite mode LAST - it clears child tables via FK-safe deletion
-        // which would affect other tests if run earlier
-        // Note: For ClickHouse, this tests simple overwrite (no FK support in ClickHouse)
-        const testName = tableWithFKs
-            ? 'executes overwrite mode and clears table with FK references'
-            : 'executes overwrite mode for single table (no FK support)';
+        if (['Postgres', 'DuckDB', 'Sqlite3'].includes(db.type)) {
+            test('preserves the original rows when replacement fails', async ({ whodb, page }) => {
+                const request = page.waitForRequest(r => r.url().endsWith('/api/query') && r.headers()['x-csrf-token']);
+                await whodb.data(supportedTable);
+                const csrf = (await request).headers()['x-csrf-token'];
+                const sql = async query => {
+                    const response = await page.request.post('/api/query', {
+                        headers: { 'X-Csrf-Token': csrf },
+                        data: {
+                            query: 'query VerifyOverwrite($query: String!) { RunSourceQuery(query: $query) { Rows } }',
+                            variables: { query },
+                        },
+                    });
+                    const body = await response.json();
+                    expect(body.errors).toBeUndefined();
+                    return body.data.RunSourceQuery.Rows;
+                };
+                const name = `overwrite_test_${Date.now()}`;
+                const parent = db.sql.schemaPrefix + name;
+                const child = parent + '_child';
+                const hasChild = db.type === 'Postgres';
+
+                await sql(`CREATE TABLE ${parent} (id INTEGER PRIMARY KEY CHECK (id = 1), label VARCHAR(40) NOT NULL)`);
+                try {
+                    await sql(`INSERT INTO ${parent} VALUES (1, 'original')`);
+                    if (hasChild) {
+                        await sql(`CREATE TABLE ${child} (id INTEGER REFERENCES ${parent}(id), label VARCHAR(40))`);
+                        await sql(`INSERT INTO ${child} VALUES (1, 'original child')`);
+                    }
+                    await whodb.data(name);
+                    await whodb.selectMockData();
+                    await whodb.setMockDataRows(2);
+                    await whodb.setMockDataHandling('overwrite');
+                    await whodb.generateMockData();
+                    const sheet = page.getByTestId('mock-data-sheet');
+                    await expect(sheet).toContainText(name);
+                    if (hasChild) await expect(sheet).toContainText(name + '_child');
+                    const mutation = page.waitForResponse(r => r.url().endsWith('/api/query')
+                        && r.request().postDataJSON()?.operationName === 'GenerateMockData');
+                    await whodb.confirmMockDataOverwrite();
+                    const result = await (await mutation).json();
+                    expect(result.errors?.[0]?.message).toMatch(/constraint|replacement rows/i);
+                    expect(await sql(`SELECT id, label FROM ${parent}`)).toEqual([['1', 'original']]);
+                    if (hasChild) expect(await sql(`SELECT id, label FROM ${child}`)).toEqual([['1', 'original child']]);
+                } finally {
+                    if (hasChild) await sql(`DROP TABLE IF EXISTS ${child}`);
+                    await sql(`DROP TABLE ${parent}`);
+                }
+            });
+        }
+
+        // Run destructive cases after all tests that use the seeded relationships.
+        const expectFKRollback = db.mockData.overwriteRejectsReferencedParent === true;
+        const testName = expectFKRollback
+            ? 'rolls back child deletes when the referenced parent cannot be replaced'
+            : 'executes overwrite mode and replaces existing rows';
 
         test(testName, async ({ whodb, page }) => {
+            test.skip(!supportsOverwrite, 'This source supports append only');
+            let childrenBefore, parentBefore;
+            if (expectFKRollback) {
+                await whodb.data('order_items');
+                childrenBefore = await whodb.getTableData();
+                await whodb.data(overwriteTable);
+                parentBefore = await whodb.getTableData();
+            }
             await test.step('setup mock data dialog', async () => {
-                await whodb.data(supportedTable);
+                await whodb.data(overwriteTable);
 
                 await whodb.selectMockData();
 
@@ -335,6 +422,12 @@ test.describe('Mock Data Generation', () => {
                 await expect(page.locator('[data-testid="mock-data-overwrite-button"]')).toBeVisible();
                 await page.locator('[data-testid="mock-data-overwrite-button"]').click();
 
+                if (expectFKRollback) {
+                    await expect(page.getByText(/foreign key constraint/i)).toBeVisible();
+                    await page.keyboard.press('Escape');
+                    return;
+                }
+
                 // Wait for success toast - FK-safe clearing may take longer
                 await expect(page.locator('text=Successfully Generated')).toBeVisible({ timeout: 60000 });
 
@@ -343,6 +436,13 @@ test.describe('Mock Data Generation', () => {
             });
 
             await test.step('verify count', async () => {
+                if (expectFKRollback) {
+                    await whodb.data(overwriteTable);
+                    expect(await whodb.getTableData()).toEqual(parentBefore);
+                    await whodb.data('order_items');
+                    expect(await whodb.getTableData()).toEqual(childrenBefore);
+                    return;
+                }
                 // Verify Total Count is exactly 5 (overwrite replaces all)
                 await expect(async () => {
                     const text = await page.locator('[data-testid="total-count-top"]').textContent();
@@ -364,21 +464,24 @@ test.describe('Mock Data Generation', () => {
                 return;
             }
 
+            let initialCount = 0;
             await test.step('setup', async () => {
                 await whodb.data(dataTypesTable);
+                if (!supportsOverwrite) {
+                    const total = await page.getByTestId('total-count-top').innerText();
+                    initialCount = Number(total.replace(/[^0-9]/g, ''));
+                }
 
                 await whodb.selectMockData();
 
                 await whodb.setMockDataRows(rowCount);
-                await whodb.setMockDataHandling('overwrite');
+                if (supportsOverwrite) await whodb.setMockDataHandling('overwrite');
             });
 
-            await test.step('generate with overwrite', async () => {
+            await test.step('generate rows', async () => {
                 await whodb.generateMockData();
 
-                // Confirm overwrite
-                await expect(page.locator('[data-testid="mock-data-overwrite-button"]')).toBeVisible();
-                await page.locator('[data-testid="mock-data-overwrite-button"]').click();
+                if (supportsOverwrite) await whodb.confirmMockDataOverwrite();
 
                 // Wait for success - type generation may require more time
                 await expect(page.locator('text=Successfully Generated')).toBeVisible({ timeout: 60000 });
@@ -392,11 +495,17 @@ test.describe('Mock Data Generation', () => {
                 await expect(async () => {
                     const text = await page.locator('[data-testid="total-count-top"]').textContent();
                     const count = parseInt(text.replace(/[^0-9]/g, ''), 10);
-                    expect(count).toEqual(rowCount);
+                    expect(count).toEqual(initialCount + rowCount);
                 }).toPass({ timeout: TIMEOUT.SLOW });
             });
         });
     }, { features: ['mockData'] });
+
+    forEachDatabase('document', (db) => {
+        test('rejects overwrite before modifying the collection', async ({ whodb, page }) => {
+            await verifyOverwriteUnavailable(whodb, page, db.mockData.supportedTable);
+        });
+    }, { databases: ['mongodb', 'ferretdb'], features: ['mockData'] });
 
     // Document Databases - mock data not supported (inverse: runs when feature is NOT present)
     // Note: ElasticSearch is excluded from mock data tests entirely due to connection instability

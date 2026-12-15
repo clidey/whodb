@@ -40,6 +40,8 @@ type GormPlugin struct {
 	GormPluginFunctions
 	errorHandler         *ErrorHandler
 	identifierQuoteStyle sqlident.QuoteStyle
+	// AtomicOverwriteTableQuery returns the number of transactional base tables matching a schema and name.
+	AtomicOverwriteTableQuery string
 }
 
 // InitPlugin initializes the plugin with an error handler

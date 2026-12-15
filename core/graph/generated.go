@@ -202,6 +202,8 @@ type ComplexityRoot struct {
 	MockDataDependencyAnalysis struct {
 		Error           func(childComplexity int) int
 		GenerationOrder func(childComplexity int) int
+		OverwriteError  func(childComplexity int) int
+		OverwriteTables func(childComplexity int) int
 		Tables          func(childComplexity int) int
 		TotalRows       func(childComplexity int) int
 		Warnings        func(childComplexity int) int
@@ -1214,6 +1216,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.MockDataDependencyAnalysis.GenerationOrder(childComplexity), true
+	case "MockDataDependencyAnalysis.OverwriteError":
+		if e.ComplexityRoot.MockDataDependencyAnalysis.OverwriteError == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MockDataDependencyAnalysis.OverwriteError(childComplexity), true
+	case "MockDataDependencyAnalysis.OverwriteTables":
+		if e.ComplexityRoot.MockDataDependencyAnalysis.OverwriteTables == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MockDataDependencyAnalysis.OverwriteTables(childComplexity), true
 	case "MockDataDependencyAnalysis.Tables":
 		if e.ComplexityRoot.MockDataDependencyAnalysis.Tables == nil {
 			break
@@ -3151,6 +3165,10 @@ func (ec *executionContext) childFields_ImportResult(ctx context.Context, field 
 
 func (ec *executionContext) childFields_MockDataDependencyAnalysis(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
+	case "OverwriteTables":
+		return ec.fieldContext_MockDataDependencyAnalysis_OverwriteTables(ctx, field)
+	case "OverwriteError":
+		return ec.fieldContext_MockDataDependencyAnalysis_OverwriteError(ctx, field)
 	case "GenerationOrder":
 		return ec.fieldContext_MockDataDependencyAnalysis_GenerationOrder(ctx, field)
 	case "Tables":
@@ -6846,6 +6864,52 @@ func (ec *executionContext) _ImportResult_Detail(ctx context.Context, field grap
 }
 func (ec *executionContext) fieldContext_ImportResult_Detail(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("ImportResult", field, false, false, "String")
+}
+
+func (ec *executionContext) _MockDataDependencyAnalysis_OverwriteTables(ctx context.Context, field graphql.CollectedField, obj *model.MockDataDependencyAnalysis) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MockDataDependencyAnalysis_OverwriteTables(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.OverwriteTables, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []string) graphql.Marshaler {
+			return ec.marshalNString2ᚕstringᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MockDataDependencyAnalysis_OverwriteTables(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MockDataDependencyAnalysis", field, false, false, "String")
+}
+
+func (ec *executionContext) _MockDataDependencyAnalysis_OverwriteError(ctx context.Context, field graphql.CollectedField, obj *model.MockDataDependencyAnalysis) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MockDataDependencyAnalysis_OverwriteError(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.OverwriteError, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_MockDataDependencyAnalysis_OverwriteError(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MockDataDependencyAnalysis", field, false, false, "String")
 }
 
 func (ec *executionContext) _MockDataDependencyAnalysis_GenerationOrder(ctx context.Context, field graphql.CollectedField, obj *model.MockDataDependencyAnalysis) (ret graphql.Marshaler) {
@@ -16526,6 +16590,16 @@ func (ec *executionContext) _MockDataDependencyAnalysis(ctx context.Context, sel
 		switch field.Name {
 		case "__typename":
 			out.Values[i] = graphql.MarshalString("MockDataDependencyAnalysis")
+		case "OverwriteTables":
+			out.Values[i] = ec._MockDataDependencyAnalysis_OverwriteTables(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "OverwriteError":
+			out.Values[i] = ec._MockDataDependencyAnalysis_OverwriteError(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
 		case "GenerationOrder":
 			out.Values[i] = ec._MockDataDependencyAnalysis_GenerationOrder(ctx, field, obj)
 			if out.Values[i] == graphql.Null {

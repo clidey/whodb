@@ -199,8 +199,17 @@ func init() {
 	engine.RegisterPlugin(NewPostgresPlugin())
 }
 
+const atomicOverwriteTableQuery = `SELECT COUNT(*) FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = ? AND c.relname = ? AND c.relkind = 'r'
+AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_inherits i WHERE i.inhparent = c.oid)
+AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_constraint fk
+    JOIN pg_catalog.pg_class child ON child.oid = fk.conrelid
+    JOIN pg_catalog.pg_class parent ON parent.oid = fk.confrelid
+    WHERE fk.contype = 'f' AND child.relnamespace <> parent.relnamespace
+        AND (child.oid = c.oid OR parent.oid = c.oid))`
+
 func NewPostgresPlugin() *engine.Plugin {
 	plugin := &PostgresPlugin{}
+	plugin.AtomicOverwriteTableQuery = atomicOverwriteTableQuery
 	plugin.ConfigureIdentifierQuoting(sqlident.DoubleQuote)
 	plugin.Type = engine.DatabaseType_Postgres
 	plugin.PluginFunctions = plugin

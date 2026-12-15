@@ -267,6 +267,7 @@
     }
   },
   "mockData": {
+    "overwriteRejectsReferencedParent": true,
     "supportedTable": "products",
     "tableWithFKs": "orders",
     "fkRelationships": {

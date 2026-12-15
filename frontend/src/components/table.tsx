@@ -432,7 +432,7 @@ export const StorageUnitTable: FC<TableProps> = ({
     const totalPages = Math.ceil(totalRows / pageSize);
 
     const [generateMockData, { loading: generatingMockData }] = useMutation(GenerateMockDataDocument);
-    const [analyzeDependencies, { data: depAnalysis, loading: analyzingDeps }] = useLazyQuery(AnalyzeMockDataDependenciesDocument);
+    const [analyzeDependencies, { data: depAnalysis, loading: analyzingDeps, error: dependencyQueryError }] = useLazyQuery(AnalyzeMockDataDependenciesDocument, { fetchPolicy: "network-only" });
     const [deleteRow, ] = useMutation(DeleteRowDocument);
     const [restoreRow] = useMutation(AddRowDocument);
     const [containerWidth, setContainerWidth] = useState<number>(0);
@@ -781,6 +781,11 @@ export const StorageUnitTable: FC<TableProps> = ({
         }
     }, [maxRowCount]);
 
+    const overwriteAnalysis = depAnalysis?.AnalyzeMockDataDependencies;
+    const overwriteError = dependencyQueryError?.message ?? overwriteAnalysis?.OverwriteError;
+    const overwriteEnabled = !analyzingDeps && !overwriteError && !overwriteAnalysis?.Error
+        && !!overwriteAnalysis?.OverwriteTables.length;
+
     const handleMockDataGenerate = useCallback(async () => {
         // For databases without schemas (like SQLite), only storageUnit is required
         if (!storageUnit || !objectRef) {
@@ -788,6 +793,7 @@ export const StorageUnitTable: FC<TableProps> = ({
             return;
         }
 
+        if (mockDataOverwriteExisting === "overwrite" && !overwriteEnabled) return;
         if (mockDataOverwriteExisting === "overwrite" && !showMockDataConfirmation) {
             setShowMockDataConfirmation(true);
             return;
@@ -838,7 +844,7 @@ export const StorageUnitTable: FC<TableProps> = ({
                 toast.error(t('mockDataFailed', { message: error.message }));
             }
         }
-    }, [generateMockData, maxRowCount, mockDataFkDensityRatio, mockDataMethod, mockDataOverwriteExisting, mockDataRowCount, objectRef, onRefresh, showMockDataConfirmation, storageUnit, t]);
+    }, [overwriteEnabled, generateMockData, maxRowCount, mockDataFkDensityRatio, mockDataMethod, mockDataOverwriteExisting, mockDataRowCount, objectRef, onRefresh, showMockDataConfirmation, storageUnit, t]);
 
     const columnIcons = useMemo(() => getColumnIcons(columns, columnTypes), [columns, columnTypes]);
 
@@ -852,6 +858,10 @@ export const StorageUnitTable: FC<TableProps> = ({
     }, []);
 
     useEffect(() => {
+        if (!showMockDataSheet) {
+            setMockDataOverwriteExisting("append");
+            setShowMockDataConfirmation(false);
+        }
         // Note: schema can be empty for SQLite which doesn't use schemas
         if (showMockDataSheet && objectRef) {
             const rowCount = parseInt(mockDataRowCount) || 100;
@@ -1892,11 +1902,11 @@ export const StorageUnitTable: FC<TableProps> = ({
                             {t('cancel')}
                         </Button>
                         {!showMockDataConfirmation ? (
-                            <Button onClick={() => { void handleMockDataGenerate(); }} disabled={generatingMockData || !mockDataRowCount || parseInt(mockDataRowCount) < 1} data-testid="mock-data-generate-button">
+                            <Button onClick={() => { void handleMockDataGenerate(); }} disabled={generatingMockData || (mockDataOverwriteExisting === "overwrite" && !overwriteEnabled) || !mockDataRowCount || parseInt(mockDataRowCount) < 1} data-testid="mock-data-generate-button">
                                 {t('generate')}
                             </Button>
                         ) : (
-                            <Button onClick={() => { void handleMockDataGenerate(); }} disabled={generatingMockData || !mockDataRowCount || parseInt(mockDataRowCount) < 1} variant="destructive" data-testid="mock-data-overwrite-button">
+                            <Button onClick={() => { void handleMockDataGenerate(); }} disabled={generatingMockData || (mockDataOverwriteExisting === "overwrite" && !overwriteEnabled) || !mockDataRowCount || parseInt(mockDataRowCount) < 1} variant="destructive" data-testid="mock-data-overwrite-button">
                                 {t('yesOverwrite')}
                             </Button>
                         )}
@@ -1936,9 +1946,12 @@ export const StorageUnitTable: FC<TableProps> = ({
                                     </SelectTrigger>
                                     <SelectContent>
                                         <SelectItem value="append" data-value="append">{t('appendToExisting')}</SelectItem>
-                                        <SelectItem value="overwrite" data-value="overwrite">{t('overwriteExisting')}</SelectItem>
+                                        <SelectItem disabled={!overwriteEnabled} value="overwrite" data-value="overwrite">{t('overwriteExisting')}</SelectItem>
                                     </SelectContent>
                                 </Select>
+                                {overwriteError && (
+                                    <p className="text-sm text-muted-foreground">{overwriteError}</p>
+                                )}
                                 {supportsMockDataRelations && (
                                     <>
                                         <div>
@@ -2003,7 +2016,7 @@ export const StorageUnitTable: FC<TableProps> = ({
                             </div>
                         ) : (
                             <Alert variant="destructive">
-                                <AlertDescription>{t('overwriteConfirmation', { storageUnit })}</AlertDescription>
+                                <AlertDescription>{t('overwriteConfirmation', { storageUnit: overwriteAnalysis?.OverwriteTables.join(', ') })}</AlertDescription>
                             </Alert>
                         )}
                         <Alert variant={supportsMockDataRelations ? "info" : "default"}>

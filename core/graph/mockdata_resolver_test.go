@@ -13,6 +13,7 @@ import (
 	"github.com/clidey/whodb/core/src/engine"
 	"github.com/clidey/whodb/core/src/env"
 	"github.com/clidey/whodb/core/src/mockdata"
+	"github.com/clidey/whodb/core/src/query"
 	"github.com/clidey/whodb/core/src/source"
 )
 
@@ -150,6 +151,12 @@ func TestGenerateMockDataStopsWhenExceedingMax(t *testing.T) {
 	}
 }
 
+type transactionalMockDataPlugin struct{ *testutil.PluginMock }
+
+func (*transactionalMockDataPlugin) ValidateMockDataOverwrite(*engine.PluginConfig, string, []string) error {
+	return nil
+}
+
 func TestGenerateMockDataFailsWhenClearTableFails(t *testing.T) {
 	r := &mutationResolver{}
 	mock := testutil.NewPluginMock(engine.DatabaseType("Postgres"))
@@ -159,8 +166,17 @@ func TestGenerateMockDataFailsWhenClearTableFails(t *testing.T) {
 	mock.GetColumnConstraintsFunc = func(*engine.PluginConfig, string, string) (map[string]map[string]any, error) {
 		return map[string]map[string]any{}, nil
 	}
+	mock.WithTransactionFunc = func(_ *engine.PluginConfig, operation func(any) error) error {
+		return operation("test transaction")
+	}
+	mock.GetGraphFunc = func(*engine.PluginConfig, string) ([]engine.GraphUnit, error) {
+		return []engine.GraphUnit{{Unit: engine.StorageUnit{Name: "orders"}}}, nil
+	}
 	clearCalled := false
-	mock.ClearTableDataFunc = func(*engine.PluginConfig, string, string) (bool, error) {
+	mock.ClearTableDataFunc = func(config *engine.PluginConfig, _, _ string) (bool, error) {
+		if config.Transaction != "test transaction" {
+			t.Fatal("clear ran outside the transaction")
+		}
 		clearCalled = true
 		return false, errors.New("clear failed")
 	}
@@ -171,7 +187,9 @@ func TestGenerateMockDataFailsWhenClearTableFails(t *testing.T) {
 	ctx := testMockDataContext()
 	origEngine := src.MainEngine
 	src.MainEngine = &engine.Engine{}
-	src.MainEngine.RegistryPlugin(mock.AsPlugin())
+	definition := mock.AsPlugin()
+	definition.PluginFunctions = &transactionalMockDataPlugin{mock}
+	src.MainEngine.RegistryPlugin(definition)
 	t.Cleanup(func() { src.MainEngine = origEngine })
 
 	// Overwrite mode requires clearing the table first
@@ -190,5 +208,73 @@ func TestGenerateMockDataFailsWhenClearTableFails(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "clear") {
 		t.Fatalf("expected error message to mention clear failure, got %v", err)
+	}
+}
+
+func TestOverwriteRefusesShortDatabaseWrite(t *testing.T) {
+	mock := testutil.NewPluginMock(engine.DatabaseType_Postgres)
+	ctx := t.Context()
+	config := &engine.PluginConfig{Context: ctx}
+	mock.WithTransactionFunc = func(_ *engine.PluginConfig, operation func(any) error) error {
+		return operation("outer transaction")
+	}
+	mock.GetGraphFunc = func(*engine.PluginConfig, string) ([]engine.GraphUnit, error) {
+		return []engine.GraphUnit{{Unit: engine.StorageUnit{Name: "orders"}}}, nil
+	}
+	mock.GetColumnsForTableFunc = func(*engine.PluginConfig, string, string) ([]engine.Column, error) {
+		return []engine.Column{{Name: "label", Type: "text"}}, nil
+	}
+	mock.ClearTableDataFunc = func(*engine.PluginConfig, string, string) (bool, error) { return true, nil }
+	inserted := false
+	mock.BulkAddRowsFunc = func(config *engine.PluginConfig, _, _ string, rows [][]engine.Record) (bool, error) {
+		inserted = true
+		if config.Context != ctx || config.Transaction != "outer transaction" || len(rows) != 2 {
+			t.Fatalf("unexpected insert context, transaction, or row count")
+		}
+		return true, nil
+	}
+	mock.GetRowCountFunc = func(config *engine.PluginConfig, _, _ string, _ *query.WhereCondition) (int64, error) {
+		if config.Transaction != "outer transaction" {
+			t.Fatal("count ran outside the transaction")
+		}
+		if !inserted {
+			return 0, nil
+		}
+		return 1, nil // A trigger silently discarded one replacement.
+	}
+
+	result, err := mockdata.NewGenerator(0).Generate(&transactionalMockDataPlugin{mock}, config, "public", "orders", 2, true)
+	if result != nil || err == nil || !strings.Contains(err.Error(), "expected 2 replacement rows in orders, found 1") {
+		t.Fatalf("expected a short replacement to abort the transaction, got result %v, error %v", result, err)
+	}
+}
+
+func TestOverwriteRequiresTransactionBeforeClear(t *testing.T) {
+	mock := testutil.NewPluginMock(engine.DatabaseType_Postgres)
+	mock.ClearTableDataFunc = func(*engine.PluginConfig, string, string) (bool, error) {
+		t.Fatal("clear ran without a transaction")
+		return false, nil
+	}
+	_, err := mockdata.NewGenerator(0).Generate(&transactionalMockDataPlugin{mock}, &engine.PluginConfig{}, "public", "orders", 1, true)
+	if err == nil || !strings.Contains(err.Error(), "does not support atomic") {
+		t.Fatalf("expected nontransactional overwrite to be rejected, got %v", err)
+	}
+}
+
+func TestOverwriteRejectsIncompleteClear(t *testing.T) {
+	mock := testutil.NewPluginMock(engine.DatabaseType_Postgres)
+	mock.WithTransactionFunc = func(_ *engine.PluginConfig, op func(any) error) error { return op("tx") }
+	mock.GetGraphFunc = func(*engine.PluginConfig, string) ([]engine.GraphUnit, error) {
+		return []engine.GraphUnit{{Unit: engine.StorageUnit{Name: "orders"}}}, nil
+	}
+	mock.ClearTableDataFunc = func(*engine.PluginConfig, string, string) (bool, error) { return true, nil }
+	mock.GetRowCountFunc = func(*engine.PluginConfig, string, string, *query.WhereCondition) (int64, error) { return 1, nil }
+	mock.BulkAddRowsFunc = func(*engine.PluginConfig, string, string, [][]engine.Record) (bool, error) {
+		t.Fatal("replacement started before the original rows were cleared")
+		return false, nil
+	}
+	_, err := mockdata.NewGenerator(0).Generate(&transactionalMockDataPlugin{mock}, &engine.PluginConfig{}, "public", "orders", 1, true)
+	if err == nil || !strings.Contains(err.Error(), "still contains 1 rows after clear") {
+		t.Fatalf("expected incomplete clear to abort, got %v", err)
 	}
 }

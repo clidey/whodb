@@ -351,6 +351,7 @@ func (p *CockroachDBPlugin) GetSSLStatus(config *engine.PluginConfig) (*engine.S
 // and CockroachDB-specific overrides for unsupported catalog functions.
 func NewCockroachDBPlugin() *engine.Plugin {
 	crdbPlugin := &CockroachDBPlugin{}
+	crdbPlugin.AtomicOverwriteTableQuery = atomicOverwriteTableQuery
 	crdbPlugin.ConfigureIdentifierQuoting(sqlident.DoubleQuote)
 	crdbPlugin.Type = engine.DatabaseType_CockroachDB
 	crdbPlugin.PluginFunctions = crdbPlugin
