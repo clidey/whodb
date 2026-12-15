@@ -68,7 +68,7 @@ func registerPlatformExtension(server *mcp.Server, tool *mcp.Tool, options *Secu
 		if extension.Write && options.ReadOnly {
 			return true
 		}
-		addPlatformTool(server, tool, func(ctx context.Context, req *mcp.CallToolRequest, input PlatformExtensionInput) (*mcp.CallToolResult, any, error) {
+		addPlatformOperation(server, tool, options, func(ctx context.Context, req *mcp.CallToolRequest, input PlatformExtensionInput) (*mcp.CallToolResult, any, error) {
 			session, err := loadPlatformToolSession(ctx)
 			if err != nil {
 				return nil, nil, err

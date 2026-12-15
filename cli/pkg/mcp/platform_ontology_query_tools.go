@@ -616,17 +616,17 @@ const descPlatformOntologyStats = `Return min, max, total and non-null counts fo
 
 const descPlatformOntologyDescribe = `Describe ontologies in plain text plus structured entities, fields and relationships. Call this first when answering a data question so property names and links are known. Empty entities describes the whole project.`
 
-const descPlatformOntologySimilar = `Find rows similar to one row using the ontology's embeddings. Requires embeddingEnabled on the ontology and a completed embedding job; otherwise the platform returns an error explaining what is missing. Start a backfill with whodb_platform_action reembed.`
+const descPlatformOntologySimilar = `Find rows similar to one row using the ontology's embeddings. Requires embeddingEnabled on the ontology and a completed embedding job; otherwise the platform returns an error explaining what is missing. Start a backfill with whodb_platform_reembed_ontology.`
 
 const descPlatformOntologyRecordCapabilities = `Report which properties the signed-in user can read and write on an ontology record and which behavior actions are allowed, with denial codes. Call before writing or executing actions.`
 
-const descPlatformOntologyActionPreview = `Preview a behavior action without executing it: whether it is allowed, the proposed changes and the events it would emit. Show the preview to the user, then execute with whodb_platform_action execute_behavior.`
+const descPlatformOntologyActionPreview = `Preview a behavior action without executing it: whether it is allowed, the proposed changes and the events it would emit. Show the preview to the user, then execute with whodb_platform_execute_behavior_ontology.`
 
 const descPlatformOntologyActionExecutions = `List recorded behavior action executions for one record, newest first, including status and result summary.`
 
-const descPlatformOntologyEmbeddingJobs = `List embedding backfill jobs for one ontology with progress and errors. Use after whodb_platform_action reembed and before whodb_platform_ontology_similar.`
+const descPlatformOntologyEmbeddingJobs = `List embedding backfill jobs for one ontology with progress and errors. Use after whodb_platform_reembed_ontology and before whodb_platform_ontology_similar.`
 
-const descPlatformTransformPreview = `Run a transform graph without saving it and return the resulting rows. This executes the graph's script, AI and function nodes, so it needs write access. Use to validate a graph before whodb_platform_create transform or whodb_platform_action run. Results are capped by the MCP --max-rows setting.`
+const descPlatformTransformPreview = `Run a transform graph without saving it and return the resulting rows. This executes the graph's script, AI and function nodes, so it needs write access. Use to validate a graph before whodb_platform_create_transform or whodb_platform_run_transform. Results are capped by the MCP --max-rows setting.`
 
 const descPlatformAddOntologyRecords = `Add many rows to a hosted ontology in one call.
 

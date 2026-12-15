@@ -70,7 +70,7 @@ func isTerminalTransformRunStatus(status string) bool {
 }
 
 func platformTransformWaitToolDefinition() *mcp.Tool {
-	return &mcp.Tool{Name: "whodb_platform_transform_wait", Description: "Wait for a real hosted transform run to reach success or failure. Use the run id returned by whodb_platform_action and keep the timeout bounded.", Annotations: platformReadOnlyAnnotations("Wait For Hosted Transform Run")}
+	return &mcp.Tool{Name: "whodb_platform_transform_wait", Description: "Wait for a real hosted transform run to reach success or failure. Use the run id returned by whodb_platform_run_transform and keep the timeout bounded.", Annotations: platformReadOnlyAnnotations("Wait For Hosted Transform Run")}
 }
 
 // PlatformFunctionRunsInput is the input for the whodb_platform_function_runs tool.

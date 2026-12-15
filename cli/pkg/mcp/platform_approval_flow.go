@@ -266,7 +266,7 @@ func platformApprovalAnswer(ctx context.Context, req *mcp.CallToolRequest) (hand
 	if action == nil {
 		return true, nil, ConfirmOutput{Error: "this write is no longer pending: it expired, was rejected or withdrawn, or already ran"}, nil
 	}
-	if (action.ApprovalTool != "" && req.Params.Name != action.ApprovalTool) || !matchesNamedWrite(req.Params.Name, action) {
+	if ((action.ApprovalTool != "" || platformPolicyFromContext(ctx).namedOnly) && req.Params.Name != action.ApprovalTool) || !matchesNamedWrite(req.Params.Name, action) {
 		return true, nil, ConfirmOutput{Error: "confirmation token belongs to another operation"}, nil
 	}
 	confirm := func() (bool, *mcp.CallToolResult, any, error) {
@@ -298,7 +298,7 @@ func platformApprovalAnswer(ctx context.Context, req *mcp.CallToolRequest) (hand
 			}
 			return confirm()
 		case answer.Action == "cancel":
-			return true, nil, platformPendingNotice(token, action), nil
+			return true, nil, platformPendingNotice(ctx, token, action), nil
 		default:
 			state.DecidePendingApproval(action.AccountID, token, false)
 			return true, nil, ConfirmOutput{Message: "The user rejected this write. Nothing was changed."}, nil
@@ -310,12 +310,15 @@ func platformApprovalAnswer(ctx context.Context, req *mcp.CallToolRequest) (hand
 	if answer, ok := req.Params.InputResponses["open"].(*mcp.ElicitResult); ok && answer.Action == "accept" {
 		return true, platformContinueRequest(token), nil, nil
 	}
-	return true, nil, platformPendingNotice(token, action), nil
+	return true, nil, platformPendingNotice(ctx, token, action), nil
 }
 
 // platformPendingNotice tells the assistant the write is still waiting, so it
 // can confirm after the user approves on the page.
-func platformPendingNotice(token string, action *PendingPlatformAction) ConfirmOutput {
+func platformPendingNotice(ctx context.Context, token string, action *PendingPlatformAction) ConfirmOutput {
+	if platformPolicyFromContext(ctx).namedOnly {
+		return ConfirmOutput{Message: fmt.Sprintf("After the user approves %q in WhoDB, call %s with confirmation_token %s.", action.Summary, action.ApprovalTool, token)}
+	}
 	return ConfirmOutput{Message: fmt.Sprintf("The write %q is still waiting for approval on the WhoDB approvals page. After the user approves it there, call whodb_platform_confirm with token %s.", action.Summary, token)}
 }
 

@@ -82,7 +82,9 @@ func TestPlatformMCP_RealQueryCompleteness(t *testing.T) {
 		partial bool
 	}{
 		{"grouped_partial", PlatformOntologyQueryInput{GroupBy: []string{"target_id"}, Metrics: []PlatformOntologyMetricInput{{Op: "count", As: "n"}}, ScanLimit: 2}, true},
-		{"empty_partial", PlatformOntologyQueryInput{Where: map[string]any{"id": "00000000-0000-4000-8000-000000000000"}, ScanLimit: 2}, true},
+		// Equality can eliminate all candidates before the scan. Use a
+		// post-scan filter so an empty page still carries a partial warning.
+		{"empty_partial", PlatformOntologyQueryInput{Where: map[string]any{"id": map[string]any{"contains": "no-match"}}, ScanLimit: 2}, true},
 		{"exact_scan_boundary", PlatformOntologyQueryInput{ScanLimit: 3}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -93,6 +95,9 @@ func TestPlatformMCP_RealQueryCompleteness(t *testing.T) {
 			}
 			var data platformapi.DatasetQueryResult
 			liveDecodeData(t, out.Data, &data)
+			if tc.name == "empty_partial" && (len(data.Rows) != 0 || data.Total != 0) {
+				t.Fatalf("expected an empty result, got %d rows and total %d", len(data.Rows), data.Total)
+			}
 			if data.Partial == nil || *data.Partial != tc.partial || data.ScannedRows == nil || *data.ScannedRows != 3 {
 				t.Fatalf("completeness = %#v; want partial=%v, scannedRows=3", data, tc.partial)
 			}

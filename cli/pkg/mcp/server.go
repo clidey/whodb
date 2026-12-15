@@ -103,6 +103,7 @@ type ServerOptions struct {
 // SecurityOptions contains runtime security settings for query execution
 type SecurityOptions struct {
 	hosted              bool
+	namedOnly           bool
 	PlatformPolicy      *PlatformPolicy
 	ToolEnablement      *ToolEnablement
 	ReadOnly            bool
@@ -1308,7 +1309,7 @@ func jsonResource(uri string, value any) (*mcp.ReadResourceResult, error) {
 
 func platformGuideTools(secOpts *SecurityOptions) map[string]platformToolGuideTool {
 	toolByName := map[string]platformToolGuideTool{}
-	for _, tool := range platformToolDefinitions() {
+	for _, tool := range platformCatalogDefinitions(secOpts) {
 		if !platformDefinitionEnabled(tool, secOpts) {
 			continue
 		}
@@ -1575,7 +1576,7 @@ func platformDefinitionEnabled(tool *mcp.Tool, secOpts *SecurityOptions) bool {
 	if secOpts == nil {
 		secOpts = &SecurityOptions{ConfirmWrites: true}
 	}
-	if w, ok := namedWriteByName()[name]; ok && namedWriteFamilyDisabled(w, secOpts.ToolEnablement) {
+	if w, ok := lookupNamedWrite(name); ok && namedWriteFamilyDisabled(w, secOpts.ToolEnablement) {
 		return false
 	}
 	if secOpts.ToolEnablement != nil && !secOpts.ToolEnablement.isToolEnabled(name) {

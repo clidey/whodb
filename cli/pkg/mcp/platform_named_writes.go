@@ -25,6 +25,16 @@ var namedWriteByName = sync.OnceValue(func() map[string]platformapi.NamedWrite {
 	return writes
 })
 
+func lookupNamedWrite(name string) (platformapi.NamedWrite, bool) {
+	key := name
+	if name == "whodb_platform_delete_source_row" {
+		key = "whodb_platform_delete_source_object"
+	}
+	w, ok := namedWriteByName()[key]
+	w.Name = name
+	return w, ok
+}
+
 func namedWriteDefinition(w platformapi.NamedWrite) *mcp.Tool {
 	title := strings.ReplaceAll(strings.TrimPrefix(w.Name, "whodb_platform_"), "_", " ")
 	annotations := platformDestructiveAnnotations(title)
@@ -83,13 +93,21 @@ func namedWriteSchema(w platformapi.NamedWrite, allowConfirm bool) *jsonschema.S
 	}
 	schema := &jsonschema.Schema{Type: "object", Defs: defs, Properties: props, Required: required, AdditionalProperties: &jsonschema.Schema{Not: &jsonschema.Schema{}}}
 	if allowConfirm {
-		props["confirmation_token"] = &jsonschema.Schema{Type: "string", MinLength: new(1), Description: "Token returned by this operation for the approved write."}
-		schema.Required = nil
-		prepare := &jsonschema.Schema{Required: required, Not: &jsonschema.Schema{Required: []string{"confirmation_token"}}}
-		confirm := &jsonschema.Schema{Required: []string{"confirmation_token"}, Not: &jsonschema.Schema{AnyOf: []*jsonschema.Schema{{Required: []string{"id"}}, {Required: []string{"payload"}}, {Required: []string{"idempotency_key"}}}}}
-		schema.OneOf = []*jsonschema.Schema{prepare, confirm}
+		addConfirmationSchema(schema)
 	}
 	return schema
+}
+
+// Add workspace afterwards because it is valid on both branches.
+func addConfirmationSchema(schema *jsonschema.Schema) {
+	prepare := &jsonschema.Schema{Required: schema.Required, Not: &jsonschema.Schema{Required: []string{"confirmation_token"}}}
+	confirm := &jsonschema.Schema{Required: []string{"confirmation_token"}}
+	for _, key := range slices.Sorted(maps.Keys(schema.Properties)) {
+		confirm.AllOf = append(confirm.AllOf, &jsonschema.Schema{Not: &jsonschema.Schema{Required: []string{key}}})
+	}
+	schema.Properties["confirmation_token"] = &jsonschema.Schema{Type: "string", MinLength: new(1), Description: "Token returned by this operation for the approved write."}
+	schema.Required = nil
+	schema.OneOf = []*jsonschema.Schema{prepare, confirm}
 }
 
 // Use references for named input objects, including recursive filter expressions.
@@ -156,7 +174,11 @@ func writeFieldSchema(t string, types platformapi.WriteInputTypes, defs map[stri
 
 func registerNamedWrite(server *mcp.Server, tool *mcp.Tool, w platformapi.NamedWrite, opts *SecurityOptions) {
 	confirm := opts.ConfirmWrites && (opts.ToolEnablement == nil || opts.ToolEnablement.isToolEnabled("whodb_platform_confirm"))
-	tool.InputSchema = namedWriteSchema(w, confirm)
+	schema := namedWriteSchema(w, confirm)
+	if opts.namedOnly {
+		restrictNamedPayload(tool.Name, schema)
+	}
+	tool.InputSchema = schema
 	if !confirm {
 		tool.Description = w.Description
 	}
@@ -182,6 +204,6 @@ func namedWriteFamilyDisabled(w platformapi.NamedWrite, opts *ToolEnablement) bo
 }
 
 func matchesNamedWrite(name string, action *PendingPlatformAction) bool {
-	w, ok := namedWriteByName()[name]
+	w, ok := lookupNamedWrite(name)
 	return !ok || (action.Mutation == w.Spec.Mutation && action.Resource == w.Spec.Resource && action.Action == w.Spec.Action)
 }

@@ -151,6 +151,10 @@ func liveVerifyNamedWritePreviews(t *testing.T, ctx context.Context) {
 	if err = json.Unmarshal(data, &fixtures); err != nil {
 		t.Fatal(err)
 	}
+	// Exercise the same registry through the individual-operation catalog.
+	// Credential setup is covered with the authenticated browser links in
+	// the hosted integration suite. It never prepares an MCP write here.
+	individual := runtimeTestClient(t, NewNamedPlatformServer("test"))
 	for _, w := range platformapi.NamedWrites() {
 		fixture, ok := fixtures[w.Name]
 		if !ok {
@@ -158,6 +162,18 @@ func liveVerifyNamedWritePreviews(t *testing.T, ctx context.Context) {
 		}
 		delete(fixtures, w.Name)
 		liveNamedPreview(t, ctx, w.Name, fixture.Mutation, fixture.Args)
+		name := w.Name
+		switch name {
+		case "whodb_platform_create_ai_provider", "whodb_platform_create_secret", "whodb_platform_create_service_account_key_organization":
+			continue
+		case "whodb_platform_delete_source_object":
+			name = "whodb_platform_delete_source_row"
+		}
+		result := scopeCall(t, individual, name, fixture.Args)
+		token, _ := result["confirmation_token"].(string)
+		if result["confirmation_required"] != true || result["confirmation_action"] != fixture.Mutation || token == "" {
+			t.Fatalf("%s did not prepare %s: %v", name, fixture.Mutation, result["error"])
+		}
 	}
 	if len(fixtures) > 0 {
 		for name := range fixtures {

@@ -189,10 +189,22 @@ func platformStateFor(contexts ...context.Context) *PlatformState {
 // with the embedding application's version and without local database,
 // configuration or browser-capture tools.
 func NewPlatformServer(readOnly bool, applicationVersion string) *mcp.Server {
-	server := mcp.NewServer(&mcp.Implementation{Name: "whodb", Version: applicationVersion}, &mcp.ServerOptions{
-		Instructions: "This hosted connection uses the authenticated account on this host. Supply workspace {org, project} on each workspace call. Discover the catalog with tools/list and whodb://platform/schema. Read grants and writes depend on your authorization. Review the exact preview before confirming. Check pagination and completeness before drawing conclusions.",
-	})
-	options := &SecurityOptions{hosted: true, ReadOnly: readOnly, ConfirmWrites: true, SecurityLevel: SecurityLevelStandard, MaxRows: 100, QueryTimeout: 30 * time.Second,
+	return newPlatformServer(readOnly, applicationVersion, false)
+}
+
+// NewNamedPlatformServer exposes individual operations with same-tool approval
+// for clients that do not support generic dispatch or saved workflows.
+func NewNamedPlatformServer(applicationVersion string) *mcp.Server {
+	return newPlatformServer(false, applicationVersion, true)
+}
+
+func newPlatformServer(readOnly bool, applicationVersion string, namedOnly bool) *mcp.Server {
+	instructions := "This hosted connection uses the authenticated account on this host. Supply workspace {org, project} on each workspace call. Discover the catalog with tools/list and whodb://platform/schema. Read grants and writes depend on your authorization. Review the exact preview before confirming. Check pagination and completeness before drawing conclusions."
+	if namedOnly {
+		instructions = "Use tools/list to find individual WhoDB operations. Pass workspace {org, project} on each workspace call. Check pagination before drawing conclusions. Review each change separately. After WhoDB approval, finish a pending change with the same tool, workspace and confirmation_token. Verify the result before starting dependent changes."
+	}
+	server := mcp.NewServer(&mcp.Implementation{Name: "whodb", Version: applicationVersion}, &mcp.ServerOptions{Instructions: instructions})
+	options := &SecurityOptions{hosted: true, namedOnly: namedOnly, ReadOnly: readOnly, ConfirmWrites: true, SecurityLevel: SecurityLevelStandard, MaxRows: 100, QueryTimeout: 30 * time.Second,
 		ToolEnablement: &ToolEnablement{DisabledTools: []string{"whodb_platform_app_screenshot", "whodb_platform_session_use", "whodb_platform_session_clear"}}}
 	server.AddReceivingMiddleware(toolErrorMiddleware)
 	registerPlatformSurface(server, options)
@@ -337,6 +349,10 @@ func embeddedPlatformSetupStatus(ctx context.Context, requestID string) Platform
 func registerPlatformSurface(server *mcp.Server, options *SecurityOptions) {
 	server.AddReceivingMiddleware(platformPolicyMiddleware(options))
 	registerPlatformTools(server, options)
+	// The full manifest, recipes and prompts describe generic dispatch.
+	if options.namedOnly {
+		return
+	}
 	registerPlatformPrompts(server)
 	registerPlatformResources(server, options)
 }

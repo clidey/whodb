@@ -1125,7 +1125,7 @@ Prefer fields such as ["mimeType", "sizeBytes", "isTabular"] before requesting b
 
 const descPlatformFileInspect = `Inspect one hosted tabular file and infer promote-to-dataset column mappings.
 
-Use this before whodb_platform_action with resource "file" and action "promote_to_dataset". Prefer fields such as ["columns", "columnMapExample", "columnMapFlags"] first. Set include_rows only when sample row values are needed. The suggested mappings are convenience output; the hosted platform still validates promotion writes.`
+Use this before whodb_platform_promote_file_to_dataset. Prefer fields such as ["columns", "columnMapExample", "columnMapFlags"] first. Set include_rows only when sample row values are needed. The suggested mappings are convenience output; the hosted platform still validates promotion writes.`
 
 const descPlatformFileSearch = `Search files in the selected hosted project.`
 

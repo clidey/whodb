@@ -106,8 +106,18 @@ func TestPlatformCLI_AppCloneLargeAppLifecycle(t *testing.T) {
 	t.Logf("seeded %d files (%d bytes each) in %s", len(sourceFiles), cloneE2EFileBytes, time.Since(start).Round(time.Millisecond))
 
 	// The original failure: one AppFiles response for this app exceeds the cap.
-	if _, err := srcAPI.PlatformQuery(ctx, "AppFiles", map[string]any{"projectId": srcID, "appId": srcAppID}); err == nil || !strings.Contains(err.Error(), "exceeded 4 MiB") {
-		t.Fatalf("AppFiles error = %v, want the 4 MiB response cap to reproduce the original failure", err)
+	// AppFiles now has its own larger limit. Check that it returns the whole
+	// fixture and that the fixture still exceeds the general response limit.
+	whole, err := srcAPI.PlatformQuery(ctx, "AppFiles", map[string]any{"projectId": srcID, "appId": srcAppID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, ok := whole.([]any)
+	if !ok || len(files) != len(sourceFiles) {
+		t.Fatalf("AppFiles returned %d files, want %d", len(files), len(sourceFiles))
+	}
+	if body, err := json.Marshal(files); err != nil || len(body) <= 4<<20 {
+		t.Fatalf("AppFiles size = %d, want more than 4 MiB (error %v)", len(body), err)
 	}
 	// The paged read the MCP tool now uses returns every file.
 	if got := cloneE2EReadFiles(t, ctx, srcAPI, srcID, srcAppID); !reflect.DeepEqual(got, sourceFiles) {
@@ -215,7 +225,7 @@ func TestPlatformCLI_AppCloneLargeAppLifecycle(t *testing.T) {
 	cloneE2EShare(t, ctx, api(email, orgID, dstID), memberEmail, "editor", "project", dstID)
 	cloneE2EShare(t, ctx, api(email, orgID, srcID), memberEmail, "viewer", "app", srcAppID)
 	memberAPI := api(memberEmail, orgID, srcID)
-	_, err := memberAPI.PlatformMutation(ctx, "CloneApp", map[string]any{"projectId": srcID, "appId": srcAppID, "targetProjectId": dstID, "name": "Member Copy", "dryRun": true})
+	_, err = memberAPI.PlatformMutation(ctx, "CloneApp", map[string]any{"projectId": srcID, "appId": srcAppID, "targetProjectId": dstID, "name": "Member Copy", "dryRun": true})
 	if err == nil || !strings.Contains(err.Error(), dstCustomer) {
 		t.Fatalf("member clone error = %v, want a refusal naming ontology %s", err, dstCustomer)
 	}

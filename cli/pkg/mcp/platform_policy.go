@@ -81,9 +81,10 @@ func ValidatePlatformPolicy(p *PlatformPolicy) error {
 
 type platformPolicyKey struct{}
 type platformPolicyRequest struct {
-	policy *PlatformPolicy
-	write  bool
-	tool   string
+	namedOnly bool
+	policy    *PlatformPolicy
+	write     bool
+	tool      string
 }
 
 func platformPolicyFromContext(ctx context.Context) platformPolicyRequest {
@@ -160,7 +161,7 @@ func platformPolicyMiddleware(options *SecurityOptions) mcp.Middleware {
 				write = PlatformToolCallRequiresWrite(name, call.Params.Arguments, call.Params.RequestState)
 			}
 			ctx = context.WithValue(ctx, platformCatalogKey{}, catalog)
-			return next(context.WithValue(ctx, platformPolicyKey{}, platformPolicyRequest{policy: options.PlatformPolicy, write: write, tool: name}), method, req)
+			return next(context.WithValue(ctx, platformPolicyKey{}, platformPolicyRequest{namedOnly: options.namedOnly, policy: options.PlatformPolicy, write: write, tool: name}), method, req)
 		}
 	}
 }

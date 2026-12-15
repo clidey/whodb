@@ -590,11 +590,14 @@ func (o PlatformSourceRowsOutput) MarshalJSON() ([]byte, error) {
 }
 
 func registerPlatformTools(server *mcp.Server, secOpts *SecurityOptions) {
-	for _, tool := range platformToolDefinitions() {
+	for _, tool := range platformCatalogDefinitions(secOpts) {
 		if !platformDefinitionEnabled(tool, secOpts) {
 			continue
 		}
-		if w, ok := namedWriteByName()[tool.Name]; ok {
+		if secOpts.namedOnly && registerNamedCatalogTool(server, tool, secOpts) {
+			continue
+		}
+		if w, ok := lookupNamedWrite(tool.Name); ok {
 			registerNamedWrite(server, tool, w, secOpts)
 			continue
 		}
@@ -629,15 +632,15 @@ func registerPlatformTools(server *mcp.Server, secOpts *SecurityOptions) {
 			addPlatformTool(server, tool, createPlatformProjectsHandler())
 		case "whodb_platform_project_create":
 			if !secOpts.ReadOnly {
-				addPlatformTool(server, tool, createPlatformProjectCreateHandler(secOpts))
+				addPlatformOperation(server, tool, secOpts, createPlatformProjectCreateHandler(secOpts))
 			}
 		case "whodb_platform_project_rename":
 			if !secOpts.ReadOnly {
-				addPlatformTool(server, tool, createPlatformProjectRenameHandler(secOpts))
+				addPlatformOperation(server, tool, secOpts, createPlatformProjectRenameHandler(secOpts))
 			}
 		case "whodb_platform_project_delete":
 			if !secOpts.ReadOnly {
-				addPlatformTool(server, tool, createPlatformProjectDeleteHandler(secOpts))
+				addPlatformOperation(server, tool, secOpts, createPlatformProjectDeleteHandler(secOpts))
 			}
 		case "whodb_platform_source_types":
 			addPlatformTool(server, tool, createPlatformSourceTypesHandler())
@@ -655,18 +658,18 @@ func registerPlatformTools(server *mcp.Server, secOpts *SecurityOptions) {
 			if secOpts.ReadOnly {
 				tool.Annotations = platformReadOnlyAnnotations("Test Hosted Source Connection")
 			}
-			addPlatformTool(server, tool, createPlatformSourceTestHandler(secOpts.ReadOnly))
+			addPlatformOperation(server, tool, secOpts, createPlatformSourceTestHandler(secOpts.ReadOnly))
 		case "whodb_platform_source_create":
 			if !secOpts.ReadOnly {
-				addPlatformTool(server, tool, createPlatformSourceCreateHandler(secOpts))
+				addPlatformOperation(server, tool, secOpts, createPlatformSourceCreateHandler(secOpts))
 			}
 		case "whodb_platform_source_update":
 			if !secOpts.ReadOnly {
-				addPlatformTool(server, tool, createPlatformSourceUpdateHandler(secOpts))
+				addPlatformOperation(server, tool, secOpts, createPlatformSourceUpdateHandler(secOpts))
 			}
 		case "whodb_platform_source_delete":
 			if !secOpts.ReadOnly {
-				addPlatformTool(server, tool, createPlatformSourceDeleteHandler(secOpts))
+				addPlatformOperation(server, tool, secOpts, createPlatformSourceDeleteHandler(secOpts))
 			}
 		case "whodb_platform_pending":
 			if secOpts.ConfirmWrites {
@@ -2362,7 +2365,7 @@ func claimPendingPlatformAction(name, token string, contexts ...context.Context)
 	if !ok || !pendingActionOwnedByClient(action, contexts...) {
 		return nil, fmt.Errorf("confirmation token not found or expired")
 	}
-	if !matchesNamedWrite(name, action) {
+	if !matchesNamedWrite(name, action) || (len(contexts) > 0 && platformPolicyFromContext(contexts[0]).namedOnly && action.ApprovalTool != name) {
 		return nil, errors.New("confirmation token belongs to another operation")
 	}
 	if action.InFlight {
