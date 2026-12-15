@@ -89,7 +89,7 @@ npx @clidey/whodb
 
 ### From Source
 
-Requires Go 1.21+:
+Requires Go 1.27.5+:
 
 ```bash
 git clone https://github.com/clidey/whodb.git

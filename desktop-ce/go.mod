@@ -1,6 +1,6 @@
 module github.com/clidey/whodb/desktop-ce
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/clidey/whodb/core v0.0.0

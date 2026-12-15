@@ -10,7 +10,7 @@ in-code function APIs.
 go get github.com/clidey/whodb/sdk/packages/go
 ```
 
-Requires Go ≥ 1.27.4.
+Requires Go ≥ 1.27.5.
 
 ## Quickstart
 
