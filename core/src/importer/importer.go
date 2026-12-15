@@ -601,6 +601,9 @@ func Execute(plugin engine.PluginFunctions, config *engine.PluginConfig, request
 }
 
 func parseCSV(data []byte, options *FileOptions, maxRows int, enforceRowCap bool) (*ParsedFile, error) {
+	// Excel's "CSV UTF-8" format prefixes the file with a BOM, which would become part of the first header.
+	data = bytes.TrimPrefix(data, []byte{0xef, 0xbb, 0xbf})
+
 	delimiter := ""
 	if options.Delimiter != nil {
 		delimiter = *options.Delimiter
