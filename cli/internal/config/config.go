@@ -243,7 +243,7 @@ func ResetPathsForTesting() {
 	config.ResetConfigPath()
 }
 
-// InstallID returns this install's anonymous analytics identifier, a random
+// InstallID returns this install's pseudonymous analytics identifier, a random
 // UUID persisted in the CLI config directory. It identifies the install, not
 // the user or machine; deleting the config resets it.
 func InstallID() string {

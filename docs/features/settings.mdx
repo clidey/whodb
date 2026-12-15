@@ -38,7 +38,11 @@ Choose whether the condition builder opens in a popover or a larger sheet. Use t
 
 ## Integrations and privacy
 
-Review the integration controls provided by your build. Under **Privacy**, use the telemetry control to choose the available reporting preference.
+Review the integration controls provided by your build. Under **Privacy**, builds with optional reporting let you choose product analytics and error reports separately for this browser. Both start off. Turning a choice off stops future requests and removes its local ID. Builds without reporting show a paused setting.
+
+The CLI and TUI require `WHODB_CLI_ANALYTICS_ENABLED=true`. MCP requires its own `WHODB_MCP_ANALYTICS_ENABLED=true`. The `--no-analytics` flag and applicable disable settings override opt-in. These preferences are independent of the installation heartbeat.
+
+If you run WhoDB yourself, expand **How can I share installation statistics?** under **Privacy** for the [installation reporting instructions](/installation#optional-installation-reporting). Opening the instructions leaves reporting off unless the operator has already enabled it.
 
 Browser settings are local preferences. They are not a shared team configuration or a way to change deployment policy. Server profiles, logs, session persistence, and request limits are configured by the person running WhoDB. See [server configuration](/installation#common-environment-variables) for those settings.
 

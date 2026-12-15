@@ -38,6 +38,7 @@ import (
 
 	"github.com/posthog/posthog-go/v2"
 
+	"github.com/clidey/whodb/core/src/env"
 	"github.com/clidey/whodb/core/src/log"
 )
 
@@ -66,6 +67,10 @@ type Config struct {
 	// SuppressClientLogs disables PostHog background logger output. Useful for
 	// short-lived CLIs where network failures should stay silent.
 	SuppressClientLogs bool
+	// ProductConsent must verify the current request before runtime reporting.
+	// Server and desktop builds without a verified consent source stay paused.
+	ProductConsent func(context.Context) bool
+	heartbeatOnly  bool
 }
 
 // Metadata stores request-scoped attributes that are useful for analytics enrichment.
@@ -108,6 +113,37 @@ func SetDistinctIDResolver(resolver func(ctx context.Context) string) {
 	distinctIDResolver = resolver
 }
 
+// Keep every SDK request on the configured origin, including redirected batches.
+type relayTransport struct {
+	origin string
+}
+
+func (t relayTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.Method != http.MethodPost || req.URL.EscapedPath() != "/i/v1/analytics/events" ||
+		req.URL.Scheme+"://"+req.URL.Host != t.origin || req.URL.User != nil || req.Response != nil {
+		return nil, errors.New("analytics request outside relay")
+	}
+	return http.DefaultTransport.RoundTrip(req)
+}
+
+// InitializeRuntime limits server and desktop reporting to the startup policy.
+// A browser settings mutation must never turn on a paused server sender.
+func InitializeRuntime(config Config, allowProduct bool, startHeartbeat func()) error {
+	allowProduct = allowProduct && config.ProductConsent != nil
+	allowHeartbeat := startHeartbeat != nil && config.Edition == "ce"
+	if !allowProduct && !allowHeartbeat {
+		return nil
+	}
+	config.heartbeatOnly = !allowProduct
+	if err := Initialize(config); err != nil {
+		return err
+	}
+	if allowHeartbeat {
+		startHeartbeat()
+	}
+	return nil
+}
+
 // Initialize prepares the global PostHog client. It is safe to invoke multiple
 // times: calls while a client is active are no-ops, and calling it after
 // Shutdown configures a new client.
@@ -120,8 +156,17 @@ func Initialize(config Config) error {
 
 	enabled.Store(false)
 
+	// Empty endpoints fall back to the SDK's default. Only the relay and
+	// local test receivers may receive batches.
+	if config.Host != env.PosthogHost {
+		u, err := url.Parse(config.Host)
+		if config.Environment != "test" || err != nil || u.Scheme != "http" || u.User != nil || !net.ParseIP(u.Hostname()).IsLoopback() || config.Host != "http://"+u.Host {
+			return errors.New("invalid analytics relay")
+		}
+	}
 	posthogConfig := posthog.Config{
-		Endpoint: config.Host,
+		Endpoint:  config.Host,
+		Transport: relayTransport{origin: config.Host},
 	}
 	if config.SuppressClientLogs {
 		posthogConfig.Logger = silentPosthogLogger{}
@@ -162,7 +207,7 @@ func Shutdown() {
 
 // SetEnabled toggles whether analytics events should be emitted.
 func SetEnabled(state bool) {
-	if state && !Configured() {
+	if state && (!Configured() || loadConfig().heartbeatOnly) {
 		enabled.Store(false)
 		return
 	}
@@ -172,6 +217,15 @@ func SetEnabled(state bool) {
 // Enabled reports whether analytics are currently active.
 func Enabled() bool {
 	return enabled.Load() && Configured()
+}
+
+func productAllowed(ctx context.Context) bool {
+	if !Enabled() {
+		return false
+	}
+	check := loadConfig().ProductConsent
+	// Direct clients such as CLI and MCP check their local opt-in before Initialize.
+	return check == nil || check(ctx)
 }
 
 // Configured reports whether a PostHog client has been configured successfully.
@@ -200,13 +254,21 @@ func MetadataFromContext(ctx context.Context) Metadata {
 
 // Capture emits a generic analytics event using the distinct id derived from the context.
 func Capture(ctx context.Context, event string, properties map[string]any) {
-	CaptureWithDistinctID(ctx, distinctIDFromContext(ctx), event, properties)
+	if productAllowed(ctx) {
+		capture(ctx, distinctIDFromContext(ctx), event, properties)
+	}
 }
 
 // CaptureWithDistinctID emits an analytics event using an explicit distinct id.
 func CaptureWithDistinctID(ctx context.Context, distinctID string, event string, properties map[string]any) {
+	if productAllowed(ctx) {
+		capture(ctx, distinctID, event, properties)
+	}
+}
+
+func capture(ctx context.Context, distinctID string, event string, properties map[string]any) {
 	distinctID = strings.TrimSpace(distinctID)
-	if !Enabled() || distinctID == "" {
+	if distinctID == "" {
 		return
 	}
 
@@ -240,7 +302,7 @@ func CaptureError(ctx context.Context, operation string, err error, properties m
 // IdentifyWithDistinctID associates user traits with a specific distinct id.
 func IdentifyWithDistinctID(ctx context.Context, distinctID string, traits map[string]any) {
 	distinctID = strings.TrimSpace(distinctID)
-	if !Enabled() || distinctID == "" {
+	if !productAllowed(ctx) || distinctID == "" {
 		return
 	}
 
@@ -257,7 +319,7 @@ func IdentifyWithDistinctID(ctx context.Context, distinctID string, traits map[s
 func IdentifyGroup(ctx context.Context, group GroupIdentity) {
 	group.Type = strings.TrimSpace(group.Type)
 	group.Key = strings.TrimSpace(group.Key)
-	if !Enabled() || group.Type == "" || group.Key == "" {
+	if !productAllowed(ctx) || group.Type == "" || group.Key == "" {
 		return
 	}
 

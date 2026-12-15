@@ -17,6 +17,7 @@
 package analytics
 
 import (
+	"encoding/json"
 	"os"
 	"runtime"
 	"time"
@@ -26,6 +27,7 @@ import (
 
 	"github.com/clidey/whodb/core/src/common/config"
 	"github.com/clidey/whodb/core/src/common/datadir"
+	"github.com/clidey/whodb/core/src/env"
 	"github.com/clidey/whodb/core/src/log"
 )
 
@@ -33,54 +35,99 @@ const (
 	heartbeatEvent    = "telemetry.heartbeat"
 	heartbeatInterval = 24 * time.Hour
 
-	// HeartbeatDisabledEnv disables the anonymous install heartbeat when set
+	// HeartbeatEnabledEnv requires explicit permission for installation measurement.
+	HeartbeatEnabledEnv = "WHODB_HEARTBEAT_ENABLED"
+
+	// HeartbeatDisabledEnv disables the installation heartbeat when set
 	// to "true". It does not affect the consent-gated product analytics.
 	HeartbeatDisabledEnv = "WHODB_HEARTBEAT_DISABLED"
 
-	telemetryConfigSection = "telemetry"
+	telemetryConfigSection = "telemetry-v2"
 )
-
-// telemetryConfig is the persisted telemetry section of the unified config file.
-type telemetryConfig struct {
-	InstallID string `json:"installId"`
-}
 
 // heartbeatDisabled reports whether the install heartbeat is switched off.
 // CI runs are always skipped: each CI job is a fresh container with a fresh
 // install id and would pollute install counts.
 func heartbeatDisabled() bool {
-	return os.Getenv(HeartbeatDisabledEnv) == "true" || os.Getenv("CI") == "true"
+	return os.Getenv(HeartbeatEnabledEnv) != "true" || os.Getenv(HeartbeatDisabledEnv) == "true" || os.Getenv("CI") == "true"
 }
 
-// InstallID returns the persisted anonymous install identifier so events other
-// than the heartbeat can share it. The CLI uses it as its analytics distinct
-// id instead of "anonymous"; it is a random UUID with no relation to the user.
+// InstallID returns a pseudonymous product identifier for opted-in CLI usage.
+// The separate installation heartbeat cannot be joined using this identifier.
 func InstallID(opts datadir.Options) string {
-	return installID(opts)
+	return installID(opts, "cli-analytics-v2")
 }
 
-// installID returns the persisted anonymous install identifier, creating and
-// persisting a new one on first run. It is a random UUID with no relation to
-// the machine or user; deleting the config file resets it.
-func installID(opts datadir.Options) string {
-	var section telemetryConfig
-	if err := config.ReadSection(telemetryConfigSection, &section, opts); err == nil && section.InstallID != "" {
-		return section.InstallID
+func storedID(fields config.RawConfig) string {
+	var id string
+	if json.Unmarshal(fields["installId"], &id) != nil {
+		return ""
 	}
-
-	section.InstallID = uuid.NewString()
-	if err := config.WriteSection(telemetryConfigSection, section, opts); err != nil {
-		log.WithError(err).Debug("Telemetry: unable to persist install id")
+	parsed, err := uuid.Parse(id)
+	if err != nil || parsed.Version() != 4 || parsed.Variant() != uuid.RFC4122 || parsed.String() != id {
+		return ""
 	}
-	return section.InstallID
+	return id
 }
 
-// sendHeartbeat enqueues one anonymous heartbeat event using the stable
+func installID(opts datadir.Options, sectionName string) string {
+	var existing config.RawConfig
+	if err := config.ReadSection(sectionName, &existing, opts); err == nil {
+		if id := storedID(existing); id != "" {
+			return id
+		}
+	}
+
+	// A simultaneous first start must not mint two identifiers. Never use
+	// arbitrary values from an edited config as outgoing identifiers.
+	var id string
+	err := config.EditSectionFields(sectionName, opts, func(fields config.RawConfig) error {
+		if id = storedID(fields); id != "" {
+			return nil
+		}
+		id = uuid.NewString()
+		fields["installId"] = json.RawMessage(`"` + id + `"`)
+		return nil
+	})
+	if err != nil {
+		log.Debug("Telemetry: unable to persist installation ID")
+		return ""
+	}
+	return id
+}
+
+func heartbeatOptions() datadir.Options {
+	return datadir.Options{AppName: "whodb", Development: env.IsDevelopment}
+}
+
+// PrepareHeartbeat applies the startup choice before the telemetry client is
+// considered. A restart without permission ends the current reporting period.
+func PrepareHeartbeat() func() {
+	if os.Getenv("CI") == "true" {
+		return nil
+	}
+	if !heartbeatDisabled() {
+		return startHeartbeat
+	}
+
+	opts := heartbeatOptions()
+	var fields config.RawConfig
+	if err := config.ReadSection(telemetryConfigSection, &fields, opts); err != nil {
+		log.Warn("Telemetry: unable to check for a previous installation ID")
+	} else if fields["installId"] != nil {
+		if err := config.PatchSection(telemetryConfigSection, config.RawConfig{"installId": nil}, opts); err != nil {
+			log.Warn("Telemetry: unable to remove the previous installation ID")
+		}
+	}
+	return nil
+}
+
+// sendHeartbeat enqueues one pseudonymous heartbeat event using the stable
 // install id, so unique installs, retention, and version adoption are
 // measurable over time. It intentionally bypasses the user-controlled
 // Enabled() gate and the request-metadata enrichment in buildProperties: the
 // heartbeat carries no request context, no person profile, and no IP, and is
-// governed solely by HeartbeatDisabledEnv.
+// governed by the separate heartbeat settings.
 func sendHeartbeat(id string, now time.Time) {
 	c := loadClient()
 	if c == nil {
@@ -92,6 +139,9 @@ func sendHeartbeat(id string, now time.Time) {
 	// some people genuinely run from source, so keep them countable but
 	// filterable.
 	cfg := loadConfig()
+	if cfg.Edition != "ce" {
+		return
+	}
 	version := cfg.AppVersion
 	if version == "" {
 		version = "dev"
@@ -104,9 +154,9 @@ func sendHeartbeat(id string, now time.Time) {
 		Set("os", runtime.GOOS).
 		Set("arch", runtime.GOARCH).
 		Set("source", cfg.Source).
-		// Anonymous event: no person profile is created or updated.
+		// Do not create or update a person profile.
 		Set("$process_person_profile", false).
-		// Discard the sender IP at ingestion; no geolocation is stored.
+		// Request IP suppression at ingestion.
 		Set("$ip", "")
 
 	message := posthog.Capture{
@@ -121,16 +171,19 @@ func sendHeartbeat(id string, now time.Time) {
 	}
 }
 
-// StartHeartbeat emits one anonymous install heartbeat immediately and then
-// every 24 hours for the lifetime of the process. It is a no-op when
+// startHeartbeat reports a CE installation at startup and then
+// every 24 hours only with WHODB_HEARTBEAT_ENABLED=true. It is a no-op when
 // WHODB_HEARTBEAT_DISABLED=true or when the PostHog client is not configured.
 // Call once after Initialize.
-func StartHeartbeat(opts datadir.Options) {
-	if heartbeatDisabled() || !Configured() {
+func startHeartbeat() {
+	if !Configured() || loadConfig().Edition != "ce" || heartbeatDisabled() {
 		return
 	}
 
-	id := installID(opts)
+	id := installID(heartbeatOptions(), telemetryConfigSection)
+	if id == "" {
+		return
+	}
 	sendHeartbeat(id, time.Now())
 
 	go func() {

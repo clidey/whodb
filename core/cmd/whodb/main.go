@@ -20,6 +20,7 @@ import (
 	_ "github.com/clidey/whodb/core/src/bamlinit" // Must be first - sets BAML env vars before native library loads
 
 	"github.com/clidey/whodb/core/graph"
+	"github.com/clidey/whodb/core/src/analytics"
 	"github.com/clidey/whodb/core/src/app"
 
 	// CE plugins — each registers itself via init()
@@ -37,5 +38,6 @@ func main() {
 	app.Run(app.AppConfig{
 		Schema:           graph.NewExecutableSchema(graph.Config{Resolvers: &graph.Resolver{}}),
 		AnalyticsEdition: "ce",
+		StartHeartbeat:   analytics.PrepareHeartbeat(),
 	}, staticFiles)
 }

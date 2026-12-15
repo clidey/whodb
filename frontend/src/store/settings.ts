@@ -17,7 +17,7 @@
 import type { PayloadAction} from '@reduxjs/toolkit';
 import {createSlice} from '@reduxjs/toolkit';
 import {settingsDefaults} from '../config/features';
-import {CONSENT_STORAGE_KEY} from '../config/posthog';
+import {getStoredConsentState} from '../config/posthog';
 import {type SupportedLanguage, DEFAULT_LANGUAGE} from '../utils/languages';
 
 type ISettingsState = {
@@ -42,21 +42,9 @@ type ISettingsState = {
     sidebarOpen: boolean;
 }
 
-const getInitialMetricsEnabled = (): boolean => {
-    if (typeof window === 'undefined') {
-        return true;
-    }
-
-    const consent = window.localStorage.getItem(CONSENT_STORAGE_KEY);
-    if (consent === 'denied') {
-        return false;
-    }
-    return true;
-};
-
 const getInitialState = (): ISettingsState => {
     return {
-        metricsEnabled: getInitialMetricsEnabled(),
+        metricsEnabled: getStoredConsentState() === 'granted',
         newUIEnabled: settingsDefaults.newUIEnabled ?? false,
         storageUnitView: 'card',
         fontSize: 'medium',

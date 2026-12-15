@@ -41,6 +41,9 @@ services:
     environment:
       - PORT=8080
       - WHODB_LOG_LEVEL=info
+      # Optional installation reports via PostHog. See below before enabling.
+      # - WHODB_HEARTBEAT_ENABLED=true
+      # - XDG_DATA_HOME=/data
       # Optional: keeps the encryption key out of /data.
       # Generate once with: openssl rand -hex 32
       - WHODB_ENCRYPTION_KEY=replace_with_openssl_rand_hex_32
@@ -54,6 +57,14 @@ services:
 volumes:
   whodb-data:
 ```
+
+### Optional installation reporting
+
+Installation reports help us decide which versions and platforms to support. They're off by default. The Community Edition server or desktop app sends a persistent random installation ID, version, development build flag, edition, operating system, CPU architecture and server or desktop source to PostHog through the Clidey relay at startup and every 24 hours. You can leave product analytics and error reports off.
+
+To opt in, set `WHODB_HEARTBEAT_ENABLED=true` and restart. In the Compose example above, uncomment both reporting lines before starting the container. With `docker run`, add `-e WHODB_HEARTBEAT_ENABLED=true -e XDG_DATA_HOME=/data -v whodb-data:/data` before the image name. The named volume keeps the ID across container replacements. Use a separate volume per installation.
+
+To stop reporting and clear the local ID, remove `WHODB_HEARTBEAT_ENABLED` or set `WHODB_HEARTBEAT_DISABLED=true`, then restart with the same configuration directory and volume. A later opt-in creates a new ID. This does not erase past reports.
 
 ### Older CPUs
 
@@ -167,6 +178,8 @@ Choose the desktop app when you want to work locally with native file dialogs an
 | `WHODB_LOG_FORMAT` | Set to `json` for JSON logs; unset for the default text format | `text` |
 | `WHODB_LOG_FILE` | Redirect non-HTTP logs to a file. `default` means `/var/log/whodb/whodb.log` | unset |
 | `WHODB_ACCESS_LOG_FILE` | Redirect HTTP access logs to a file. `default` means `/var/log/whodb/whodb.access.log` | unset |
+| `WHODB_HEARTBEAT_ENABLED` | Opt in to Community Edition installation reporting at startup and every 24 hours. The server or desktop app sends a persistent random installation ID, build details and platform through the Clidey relay, independently of product analytics. | `false` |
+| `WHODB_HEARTBEAT_DISABLED` | Override the opt-in and disable installation reporting. | `false` |
 | `WHODB_AUDIT_LOG_FILE` | Append-only NDJSON log of audited actions such as logins, data reads and changes. Request telemetry is excluded. `default` means `/var/log/whodb/whodb.audit.log` | unset |
 | `WHODB_ALLOWED_ORIGINS` | Comma-separated CORS allowlist | unset |
 | `WHODB_BASE_PATH` | URL path prefix for bundled web deployments, such as `/whodb` | unset |

@@ -21,6 +21,7 @@ import (
 
 	"github.com/clidey/whodb/core/graph"
 	"github.com/clidey/whodb/core/src"
+	"github.com/clidey/whodb/core/src/analytics"
 	"github.com/clidey/whodb/desktop-common"
 
 	// CE plugins — each registers itself via init().
@@ -39,10 +40,11 @@ var assets embed.FS
 
 func main() {
 	common.RunApp(common.RunConfig{
-		Edition: "ce",
-		Title:   "WhoDB Community",
-		Assets:  assets,
-		Schema:  graph.NewExecutableSchema(graph.Config{Resolvers: &graph.Resolver{}}),
+		Edition:        "ce",
+		StartHeartbeat: analytics.PrepareHeartbeat(),
+		Title:          "WhoDB Community",
+		Assets:         assets,
+		Schema:         graph.NewExecutableSchema(graph.Config{Resolvers: &graph.Resolver{}}),
 		InitializeEngine: func() {
 			src.InitializeEngine()
 		},

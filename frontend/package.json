@@ -77,7 +77,7 @@
     "oxlint": "oxlint src/",
     "oxlint:fix": "oxlint --fix src/",
     "typecheck": "tsc -p tsconfig.ce.json --noEmit",
-    "test:analytics": "node scripts/run-analytics-tests.mjs",
+    "test:analytics": "node scripts/run-analytics-tests.mjs && pnpm test:posthog",
     "test:not-found": "node scripts/run-not-found-tests.mjs",
     "test:chat-decisions": "node scripts/run-chat-decision-tests.mjs",
     "test:posthog": "node --experimental-vm-modules --test scripts/posthog.test.mjs"

@@ -189,7 +189,11 @@ func init() {
 		if cmd.Name() == "__complete" {
 			return
 		}
-		initAnalytics()
+		// MCP has its own opt-in and flags. Do not create a CLI identity first.
+		if cmd == mcpServeCmd {
+			return
+		}
+		initAnalytics(cmd)
 	}
 
 	// Disable Cobra's default completion command; we provide our own with install support
@@ -199,7 +203,7 @@ func init() {
 	rootCmd.Flags().String("profile", "", "load a named connection profile")
 	rootCmd.PersistentFlags().Bool("debug", false, "enable debug mode")
 	rootCmd.PersistentFlags().Bool("no-color", false, "disable colored output")
-	rootCmd.PersistentFlags().Bool("no-analytics", false, "disable anonymous usage analytics")
+	rootCmd.PersistentFlags().Bool("no-analytics", false, "disable optional usage analytics")
 	rootCmd.PersistentFlags().Bool("no-update-check", false, "disable update check notifications")
 
 	viper.BindPFlag("profile", rootCmd.Flags().Lookup("profile"))
@@ -217,7 +221,7 @@ func initClientName() {
 	platformapi.SetClientName("whodb-cli/" + version.Version)
 }
 
-func initAnalytics() {
+func initAnalytics(cmd *cobra.Command) {
 	// Skip analytics if disabled via flag or env
 	if shouldSkipStartupSideEffects() || viper.GetBool("no-analytics") || os.Getenv(identity.Current().AnalyticsDisabledEnv) == "true" {
 		return
@@ -227,22 +231,25 @@ func initAnalytics() {
 	_ = analytics.Initialize(version.Version)
 
 	// Track CLI startup with the command being run
-	analytics.TrackCLIStartup(context.Background(), startupCommandName())
+	analytics.TrackCLIStartup(context.Background(), startupCommandName(cmd))
 }
 
 func shouldSkipStartupSideEffects() bool {
 	return isTrivialInvocation(os.Args[1:])
 }
 
-func startupCommandName() string {
-	command := firstNonFlagArg(os.Args[1:])
-	if command == "" {
-		if startTUI || viper.GetString("profile") != "" {
-			return "tui"
-		}
-		return "platform"
+// Use the registered command name. Positional arguments and flag values can contain user data.
+func startupCommandName(cmd *cobra.Command) string {
+	for cmd.Parent() != nil && cmd.Parent() != rootCmd {
+		cmd = cmd.Parent()
 	}
-	return command
+	if cmd != rootCmd {
+		return cmd.Name()
+	}
+	if startTUI || viper.GetString("profile") != "" {
+		return "tui"
+	}
+	return "platform"
 }
 
 func isTrivialInvocation(args []string) bool {

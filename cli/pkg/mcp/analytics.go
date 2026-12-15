@@ -25,37 +25,18 @@ import (
 
 // AnalyticsConfig holds MCP analytics configuration.
 type AnalyticsConfig struct {
-	// Enabled controls whether analytics are active. Default: true
+	// Enabled permits checking the separate MCP analytics opt-in.
 	Enabled bool
 	// AppVersion is the CLI version for tracking.
 	AppVersion string
 }
 
-// InitializeAnalytics sets up PostHog analytics for the MCP server.
-// Analytics are enabled by default and can be disabled via:
-// - WHODB_MCP_ANALYTICS_DISABLED=true environment variable
-// - --no-analytics flag
+// InitializeAnalytics checks every disable switch before creating an installation ID.
 func InitializeAnalytics(cfg *AnalyticsConfig) error {
-	if cfg == nil {
-		cfg = &AnalyticsConfig{Enabled: true}
+	if cfg == nil || !cfg.Enabled || os.Getenv("WHODB_MCP_ANALYTICS_DISABLED") == "true" {
+		return nil
 	}
-
-	// Check environment variable override (MCP-specific)
-	if os.Getenv("WHODB_MCP_ANALYTICS_DISABLED") == "true" {
-		cfg.Enabled = false
-	}
-
-	// Initialize the shared analytics package
-	if err := analytics.Initialize(cfg.AppVersion); err != nil {
-		return err
-	}
-
-	// Apply MCP-specific enabled state
-	if !cfg.Enabled {
-		analytics.SetEnabled(false)
-	}
-
-	return nil
+	return analytics.InitializeMCP(cfg.AppVersion)
 }
 
 // ShutdownAnalytics flushes pending events and closes the analytics client.
@@ -82,10 +63,9 @@ func TrackServerStart(ctx context.Context, transport string, securityMode string
 }
 
 // TrackError captures an MCP error event.
-func TrackError(ctx context.Context, toolName, requestID, operation string, errMsg string) {
+func TrackError(ctx context.Context, toolName, _, operation string, errMsg string) {
 	analytics.TrackError(ctx, operation, &mcpError{msg: errMsg}, map[string]any{
-		"tool_name":  toolName,
-		"request_id": requestID,
+		"tool_name": toolName,
 	})
 }
 

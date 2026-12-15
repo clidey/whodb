@@ -113,7 +113,9 @@ var AIEndpointBlockedCIDRs = strings.TrimSpace(os.Getenv("WHODB_AI_ENDPOINT_BLOC
 var ApplicationVersion string
 
 var PosthogAPIKey = "phc_hbXcCoPTdxm5ADL8PmLSYTIUvS6oRWFM2JAK8SMbfnH" // #nosec G101 -- PostHog project keys are public ingestion identifiers.
-var PosthogHost = "https://us.i.posthog.com"
+
+// PosthogHost is the shared telemetry relay for server, desktop and CLI senders.
+const PosthogHost = "https://z.clidey.com"
 
 // IsAWSProviderEnabled controls whether AWS provider functionality is available.
 // disabled by default for now until official release

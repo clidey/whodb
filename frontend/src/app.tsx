@@ -14,13 +14,13 @@
  * limitations under the License.
  */
 
-import {useMutation, useQuery} from "@apollo/client/react";
+import {useQuery} from "@apollo/client/react";
 import {Toaster} from "@clidey/ux";
-import {SettingsConfigDocument, UpdateSettingsDocument} from '@graphql';
+import {SettingsConfigDocument} from '@graphql';
 import {Suspense, useEffect} from "react";
 import {createPortal} from "react-dom";
 import {Route, Routes} from "react-router-dom";
-import {getStoredConsentState, optInUser, optOutUser, resetAnalyticsIdentity} from "./config/posthog";
+import {getStoredConsentState, onConsentChange} from "./config/posthog";
 import {getRoutes, PrivateRoute, PublicRoutes} from './config/routes';
 import {getRegisteredPublicRoutes, getRegisteredScopedRoutes, getScopedLayout} from './config/route-registry';
 import {NavigateToDefault} from "./pages/chat/default-chat-route";
@@ -38,7 +38,6 @@ import {healthCheckService} from "./services/health-check";
 import {ServerDownOverlay, DatabaseDownOverlay} from "./components/health/health-overlays";
 import {HealthActions} from "./store/health";
 import {PageTitleUpdater} from "./hooks/use-page-title";
-import {getEdition} from "./config/edition";
 import {LoadingPage} from "./components/loading";
 import {LanguageSwitchOverlay} from "./components/language-switch";
 import {useTranslation} from "./hooks/use-translation";
@@ -46,15 +45,12 @@ import {SourceImport} from "./components/source-import";
 
 export const App = () => {
     const {t} = useTranslation('common');
-    const [updateSettings] = useMutation(UpdateSettingsDocument);
     const {data: settingsConfigData} = useQuery(SettingsConfigDocument);
     const dispatch = useAppDispatch();
-  const metricsEnabled = useAppSelector(state => state.settings.metricsEnabled);
   const authStatus = useAppSelector(state => state.auth.status);
   const serverStatus = useAppSelector(state => state.health.serverStatus);
   const settingsConfig = settingsConfigData?.SettingsConfig;
   const newUIEnabled = settingsDefaults.newUIEnabled === true || settingsConfig?.EnableNewUI === true;
-  const telemetryRequired = getEdition() === 'ee';
 
   // Apply UI customization settings
   useThemeCustomization();
@@ -81,69 +77,11 @@ export const App = () => {
   }, [dispatch, newUIEnabled]);
 
   useEffect(() => {
-      if (telemetryRequired) {
-          if (!metricsEnabled) {
-              dispatch(SettingsActions.setMetricsEnabled(true));
-          }
-          void optInUser();
-          return;
-      }
-
-      const consent = getStoredConsentState();
-
-      if (consent === 'denied' && metricsEnabled) {
-          dispatch(SettingsActions.setMetricsEnabled(false));
-          return;
-      }
-
-      if (consent === 'granted' && !metricsEnabled) {
-          dispatch(SettingsActions.setMetricsEnabled(true));
-          return;
-      }
-
-      if (consent === 'unknown') {
-          return;
-      }
-
-      if (!metricsEnabled) {
-          void optOutUser();
-          return;
-      }
-
-      void optInUser();
-  }, [metricsEnabled, dispatch, telemetryRequired]);
-
-  useEffect(() => {
-        if (telemetryRequired) {
-            return;
-        }
-
-        const consent = getStoredConsentState();
-        if (consent !== 'granted') {
-            if (!metricsEnabled || consent === 'denied') {
-                resetAnalyticsIdentity().catch(() => undefined);
-            }
-            return;
-        }
-
-        if (!metricsEnabled) {
-            resetAnalyticsIdentity().catch(() => undefined);
-        }
-  }, [metricsEnabled, telemetryRequired]);
-
-  useEffect(() => {
-    if (telemetryRequired || authStatus !== 'logged-in') {
-      return;
-    }
-
-    void updateSettings({
-      variables: {
-        newSettings: {
-          MetricsEnabled: String(metricsEnabled)
-        }
-      }
-    });
-  }, [authStatus, updateSettings, metricsEnabled, telemetryRequired]);
+      // Persisted UI settings are a projection of the choice, never a source of permission.
+      const sync = () => dispatch(SettingsActions.setMetricsEnabled(getStoredConsentState() === 'granted'));
+      sync();
+      return onConsentChange(sync);
+  }, [dispatch]);
 
   // Start health check service when user logs in, stop when they log out
 

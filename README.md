@@ -53,6 +53,8 @@ docker run --rm -it -p 8080:8080 -v whodb-data:/data clidey/whodb
 
 Then open [http://localhost:8080](http://localhost:8080) and enter your database connection details. The `whodb-data` volume keeps your connections when the container is updated or replaced.
 
+Want to help us decide which versions and platforms to support? [Optional installation reports](docs/installation.mdx#optional-installation-reporting) share build and platform details with PostHog using a persistent random installation ID. They're off by default and independent of product analytics.
+
 Want to look around first? Try the [live demo](https://demo.whodb.com/) or watch the [video walkthrough](https://youtu.be/hnAQcYYzcLo).
 
 ## What you can do

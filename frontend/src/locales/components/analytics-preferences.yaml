@@ -1,0 +1,12 @@
+en_US:
+  product: Optional product analytics
+  productDetails: "Help us prioritise improvements by sharing screen visits and feature usage with PostHog. Reports use a random ID for this browser and exclude SQL, query results and passwords."
+  diagnostics: Optional error reports
+  diagnosticsDetails: "Send the type of application error, version and platform to PostHog with a separate random ID. Error messages and stack traces are excluded."
+  paused: "Product analytics and error reports are off for this browser."
+  privacy: Privacy policy
+  choiceTitle: "Help improve {appName}!"
+  choiceMessage: "Share usage data to help us prioritise new features and fixes."
+  choiceDetails: "Change anytime in settings."
+  allowAnalytics: Allow analytics
+  declineAnalytics: Decline

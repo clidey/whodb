@@ -30,8 +30,8 @@ All senders (web, backend, CLI, desktop) share one PostHog project, so events mu
 - Consent lives in `frontend/src/config/posthog.tsx`; use its exports and never read or write the consent localStorage key directly.
 
 ## Install heartbeat
-- `telemetry.heartbeat` (`core/src/analytics/heartbeat.go`) deliberately bypasses `Enabled()` and `buildProperties()`. Its payload is fixed (`build_edition`, `app_version`, `dev_build`, `os`, `arch`, `source`, no IP, no person profile); add nothing to it. It is skipped when `CI=true` and disabled by `WHODB_HEARTBEAT_DISABLED=true` (documented in `docs/installation.mdx`).
-- Its install UUID is also used by CLI and MCP analytics, so it is linkable; don't describe it as unlinkable.
+- `telemetry.heartbeat` (`core/src/analytics/heartbeat.go`) deliberately bypasses `Enabled()` and `buildProperties()`. Its payload is fixed (`build_edition`, `app_version`, `dev_build`, `os`, `arch`, `source`, no IP, no person profile); add nothing to it. Only CE server and desktop entry points call `PrepareHeartbeat()`. Require `WHODB_HEARTBEAT_ENABLED=true`, skip CI and honour `WHODB_HEARTBEAT_DISABLED=true` (documented in `docs/installation.mdx`).
+- The installation UUID is pseudonymous. Keep it separate from CLI/MCP analytics, retire it on withdrawal and never join it to activity. Legacy releases shared a UUID.
 
 ## Verify
 - Go tests in `core/src/analytics/` and `pnpm test:analytics` in `frontend/`. Locally, events echo to `window.__WHODB_ANALYTICS_DEBUG__` when remote analytics is off.

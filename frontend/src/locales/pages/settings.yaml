@@ -4,6 +4,10 @@ en_US:
   appearanceDescription: How WhoDB looks on this device.
   behaviorDescription: Defaults for grids and menus.
   privacyDescription: What WhoDB sends us, and how to turn it off.
+  installationReports: How can I share installation statistics?
+  installationReportsPurpose: "Help us decide which versions and platforms to support. These reports are off by default and separate from browser analytics. At startup and every 24 hours, WhoDB sends PostHog a persistent random installation ID and build and platform details."
+  installationReportsSetup: "To opt in, set this environment variable and restart the server or desktop app."
+  installationReportsWithdrawal: "Remove the setting and restart to stop reporting and clear the local ID."
   appearanceSection: Appearance
   gridSection: Grid
   generalSection: General

@@ -125,7 +125,7 @@ bind address. Run whodb mcp setup inspect for saved targets and restrictions.`,
 			cancel()
 		}()
 
-		// Initialize analytics (enabled by default); failure is non-fatal.
+		// Initialise optional analytics only after MCP flags have been parsed.
 		_ = whodbmcp.InitializeAnalytics(&whodbmcp.AnalyticsConfig{
 			Enabled:    !mcpNoAnalytics,
 			AppVersion: version.Version,
@@ -267,7 +267,7 @@ func init() {
 
 	// Analytics flags
 	mcpServeCmd.Flags().BoolVar(&mcpNoAnalytics, "no-analytics", false,
-		"Disable anonymous usage analytics (can also set WHODB_MCP_ANALYTICS_DISABLED=true)")
+		"Disable optional usage analytics (can also set WHODB_MCP_ANALYTICS_DISABLED=true)")
 
 	_ = mcpServeCmd.RegisterFlagCompletionFunc("write-mode", cobra.FixedCompletions([]string{"confirm", "read-only", "allow"}, cobra.ShellCompDirectiveNoFileComp))
 	mcpServeCmd.MarkFlagsMutuallyExclusive("write-mode", "safe-mode")
