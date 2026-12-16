@@ -58,7 +58,7 @@ func generateChatTitleImpl(c ctx.Context, input model.GenerateChatTitleInput) (*
 
 // ceGenerateChatTitle generates a chat title using BAML
 func ceGenerateChatTitle(c ctx.Context, input model.GenerateChatTitleInput) (*model.GenerateChatTitleResponse, error) {
-	log.Debugf("Generate Chat Title: Started with query=%s, model=%s", input.Query, input.Model)
+	log.Debugf("Generate Chat Title: Started (query_bytes=%d)", len(input.Query))
 
 	// Handle very short or unclear inputs - return empty to keep default name
 	query := strings.TrimSpace(input.Query)
@@ -137,7 +137,7 @@ func ceGenerateChatTitle(c ctx.Context, input model.GenerateChatTitleInput) (*mo
 		title = title[:50]
 	}
 
-	log.Debugf("Generate Chat Title: Generated title=%s", title)
+	log.Debugf("Generate Chat Title: Generated title (bytes=%d)", len(title))
 
 	return &model.GenerateChatTitleResponse{
 		Title: title,

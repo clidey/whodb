@@ -25,6 +25,10 @@ For a database-path check, use a representative low-cost read from the backend's
 
 Choose file paths writable by the WhoDB process. Use your deployment's logging system to collect and rotate them. Restrict access to logs because errors and operational context can contain sensitive information.
 
+The built-in HTTP access log records method, route template, status and duration. It omits the host, client address and query string. Requests without a matched route use `unmatched`. A reverse proxy or cloud gateway may collect request data separately.
+
+Application logs replace error text with categories, types or database SQLSTATE codes where available. For troubleshooting, keep the operation name, source type, status and timing. Review output before sharing it, even at the default level.
+
 Different logs answer different questions. HTTP access logs show requests, application logs help diagnose failures, and the audit destination covers supported audited actions. Do not treat one as proof of every action performed directly against the database.
 
 ## Investigate an alert

@@ -85,16 +85,10 @@ func ConfigureConnectionPool(db *gorm.DB) error {
 	return nil
 }
 
-// GetGormLogConfig returns the GORM logger level based on the environment log level setting.
+// GetGormLogConfig disables the independent GORM writer at every level.
+// Its warnings and errors can include interpolated SQL outside the app logger.
 func GetGormLogConfig() logger.LogLevel {
-	switch log.GetLevel() {
-	case "warning":
-		return logger.Warn
-	case "error":
-		return logger.Error
-	default:
-		return logger.Silent
-	}
+	return logger.Silent
 }
 
 // WithConnection manages the database connection lifecycle for an operation.
@@ -135,8 +129,8 @@ func WithConnection[T any](config *engine.PluginConfig, dbFn DBCreationFunc, ope
 	db, err := getOrCreateConnection(config, dbFn)
 	if err != nil {
 		log.WithFields(map[string]any{
-			"conn_id": connIdentifier(config),
-			"error":   err.Error(),
+			"engine": config.Credentials.Type,
+			"error":  err,
 		}).Warn("WithConnection FAILED to get connection")
 		var zero T
 		return zero, err

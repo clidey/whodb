@@ -88,7 +88,7 @@ func (p *GormPlugin) GetPrimaryKeyColumns(db *gorm.DB, schema string, tableName 
 
 	if err != nil {
 		// Primary keys might not exist, which is ok - return empty array
-		log.Debug(fmt.Sprintf("No primary keys found for table %s.%s: %v", schema, tableName, err))
+		log.WithError(err).Debug("No primary keys found for table")
 		return primaryKeys, nil
 	}
 	defer func() { _ = rows.Close() }()

@@ -63,7 +63,7 @@ func (p *GormPlugin) CreateStorageUnit(config *engine.PluginConfig, schema strin
 
 		// codeql[go/sql-injection]: AddStorageUnit intentionally executes user-authored DDL for the requested table definition.
 		if err := db.Exec(createTableQuery).Error; err != nil {
-			log.WithError(err).Error(fmt.Sprintf("Failed to create table %s.%s with query: %s", schema, definition.Name, createTableQuery))
+			log.WithError(err).Error("Failed to create table")
 			return false, err
 		}
 		return true, nil
