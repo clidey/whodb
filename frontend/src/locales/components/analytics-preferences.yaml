@@ -3,6 +3,9 @@ en_US:
   productDetails: "Help us prioritise improvements by sharing screen visits and feature usage with PostHog. Reports use a random ID for this browser and exclude SQL, query results and passwords."
   diagnostics: Optional error reports
   diagnosticsDetails: "Send the type of application error, version and platform to PostHog with a separate random ID. Error messages and stack traces are excluded."
+  crashes: Send crash reports
+  crashDetails: "Send the crash type, app version, platform and up to eight WhoDB stack frames to PostHog to help us fix crashes. No error messages, file paths or persistent identifiers."
+  crashPaused: "Crash reporting is unavailable in this build or with your current privacy settings."
   paused: "Product analytics and error reports are off for this browser."
   privacy: Privacy policy
   choiceTitle: "Help improve {appName}!"

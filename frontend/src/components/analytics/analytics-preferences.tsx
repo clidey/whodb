@@ -16,7 +16,7 @@
 
 import {useSyncExternalStore} from 'react';
 import {Label, Switch} from '@clidey/ux';
-import {analyticsChoiceAvailable, getStoredConsentState, onConsentChange, setAnalyticsChoice} from '@/config/posthog';
+import {analyticsChoiceAvailable, getStoredConsentState, hasCrashReporting, onConsentChange, setAnalyticsChoice} from '@/config/posthog';
 import {useTranslation} from '@/hooks/use-translation';
 import {ExternalLink} from '@/utils/external-links';
 
@@ -25,6 +25,7 @@ export function AnalyticsPreferences({showPrivacyLink = true}: {showPrivacyLink?
     const {t} = useTranslation('components/analytics-preferences');
     const product = useSyncExternalStore(onConsentChange, () => getStoredConsentState('product'));
     const diagnostics = useSyncExternalStore(onConsentChange, () => getStoredConsentState('diagnostics'));
+    const crashes = useSyncExternalStore(onConsentChange, () => getStoredConsentState('crashes'));
     const available = analyticsChoiceAvailable();
     return (
         <>
@@ -44,6 +45,16 @@ export function AnalyticsPreferences({showPrivacyLink = true}: {showPrivacyLink?
                     </div>
                     <Switch id="settings-diagnostics" checked={diagnostics === 'granted'}
                             onCheckedChange={enabled => { setAnalyticsChoice('diagnostics', enabled); }}/>
+                </div>
+            )}
+            {hasCrashReporting() && (
+                <div className="flex justify-between gap-4">
+                    <div>
+                        <Label htmlFor="settings-crashes">{t('crashes')}</Label>
+                        <p className="text-sm text-muted-foreground">{available ? t('crashDetails') : t('crashPaused')}</p>
+                    </div>
+                    <Switch id="settings-crashes" disabled={!available} checked={crashes === 'granted'}
+                            onCheckedChange={enabled => { setAnalyticsChoice('crashes', enabled); }}/>
                 </div>
             )}
             {showPrivacyLink && <ExternalLink href="https://whodb.com/privacy">{t('privacy')}</ExternalLink>}

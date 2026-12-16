@@ -19,12 +19,13 @@ import {ANALYTICS_EVENTS} from './analytics-events';
 import {sanitizeAnalyticsProperties, type AnalyticsRuntimeContext} from './analytics-sanitize';
 
 type ConsentState = 'granted' | 'denied' | 'unknown';
-type Purpose = 'product' | 'diagnostics';
-type Receipt = {version: 2; purpose: Purpose; grantedAt: number; id: string};
+const purposes = ['product', 'diagnostics', 'crashes'] as const;
+type Purpose = typeof purposes[number];
+type Receipt = {version: 2; purpose: Purpose; grantedAt: number; id?: string};
 
 /** Legacy grants could be automatic. Only an explicit versioned choice authorises reporting. */
 export const CONSENT_STORAGE_KEY = 'whodb.analytics.consent';
-const keys = {product: CONSENT_STORAGE_KEY, diagnostics: 'whodb.analytics.diagnostics'};
+const keys = {product: CONSENT_STORAGE_KEY, diagnostics: 'whodb.analytics.diagnostics', crashes: 'whodb.analytics.crashes'};
 const denied = new Set<Purpose>();
 const requests = new Map<Purpose, AbortController>();
 const listeners = new Set<() => void>();
@@ -114,7 +115,7 @@ function readChoice(purpose: Purpose): Receipt | 'denied' | null {
         const receipt = JSON.parse(raw);
         if (receipt?.version === 2 && receipt.purpose === purpose &&
             Number.isSafeInteger(receipt.grantedAt) && receipt.grantedAt > 0 &&
-            typeof receipt.id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(receipt.id)) {
+            (purpose === 'crashes' ? receipt.id === undefined : typeof receipt.id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(receipt.id))) {
             return receipt;
         }
     } catch {
@@ -144,7 +145,7 @@ export function onConsentChange(listener: () => void): () => void {
 
 if (typeof window !== 'undefined') {
     window.addEventListener('storage', event => {
-        for (const purpose of ['product', 'diagnostics'] as const) {
+        for (const purpose of purposes) {
             if (event.key === null || event.key === keys[purpose]) {
                 denied.delete(purpose);
                 invalidate(purpose);
@@ -155,11 +156,12 @@ if (typeof window !== 'undefined') {
 
 /** Record an explicit choice. Refusal takes effect even when storage fails. */
 export function setAnalyticsChoice(purpose: Purpose, allowed: boolean): void {
-    if (allowed && !analyticsChoiceAvailable()) return;
+    if (allowed && (!analyticsChoiceAvailable() || (purpose === 'crashes' && !hasCrashReporting()))) return;
     denied.add(purpose);
     try {
         if (allowed) {
-            const receipt: Receipt = {version: 2, purpose, grantedAt: Date.now(), id: crypto.randomUUID()};
+            const receipt: Receipt = {version: 2, purpose, grantedAt: Date.now(),
+                ...(purpose === 'crashes' ? {} : {id: crypto.randomUUID()})};
             window.localStorage.setItem(keys[purpose], JSON.stringify(receipt));
             denied.delete(purpose);
         } else {
@@ -178,7 +180,7 @@ export function setAnalyticsChoice(purpose: Purpose, allowed: boolean): void {
 
 /** Forget optional grants on sign-out without undoing a refusal. */
 export function clearAnalyticsGrants(): void {
-    for (const purpose of ['product', 'diagnostics'] as const) {
+    for (const purpose of purposes) {
         if (readChoice(purpose) === 'denied') continue;
         try {
             window.localStorage.removeItem(keys[purpose]);
@@ -213,16 +215,20 @@ export function initializeAnalytics(): void {
 
 // Explicit capture avoids automatic page URLs, DOM events, cookies, replay, flags
 // and persisted SDK queues. No fallback host, redirects or retries after withdrawal.
-async function send(purpose: Purpose, event: string, properties?: Record<string, unknown>) {
+async function send(purpose: Exclude<Purpose, 'crashes'>, event: string, properties?: Record<string, unknown>) {
     if (!analyticsChoiceAvailable()) return;
     const receipt = readChoice(purpose);
-    if (!receipt || receipt === 'denied') return;
+    if (!receipt || receipt === 'denied' || !receipt.id) return;
     const safe = sanitizeAnalyticsProperties(properties, analyticsRuntimeContext());
     if (isE2ETest()) {
         const debug = window as typeof window & {__WHODB_ANALYTICS_DEBUG__?: unknown[]};
         (debug.__WHODB_ANALYTICS_DEBUG__ ??= []).push({kind: 'event', name: event, properties: safe});
         return;
     }
+    await deliver(purpose, event, receipt.id, safe);
+}
+
+async function deliver(purpose: Purpose, event: string, distinctId: string, safe: Record<string, unknown>) {
     const controller = requests.get(purpose) ?? new AbortController();
     requests.set(purpose, controller);
     try {
@@ -230,7 +236,7 @@ async function send(purpose: Purpose, event: string, properties?: Record<string,
             method: 'POST', credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer',
             signal: controller.signal, headers: {'Content-Type': 'application/json'},
             body: JSON.stringify({
-                api_key: posthogKey, event, distinct_id: receipt.id,
+                api_key: posthogKey, event, distinct_id: distinctId,
                 properties: {...safe, $geoip_disable: true, $process_person_profile: false},
             }),
         });
@@ -270,3 +276,58 @@ export const setDeploymentName = (name: string) => {
 export const setMobileAppPlatform = (platform: MobileAppPlatform | null) => {
     mobileAppPlatform = platform;
 };
+
+type CrashSource = {take: (since: number) => Promise<unknown>};
+let crashSourceAvailable = false;
+export const hasCrashReporting = () => crashSourceAvailable;
+
+/** A separate local receipt authorises only OS crash summaries since the last explicit grant.
+ * Zero disables capture and discards pending frames. Never reuse an analytics identifier. */
+export function installCrashReporting(source: CrashSource, version: string): void {
+    const platform = mobileAppPlatform;
+    if (!platform || crashSourceAvailable || !/^\d{1,5}\.\d{1,5}\.\d{1,5}$/.test(version)) return;
+    crashSourceAvailable = true;
+    let generation = 0;
+    let previous: number | undefined;
+    let collecting = false;
+    const current = () => {
+        const grant = readChoice('crashes');
+        return remoteAnalyticsAllowed() && grant && grant !== 'denied' ? grant.grantedAt : 0;
+    };
+    async function collect(refresh = false) {
+        const since = current();
+        if (previous === since && (!refresh || collecting || !since)) return;
+        previous = since;
+        collecting = true;
+        const turn = ++generation;
+        try {
+            const report = await source.take(since);
+            if (!since || turn !== generation || since !== current() || !report || typeof report !== 'object') return;
+            const {kind, frames} = report as {kind?: unknown; frames?: unknown};
+            if (kind !== 'crash' && !(platform === 'android' && kind === 'native_crash')) return;
+            const pattern = platform === 'ios' ? /^WhoDB\+\d{1,10}$/ :
+                /^com\.clidey\.whodb\.app\.[a-zA-Z0-9_$.]{1,120}:\d{1,7}$/;
+            const appFrames = Array.isArray(frames) ? frames.slice(0, 8).filter(frame =>
+                typeof frame === 'string' && pattern.test(frame)) : [];
+            await deliver('crashes', 'mobile_app.crashed', crypto.randomUUID(), {
+                platform, app_version: version, crash_type: kind, app_frames: appFrames,
+            });
+        } catch {
+            // No retry queue. An unsupported bridge must never block the app.
+        } finally {
+            if (turn === generation) collecting = false;
+        }
+    }
+    // Never resurrect a grant from before a paused build or browser privacy signal.
+    const stored = readChoice('crashes');
+    if (!remoteAnalyticsAllowed() && !isE2ETest() && stored && stored !== 'denied') {
+        setAnalyticsChoice('crashes', false);
+    }
+    onConsentChange(() => { void collect(); });
+    window.addEventListener('online', () => { void collect(true); });
+    window.addEventListener('pageshow', () => { void collect(true); });
+    window.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') void collect(true);
+    });
+    void collect();
+}

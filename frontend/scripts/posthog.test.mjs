@@ -182,3 +182,78 @@ test('disabled builds, UAT, local hosts and E2E never send, even with existing c
         assert.equal(h.context.window.__WHODB_ANALYTICS_DEBUG__?.length ?? 0, options.e2e ? 2 : 0);
     }
 });
+
+test('mobile crash reporting needs its own grant, strips everything else and aborts on withdrawal', async () => {
+    const h = await harness();
+    const grants = [];
+    const reports = {take: async since => { grants.push(since); return {kind: 'crash', message: 'sensitive', frames: ['WhoDB+123', '/private/path', 'Other+89']}; }};
+    h.api.setMobileAppPlatform('ios');
+    h.api.installCrashReporting(reports, '1.2.3');
+    h.api.setAnalyticsChoice('product', true);
+    h.api.setAnalyticsChoice('diagnostics', true);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(grants.filter(Boolean), []);
+    assert.equal(h.captured.length, 0);
+    h.api.setAnalyticsChoice('crashes', true);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(h.captured.length, 1);
+    const first = h.captured[0];
+    assert.equal(first.event, 'mobile_app.crashed');
+    assert.equal(first.url, 'https://z.clidey.com/i/v0/e/');
+    assert.equal(first.options.credentials, 'omit');
+    assert.equal(first.options.redirect, 'error');
+    assert.equal(first.options.referrerPolicy, 'no-referrer');
+    assert.deepEqual(first.properties, {
+        platform: 'ios', app_version: '1.2.3', crash_type: 'crash', app_frames: ['WhoDB+123'],
+        $geoip_disable: true, $process_person_profile: false,
+    });
+    assert.ok(first.distinct_id);
+    assert.ok(![...h.storage.values()].join('').includes(first.distinct_id));
+    h.api.setAnalyticsChoice('crashes', false);
+    assert.equal(first.options.signal.aborted, true);
+    assert.equal(grants.at(-1), 0);
+    assert.equal(h.api.getStoredConsentState('product'), 'granted');
+    h.api.setAnalyticsChoice('crashes', true);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.notEqual(h.captured[1].distinct_id, first.distinct_id);
+    h.api.clearAnalyticsGrants();
+    assert.equal(grants.at(-1), 0);
+});
+
+test('no crash delivery after withdrawal, in paused builds or with unexpected native data', async () => {
+    for (const options of [{ enabled: false }, { host: 'localhost' }, { e2e: true }, {}]) {
+        const h = await harness(options);
+        h.api.setMobileAppPlatform('android');
+        let finish;
+        const reports = {take: since => since ? new Promise(resolve => { finish = resolve; }) : Promise.resolve(null)};
+        h.api.installCrashReporting(reports, '1.2.3');
+        h.api.setAnalyticsChoice('crashes', true);
+        if (Object.keys(options).length) assert.equal(finish, undefined);
+        else {
+            h.api.setAnalyticsChoice('crashes', false);
+            finish({kind: 'crash'});
+            h.api.setAnalyticsChoice('crashes', true);
+            finish('private SQL and account details');
+        }
+        await new Promise(resolve => setImmediate(resolve));
+        assert.equal(h.captured.length, 0);
+    }
+});
+
+test('paused builds, privacy signals and old receipts cannot restore a native grant', async () => {
+    for (const reason of ['paused', 'privacy', 'old', 'wrong-purpose']) {
+        const h = await harness({enabled: reason !== 'paused'});
+        if (reason === 'privacy') h.context.navigator = {globalPrivacyControl: true};
+        const key = 'whodb.analytics.crashes';
+        const prior = {version: 2, purpose: reason === 'wrong-purpose' ? 'product' : 'crashes', grantedAt: Date.now()};
+        h.storage.set(key, reason === 'old' ? 'granted' : JSON.stringify(prior));
+        const calls = [];
+        h.api.setMobileAppPlatform('android');
+        h.api.installCrashReporting({take: async since => { calls.push(since); return {kind: 'crash'}; }}, '1.2.3');
+        h.context.navigator = {};
+        h.listeners.online();
+        await new Promise(resolve => setImmediate(resolve));
+        assert.deepEqual(calls, [0]);
+        assert.equal(h.captured.length, 0);
+    }
+});
