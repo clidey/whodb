@@ -46,7 +46,7 @@ const runtimeAppType = () => isDesktopApp() ? 'desktop' : mobileAppPlatform ? 'm
 const runtimePlatform = () => isDesktopApp() ? 'wails' : mobileAppPlatform ?? 'browser';
 let remoteAnalyticsHostAllowlist: readonly string[] | null = null;
 
-const posthogKey = "phc_hbXcCoPTdxm5ADL8PmLSYTIUvS6oRWFM2JAK8SMbfnH";
+const posthogKey = "phc_sX6xWXFJLfbdT2E79kXedGXYAj7Ex5kWcVbMDGeAbNBj";
 // Keep clearing storage from the retired SDK after the ingestion project changes.
 const legacyStorageKey = 'ph_phc_hbXcCoPTdxm5ADL8PmLSYTIUvS6oRWFM2JAK8SMbfnH_posthog';
 const apiHost = "https://z.clidey.com";
