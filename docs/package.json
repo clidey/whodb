@@ -6,7 +6,7 @@
     "dev": "dory dev",
     "check": "dory check",
     "build": "dory check && dory build && node scripts/check-build.mjs",
-    "build:pages": "node scripts/build-pages.mjs",
+    "build:pages": "pnpm build && node scripts/build-pages.mjs",
     "preview": "dory preview"
   },
   "devDependencies": {

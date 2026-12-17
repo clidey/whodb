@@ -33,7 +33,7 @@ export const ContactUsPage: FC = () => {
                         <div className="ce-settings-contact-list">
                             <div><span className="ce-settings-contact-icon"><WhoDBChatIcon name="mail" /></span><div><strong>{t('emailTitle')}</strong><small>{t('emailAddress')} · {t('emailDescription')}</small></div><Button size="sm" onClick={() => { window.location.href = `mailto:${t('emailAddress')}`; }} data-testid="contact-email">{t('writeToUs')}</Button></div>
                             <div><span className="ce-settings-contact-icon"><WhoDBChatIcon name="globe" /></span><div><strong>{t('communityTitle')}</strong><small>{t('communityDescription')}</small></div><Button size="sm" variant="outline" data-testid="github-issue-button" onClick={(e) => { void openExternalLink('https://github.com/clidey/whodb/issues', e); }}>{t('submitIssue')}</Button></div>
-                            <div><span className="ce-settings-contact-icon"><WhoDBChatIcon name="file-text" /></span><div><strong>{t('docsTitle')}</strong><small>{t('docsDescription')}</small></div><Button size="sm" variant="outline" onClick={(e) => { void openExternalLink('https://docs.whodb.com', e); }}>{t('readDocs')}</Button></div>
+                            <div><span className="ce-settings-contact-icon"><WhoDBChatIcon name="file-text" /></span><div><strong>{t('docsTitle')}</strong><small>{t('docsDescription')}</small></div><Button size="sm" variant="outline" onClick={(e) => { void openExternalLink('https://docs.whodb.com/community', e); }}>{t('readDocs')}</Button></div>
                         </div>
                         <p className="ce-settings-contact-note">{t('urgentNote')} <code>{t('urgentLabel')}</code> {t('urgentNoteEnd')}</p>
                     </div>

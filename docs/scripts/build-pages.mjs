@@ -1,38 +1,34 @@
-import { execFileSync } from 'node:child_process';
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
-import { tmpdir } from 'node:os';
-import { basename, dirname, join } from 'node:path';
+// Temporary bridge for existing bookmarks. Deploy manually once Community is live.
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const root = fileURLToPath(new URL('../', import.meta.url));
-const require = createRequire(import.meta.url);
-const dory = join(dirname(require.resolve('@clidey/dory/package.json')), 'bin/dist/dory.js');
-const workspace = mkdtempSync(join(tmpdir(), 'whodb-pages-'));
-const output = join(root, '..', 'dist', 'docs-pages');
-const excluded = new Set(['node_modules', 'dist', '.git']);
-
-try {
-  cpSync(root, workspace, {
-    recursive: true,
-    filter: source => !excluded.has(basename(source)) && !basename(source).startsWith('.env'),
-  });
-  const configPath = join(workspace, 'dory.json');
-  const config = JSON.parse(readFileSync(configPath, 'utf8'));
-  config.url = 'https://clidey.github.io';
-  config.basePath = '/whodb';
-  writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`);
-
-  for (const command of ['check', 'build']) {
-    execFileSync(process.execPath, [dory, command], { cwd: workspace, stdio: 'inherit' });
-  }
-  execFileSync(process.execPath, [join(root, 'scripts/check-build.mjs'), join(workspace, 'dist')], {
-    stdio: 'inherit',
-  });
-  writeFileSync(join(workspace, 'dist/.nojekyll'), '');
-  rmSync(output, { recursive: true, force: true });
-  cpSync(join(workspace, 'dist'), output, { recursive: true });
-  console.log(`GitHub Pages site ready in ${output}`);
-} finally {
-  rmSync(workspace, { recursive: true, force: true });
+const docs = fileURLToPath(new URL('../', import.meta.url));
+const output = join(docs, '../dist/docs-pages');
+const site = 'https://docs.whodb.com/community';
+const sitemap = readFileSync(join(docs, 'dist/sitemap.xml'), 'utf8');
+const routes = new Set(['/']);
+for (const [, href] of sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)) {
+  const path = new URL(href).pathname;
+  if (!/^\/[a-z0-9_-]+(?:\/[a-z0-9_-]+)*$/i.test(path)) throw new Error('Unexpected Community path ' + path);
+  routes.add(path);
 }
+if (!routes.has('/introduction') || !routes.has('/installation')) throw new Error('Incomplete Community sitemap');
+rmSync(output, { recursive: true, force: true });
+for (const route of routes) {
+  const target = site + route;
+  const directory = join(output, route);
+  mkdirSync(directory, { recursive: true });
+  writeFileSync(join(directory, 'index.html'), `<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>WhoDB Community documentation has moved</title>
+<link rel="canonical" href="${target}">
+<script>location.replace(${JSON.stringify(target)} + location.search + location.hash)</script>
+<meta http-equiv="refresh" content="0;url=${target}">
+</head><body><a href="${target}">Open the WhoDB Community documentation</a></body></html>
+`);
+}
+writeFileSync(join(output, '.nojekyll'), '');
+writeFileSync(join(output, '404.html'), `<!doctype html><html lang="en"><title>Documentation page not found</title>
+<a href="${site}/">Browse the WhoDB Community manual</a></html>`);
+console.log(`Built ${routes.size} redirect pages in ${output}`);

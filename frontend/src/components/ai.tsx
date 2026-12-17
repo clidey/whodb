@@ -588,7 +588,7 @@ export const AIProvider: FC<ReturnType<typeof useAI> & {
     }, [dispatch, externalModelName, externalModelToken, externalModelType, getAIModels, handleAIModelsError, markProviderAvailable, markProviderUnavailable, t]);
 
     const handleOpenDocs = useCallback(() => {
-        window.open("https://docs.whodb.com/ai/introduction", "_blank");
+        window.open("https://docs.whodb.com/community/ai/introduction", "_blank");
     }, []);
 
     const handleClear = useCallback(() => {

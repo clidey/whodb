@@ -151,7 +151,7 @@ function Main {
     Write-Host "  $InstallName mcp      # Run as MCP server"
     Write-Host "  $InstallName --help   # Show help"
     Write-Host ""
-    Write-Host "Documentation: https://docs.whodb.com/cli"
+    Write-Host "Documentation: https://docs.whodb.com/community/features/cli-and-mcp"
 }
 
 # Run main function
