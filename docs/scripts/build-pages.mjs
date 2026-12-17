@@ -15,8 +15,9 @@ for (const [, href] of sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)) {
 }
 if (!routes.has('/introduction') || !routes.has('/installation')) throw new Error('Incomplete Community sitemap');
 rmSync(output, { recursive: true, force: true });
+routes.add('/resources/enterprise-edition');
 for (const route of routes) {
-  const target = site + route;
+  const target = site + (route === '/resources/enterprise-edition' ? '/guides/move-to-platform' : route);
   const directory = join(output, route);
   mkdirSync(directory, { recursive: true });
   writeFileSync(join(directory, 'index.html'), `<!doctype html>
