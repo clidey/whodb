@@ -64,8 +64,21 @@ func platformLookupKey(parts ...string) string {
 	return strings.Join(parts, "\x00")
 }
 
-// manifest returns the host's platform manifest, fetching it at most once per
-// TTL. The manifest is the same for every signed-in user of a host.
+func (c *platformLookupCache) configureManifest(ctx context.Context, host string, client *platformapi.Client) error {
+	manifest, err := c.manifest(ctx, host, client.PlatformManifest)
+	if err != nil {
+		return err
+	}
+	client.SetPlatformManifest(manifest)
+	// Bypass the TTL on schema drift. PlatformManifest also updates the client
+	// before it rebuilds the failed query for its single retry.
+	client.SetManifestRefresher(func(ctx context.Context, current *platformapi.Client) (*platformapi.PlatformManifest, error) {
+		return c.refreshManifest(ctx, host, current.PlatformManifest)
+	})
+	return nil
+}
+
+// The manifest is the same for every signed-in user of a host.
 func (c *platformLookupCache) manifest(ctx context.Context, host string, fetch func(context.Context) (*platformapi.PlatformManifest, error)) (*platformapi.PlatformManifest, error) {
 	c.mu.Lock()
 	entry, ok := c.manifests[host]
@@ -74,6 +87,10 @@ func (c *platformLookupCache) manifest(ctx context.Context, host string, fetch f
 	if fresh {
 		return entry.value, nil
 	}
+	return c.refreshManifest(ctx, host, fetch)
+}
+
+func (c *platformLookupCache) refreshManifest(ctx context.Context, host string, fetch func(context.Context) (*platformapi.PlatformManifest, error)) (*platformapi.PlatformManifest, error) {
 	manifest, err := fetch(ctx)
 	if err != nil {
 		return nil, err

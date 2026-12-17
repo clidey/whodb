@@ -1774,11 +1774,9 @@ func loadHostedPlatformToolSession(ctx context.Context) (*platformToolSession, e
 	if err != nil {
 		return nil, err
 	}
-	manifest, err := platformLookups.manifest(ctx, hostURL, client.PlatformManifest)
-	if err != nil {
+	if err := platformLookups.configureManifest(ctx, hostURL, client); err != nil {
 		return nil, fmt.Errorf("cannot load hosted WhoDB platform manifest: %w", err)
 	}
-	client.SetPlatformManifest(manifest)
 	session := &platformToolSession{Host: *host, Client: client}
 	if scope.Org != "" {
 		session.Host.DefaultOrgID, session.Host.DefaultOrgName = "", ""
