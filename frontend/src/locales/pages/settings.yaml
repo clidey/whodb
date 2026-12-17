@@ -181,6 +181,10 @@ ar_AE:
   defaultPageSizeDescription: "الصفوف المعروضة قبل الانتقال إلى الصفحة التالية."
   languageDescription: "اللغة المستخدمة في جميع أنحاء WhoDB."
   databaseSchemaTerminologyDescription: "الاسم المستخدم لمساحة الاسم في الشريط الجانبي."
+  installationReports: "كيف يمكنني مشاركة إحصائيات التثبيت؟"
+  installationReportsPurpose: "ساعدنا في تحديد الإصدارات والأنظمة الأساسية التي سيتم دعمها. يتم إيقاف تشغيل هذه التقارير بشكل افتراضي ومنفصلة عن تحليلات المتصفح. عند بدء التشغيل وكل 24 ساعة، يرسل WhoDB PostHog تثبيتًا عشوائيًا مستمرًا ID وتفاصيل البناء والنظام الأساسي."
+  installationReportsSetup: "للاشتراك، قم بتعيين متغير البيئة هذا وأعد تشغيل الخادم أو تطبيق سطح المكتب."
+  installationReportsWithdrawal: "قم بإزالة الإعداد وأعد التشغيل لإيقاف إعداد التقارير ومسح ID المحلي."
 
 de_DE:
   telemetryTitle: "Telemetrie und Leistungsmetriken"
@@ -271,6 +275,10 @@ de_DE:
   defaultPageSizeDescription: "Zeilen werden angezeigt, bevor zur nächsten Seite gewechselt wird."
   languageDescription: "Im gesamten WhoDB verwendete Sprache."
   databaseSchemaTerminologyDescription: "Name, der für den Namespace in der Seitenleiste verwendet wird."
+  installationReports: "Wie kann ich Installationsstatistiken teilen?"
+  installationReportsPurpose: "Helfen Sie uns bei der Entscheidung, welche Versionen und Plattformen unterstützt werden sollen. Diese Berichte sind standardmäßig deaktiviert und von der Browseranalyse getrennt. Beim Start und alle 24 Stunden sendet WhoDB PostHog eine dauerhafte zufällige Installation ID sowie Build- und Plattformdetails."
+  installationReportsSetup: "Um sich anzumelden, legen Sie diese Umgebungsvariable fest und starten Sie den Server oder die Desktop-App neu."
+  installationReportsWithdrawal: "Entfernen Sie die Einstellung und starten Sie neu, um die Meldung zu stoppen und das lokale ID zu löschen."
 
 el_GR:
   telemetryTitle: "Τηλεμετρία και μετρήσεις απόδοσης"
@@ -361,6 +369,10 @@ el_GR:
   defaultPageSizeDescription: "Οι σειρές εμφανίζονται πριν μεταβείτε στην επόμενη σελίδα."
   languageDescription: "Γλώσσα που χρησιμοποιείται σε WhoDB."
   databaseSchemaTerminologyDescription: "Όνομα που χρησιμοποιείται για τον χώρο ονομάτων στην πλαϊνή γραμμή."
+  installationReports: "Πώς μπορώ να μοιραστώ στατιστικά στοιχεία εγκατάστασης;"
+  installationReportsPurpose: "Βοηθήστε μας να αποφασίσουμε ποιες εκδόσεις και πλατφόρμες θα υποστηρίξουμε. Αυτές οι αναφορές είναι απενεργοποιημένες από προεπιλογή και ξεχωριστές από τα αναλυτικά στοιχεία του προγράμματος περιήγησης. Κατά την εκκίνηση και κάθε 24 ώρες, ο WhoDB στέλνει στον PostHog μια επίμονη τυχαία εγκατάσταση ID και λεπτομέρειες κατασκευής και πλατφόρμας."
+  installationReportsSetup: "Για να δηλώσετε συμμετοχή, ορίστε αυτήν τη μεταβλητή περιβάλλοντος και επανεκκινήστε τον διακομιστή ή την εφαρμογή επιφάνειας εργασίας."
+  installationReportsWithdrawal: "Καταργήστε τη ρύθμιση και επανεκκινήστε για να σταματήσετε την αναφορά και να διαγράψετε το τοπικό ID."
 
 en_GB:
   telemetryTitle: "Telemetry and Performance Metrics"
@@ -451,6 +463,10 @@ en_GB:
   defaultPageSizeDescription: "Rows shown before moving to the next page."
   languageDescription: "Language used throughout WhoDB."
   databaseSchemaTerminologyDescription: "Name used for the namespace in the sidebar."
+  installationReports: "How can I share installation statistics?"
+  installationReportsPurpose: "Help us decide which versions and platforms to support. These reports are off by default and separate from browser analytics. At startup and every 24 hours, WhoDB sends PostHog a persistent random installation ID and build and platform details."
+  installationReportsSetup: "To opt in, set this environment variable and restart the server or desktop app."
+  installationReportsWithdrawal: "Remove the setting and restart to stop reporting and clear the local ID."
 
 es_ES:
   telemetryTitle: "Telemetría y métricas de rendimiento"
@@ -541,6 +557,10 @@ es_ES:
   defaultPageSizeDescription: "Filas que se muestran antes de pasar a la página siguiente."
   languageDescription: "Idioma utilizado en WhoDB."
   databaseSchemaTerminologyDescription: "Nombre utilizado para el espacio de nombres en la barra lateral."
+  installationReports: "¿Cómo puedo compartir estadísticas de instalación?"
+  installationReportsPurpose: "Ayúdenos a decidir qué versiones y plataformas admitir. Estos informes están desactivados de forma predeterminada y separados de los análisis del navegador. Al inicio y cada 24 horas, WhoDB envía PostHog una instalación aleatoria persistente ID y detalles de compilación y plataforma."
+  installationReportsSetup: "Para participar, configure esta variable de entorno y reinicie el servidor o la aplicación de escritorio."
+  installationReportsWithdrawal: "Elimine la configuración y reinicie para dejar de informar y borrar el ID local."
 
 fi_FI:
   telemetryTitle: "Telemetria ja suorituskykymittarit"
@@ -631,6 +651,10 @@ fi_FI:
   defaultPageSizeDescription: "Rivit näytetään ennen seuraavalle sivulle siirtymistä."
   languageDescription: "WhoDB:ssa käytetty kieli."
   databaseSchemaTerminologyDescription: "Nimiavaruuteen käytetty nimi sivupalkissa."
+  installationReports: "Kuinka voin jakaa asennustilastoja?"
+  installationReportsPurpose: "Auta meitä päättämään, mitä versioita ja alustoja tuetaan. Nämä raportit ovat oletuksena pois päältä ja erillään selaimen analytiikan tiedoista. Käynnistyksen yhteydessä ja 24 tunnin välein WhoDB lähettää PostHog jatkuvan satunnaisen asennuksen ID sekä koonti- ja alustatiedot."
+  installationReportsSetup: "Ota käyttöön asettamalla tämä ympäristömuuttuja ja käynnistämällä palvelin tai työpöytäsovellus uudelleen."
+  installationReportsWithdrawal: "Poista asetus ja käynnistä uudelleen, jos haluat lopettaa raportoinnin ja tyhjentää paikallisen ID."
 
 fr_FR:
   telemetryTitle: "Télémétrie et mesures de performances"
@@ -721,6 +745,10 @@ fr_FR:
   defaultPageSizeDescription: "Lignes affichées avant de passer à la page suivante."
   languageDescription: "Langue utilisée tout au long de WhoDB."
   databaseSchemaTerminologyDescription: "Nom utilisé pour l'espace de noms dans la barre latérale."
+  installationReports: "Comment puis-je partager les statistiques d'installation ?"
+  installationReportsPurpose: "Aidez-nous à décider quelles versions et plates-formes prendre en charge. Ces rapports sont désactivés par défaut et distincts des analyses du navigateur. Au démarrage et toutes les 24 heures, WhoDB envoie PostHog une installation aléatoire persistante ID ainsi que les détails de la version et de la plate-forme."
+  installationReportsSetup: "Pour vous inscrire, définissez cette variable d'environnement et redémarrez le serveur ou l'application de bureau."
+  installationReportsWithdrawal: "Supprimez le paramètre et redémarrez pour arrêter la création de rapports et effacer le ID local."
 
 it_IT:
   telemetryTitle: "Telemetria e metriche delle prestazioni"
@@ -811,6 +839,10 @@ it_IT:
   defaultPageSizeDescription: "Righe mostrate prima di passare alla pagina successiva."
   languageDescription: "Lingua utilizzata in WhoDB."
   databaseSchemaTerminologyDescription: "Nome utilizzato per lo spazio dei nomi nella barra laterale."
+  installationReports: "Come posso condividere le statistiche di installazione?"
+  installationReportsPurpose: "Aiutaci a decidere quali versioni e piattaforme supportare. Questi report sono disattivati ​​per impostazione predefinita e separati dalle analisi del browser. All'avvio e ogni 24 ore, WhoDB invia PostHog un'installazione casuale persistente ID e dettagli sulla build e sulla piattaforma."
+  installationReportsSetup: "Per aderire, imposta questa variabile di ambiente e riavvia il server o l'app desktop."
+  installationReportsWithdrawal: "Rimuovi l'impostazione e riavvia per interrompere la segnalazione e cancellare il ID locale."
 
 iw_IL:
   telemetryTitle: "טלמטריה ומדדי ביצועים"
@@ -901,6 +933,10 @@ iw_IL:
   defaultPageSizeDescription: "שורות מוצגות לפני המעבר לעמוד הבא."
   languageDescription: "שפה בשימוש בכל WhoDB."
   databaseSchemaTerminologyDescription: "שם המשמש עבור מרחב השמות בסרגל הצד."
+  installationReports: "כיצד אוכל לשתף סטטיסטיקות התקנה?"
+  installationReportsPurpose: "עזרו לנו להחליט באילו גרסאות ופלטפורמות לתמוך. דוחות אלה כבויים כברירת מחדל ונפרדים מניתוח דפדפן. בהפעלה וכל 24 שעות, WhoDB שולח PostHog התקנה אקראית מתמשכת ID ופרטי בנייה ופלטפורמה."
+  installationReportsSetup: "כדי להצטרף, הגדר משתנה סביבה זה והפעל מחדש את השרת או אפליקציית שולחן העבודה."
+  installationReportsWithdrawal: "הסר את ההגדרה והפעל מחדש כדי להפסיק את הדיווח ולנקות את ה-ID המקומי."
 
 ja_JP:
   telemetryTitle: "テレメトリとパフォーマンスのメトリクス"
@@ -991,6 +1027,10 @@ ja_JP:
   defaultPageSizeDescription: "次のページに移動する前に表示される行。"
   languageDescription: "WhoDB 全体で使用される言語。"
   databaseSchemaTerminologyDescription: "サイドバーのネームスペースに使用される名前。"
+  installationReports: "インストール統計を共有するにはどうすればよいですか?"
+  installationReportsPurpose: "どのバージョンとプラットフォームをサポートするかの決定にご協力ください。 これらのレポートはデフォルトではオフになっており、ブラウザー分析とは別になっています。 起動時および 24 時間ごとに、WhoDB は PostHog に永続的なランダム インストール ID とビルドとプラットフォームの詳細を送信します。"
+  installationReportsSetup: "オプトインするには、この環境変数を設定し、サーバーまたはデスクトップ アプリを再起動します。"
+  installationReportsWithdrawal: "設定を削除して再起動すると、レポートが停止され、ローカル ID がクリアされます。"
 
 ko_KR:
   telemetryTitle: "원격 측정 및 성능 측정항목"
@@ -1081,6 +1121,10 @@ ko_KR:
   defaultPageSizeDescription: "다음 페이지로 이동하기 전에 표시되는 행입니다."
   languageDescription: "WhoDB 전체에서 사용되는 언어입니다."
   databaseSchemaTerminologyDescription: "사이드바의 네임스페이스에 사용되는 이름입니다."
+  installationReports: "설치 통계를 어떻게 공유할 수 있나요?"
+  installationReportsPurpose: "지원할 버전과 플랫폼을 결정하는 데 도움을 주세요. 이러한 보고서는 기본적으로 꺼져 있으며 브라우저 분석과 별개입니다. 시작 시 및 24시간마다 WhoDB는 PostHog 영구 무작위 설치 ID와 빌드 및 플랫폼 세부 정보를 보냅니다."
+  installationReportsSetup: "옵트인하려면 이 환경 변수를 설정하고 서버 또는 데스크톱 앱을 다시 시작하세요."
+  installationReportsWithdrawal: "보고를 중지하고 로컬 ID을 지우려면 설정을 제거하고 다시 시작하세요."
 
 nl_NL:
   telemetryTitle: "Telemetrie en prestatiestatistieken"
@@ -1171,6 +1215,10 @@ nl_NL:
   defaultPageSizeDescription: "Rijen weergegeven voordat naar de volgende pagina wordt gegaan."
   languageDescription: "Taal die overal in WhoDB wordt gebruikt."
   databaseSchemaTerminologyDescription: "Naam die wordt gebruikt voor de naamruimte in de zijbalk."
+  installationReports: "Hoe kan ik installatiestatistieken delen?"
+  installationReportsPurpose: "Help ons beslissen welke versies en platforms we willen ondersteunen. Deze rapporten zijn standaard uitgeschakeld en staan ​​los van browseranalyses. Bij het opstarten en elke 24 uur verzendt WhoDB PostHog een aanhoudende willekeurige installatie ID en build- en platformdetails."
+  installationReportsSetup: "Om u aan te melden, stelt u deze omgevingsvariabele in en start u de server- of desktop-app opnieuw op."
+  installationReportsWithdrawal: "Verwijder de instelling en start opnieuw op om de rapportage te stoppen en de lokale ID te wissen."
 
 pl_PL:
   telemetryTitle: "Dane telemetryczne i wydajnościowe"
@@ -1261,6 +1309,10 @@ pl_PL:
   defaultPageSizeDescription: "Wiersze pokazane przed przejściem do następnej strony."
   languageDescription: "Język używany w WhoDB."
   databaseSchemaTerminologyDescription: "Nazwa używana dla przestrzeni nazw na pasku bocznym."
+  installationReports: "Jak mogę udostępnić statystyki instalacji?"
+  installationReportsPurpose: "Pomóż nam zdecydować, które wersje i platformy obsługiwać. Raporty te są domyślnie wyłączone i niezależne od analiz przeglądarki. Podczas uruchamiania i co 24 godziny WhoDB wysyła PostHog trwałą losową instalację ID oraz szczegóły kompilacji i platformy."
+  installationReportsSetup: "Aby wyrazić zgodę, ustaw tę zmienną środowiskową i uruchom ponownie serwer lub aplikację komputerową."
+  installationReportsWithdrawal: "Usuń ustawienie i uruchom ponownie, aby zatrzymać raportowanie i wyczyścić lokalnie ID."
 
 pt_BR:
   telemetryTitle: "Telemetria e métricas de desempenho"
@@ -1351,6 +1403,10 @@ pt_BR:
   defaultPageSizeDescription: "Linhas mostradas antes de passar para a próxima página."
   languageDescription: "Idioma usado em WhoDB."
   databaseSchemaTerminologyDescription: "Nome usado para o namespace na barra lateral."
+  installationReports: "Como posso compartilhar estatísticas de instalação?"
+  installationReportsPurpose: "Ajude-nos a decidir quais versões e plataformas oferecer suporte. Esses relatórios ficam desativados por padrão e separados das análises do navegador. Na inicialização e a cada 24 horas, WhoDB envia PostHog uma instalação aleatória persistente ID e detalhes de construção e plataforma."
+  installationReportsSetup: "Para aceitar, defina esta variável de ambiente e reinicie o servidor ou aplicativo de desktop."
+  installationReportsWithdrawal: "Remova a configuração e reinicie para interromper o relatório e limpar o local ID."
 
 ro_RO:
   telemetryTitle: "Telemetrie și valori de performanță"
@@ -1441,6 +1497,10 @@ ro_RO:
   defaultPageSizeDescription: "Rândurile afișate înainte de a trece la pagina următoare."
   languageDescription: "Limba folosită pe tot parcursul WhoDB."
   databaseSchemaTerminologyDescription: "Nume folosit pentru spațiul de nume din bara laterală."
+  installationReports: "Cum pot partaja statisticile de instalare?"
+  installationReportsPurpose: "Ajutați-ne să decidem ce versiuni și platforme să acceptăm. Aceste rapoarte sunt dezactivate în mod implicit și sunt separate de analizele browserului. La pornire și la fiecare 24 de ore, WhoDB trimite PostHog o instalare aleatorie persistentă ID și detalii despre construcție și platformă."
+  installationReportsSetup: "Pentru a vă înscrie, setați această variabilă de mediu și reporniți aplicația server sau desktop."
+  installationReportsWithdrawal: "Eliminați setarea și reporniți pentru a opri raportarea și ștergeți ID local."
 
 ru_RU:
   telemetryTitle: "Телеметрия и показатели производительности"
@@ -1531,6 +1591,10 @@ ru_RU:
   defaultPageSizeDescription: "Строки отображаются перед переходом на следующую страницу."
   languageDescription: "Язык, используемый в WhoDB."
   databaseSchemaTerminologyDescription: "Имя, используемое для пространства имен на боковой панели."
+  installationReports: "Как я могу поделиться статистикой установок?"
+  installationReportsPurpose: "Помогите нам решить, какие версии и платформы поддерживать. Эти отчеты по умолчанию отключены и отделены от аналитики браузера. При запуске и каждые 24 часа WhoDB отправляет PostHog постоянную случайную установку ID и сведения о сборке и платформе."
+  installationReportsSetup: "Чтобы принять участие, установите эту переменную среды и перезапустите сервер или настольное приложение."
+  installationReportsWithdrawal: "Удалите настройку и перезапустите, чтобы прекратить отправку отчетов и очистить локальный ID."
 
 sk_SK:
   telemetryTitle: "Telemetria a metriky výkonu"
@@ -1621,6 +1685,10 @@ sk_SK:
   defaultPageSizeDescription: "Zobrazené riadky pred prechodom na ďalšiu stranu."
   languageDescription: "Jazyk používaný v WhoDB."
   databaseSchemaTerminologyDescription: "Názov používaný pre menný priestor na bočnom paneli."
+  installationReports: "Ako môžem zdieľať štatistiky inštalácie?"
+  installationReportsPurpose: "Pomôžte nám rozhodnúť sa, ktoré verzie a platformy budeme podporovať. Tieto prehľady sú predvolene vypnuté a oddelené od analýzy prehliadača. Pri spustení a každých 24 hodín WhoDB odošle PostHog trvalú náhodnú inštaláciu ID a podrobnosti o zostave a platforme."
+  installationReportsSetup: "Ak sa chcete prihlásiť, nastavte túto premennú prostredia a reštartujte server alebo počítačovú aplikáciu."
+  installationReportsWithdrawal: "Odstráňte nastavenie a reštartujte, čím zastavíte hlásenie a vymažete miestne ID."
 
 sv_SE:
   telemetryTitle: "Telemetri och prestandamått"
@@ -1711,6 +1779,10 @@ sv_SE:
   defaultPageSizeDescription: "Raderna visas innan du flyttar till nästa sida."
   languageDescription: "Språk som används i hela WhoDB."
   databaseSchemaTerminologyDescription: "Namn som används för namnutrymmet i sidofältet."
+  installationReports: "Hur kan jag dela installationsstatistik?"
+  installationReportsPurpose: "Hjälp oss att bestämma vilka versioner och plattformar som ska stödjas. Dessa rapporter är avstängda som standard och separata från webbläsaranalys. Vid uppstart och var 24:e timme skickar WhoDB PostHog en ihållande slumpmässig installation ID och detaljer om konstruktion och plattform."
+  installationReportsSetup: "För att välja in, ställ in den här miljövariabeln och starta om servern eller skrivbordsappen."
+  installationReportsWithdrawal: "Ta bort inställningen och starta om för att sluta rapportera och rensa den lokala ID."
 
 zh_CN:
   telemetryTitle: "遥测和性能指标"
@@ -1801,6 +1873,10 @@ zh_CN:
   defaultPageSizeDescription: "移至下一页之前显示的行。"
   languageDescription: "WhoDB 中使用的语言。"
   databaseSchemaTerminologyDescription: "用于侧边栏中命名空间的名称。"
+  installationReports: "如何共享安装统计信息？"
+  installationReportsPurpose: "帮助我们决定支持哪些版本和平台。 这些报告默认关闭，并且与浏览器分析分开。 启动时和每 24 小时，WhoDB 发送 PostHog 持久随机安装 ID 以及构建和平台详细信息。"
+  installationReportsSetup: "要选择加入，请设置此环境变量并重新启动服务器或桌面应用程序。"
+  installationReportsWithdrawal: "删除设置并重新启动即可停止报告并清除本地ID。"
 
 zh_TW:
   telemetryTitle: "遙測和性能指標"
@@ -1891,6 +1967,10 @@ zh_TW:
   defaultPageSizeDescription: "移至下一頁之前顯示的行。"
   languageDescription: "Language used throughout WhoDB."
   databaseSchemaTerminologyDescription: "用於側邊欄中命名空間的名稱。"
+  installationReports: "如何分享安裝統計資料？"
+  installationReportsPurpose: "幫助我們決定支援哪些版本和平台。 這些報告預設為關閉，並且與瀏覽器分析分開。 啟動時和每 24 小時，WhoDB 發送 PostHog 持久隨機安裝 ID 以及建置和平台詳細資訊。"
+  installationReportsSetup: "若要選擇加入，請設定此環境變數並重新啟動伺服器或桌面應用程式。"
+  installationReportsWithdrawal: "刪除設定並重新啟動即可停止報告並清除本機ID。"
 
 bg_BG:
   telemetryTitle: "Телеметрия и показатели за ефективност"
@@ -1981,6 +2061,10 @@ bg_BG:
   defaultPageSizeDescription: "Показани редове преди преминаване към следващата страница."
   languageDescription: "Език, използван в WhoDB."
   databaseSchemaTerminologyDescription: "Име, използвано за пространството от имена в страничната лента."
+  installationReports: "Как мога да споделя статистика за инсталиране?"
+  installationReportsPurpose: "Помогнете ни да решим кои версии и платформи да поддържаме. Тези отчети са изключени по подразбиране и са отделни от анализа на браузъра. При стартиране и на всеки 24 часа WhoDB изпраща PostHog постоянна произволна инсталация ID и подробности за компилация и платформа."
+  installationReportsSetup: "За да се включите, задайте тази променлива на средата и рестартирайте сървъра или настолното приложение."
+  installationReportsWithdrawal: "Премахнете настройката и рестартирайте, за да спрете отчитането и да изчистите локалния ID."
 
 bn_BD:
   telemetryTitle: "টেলিমেট্রি এবং পারফরম্যান্স মেট্রিক্স"
@@ -2071,6 +2155,10 @@ bn_BD:
   defaultPageSizeDescription: "পরবর্তী পৃষ্ঠায় যাওয়ার আগে দেখানো সারি।"
   languageDescription: "WhoDB জুড়ে ব্যবহৃত ভাষা।"
   databaseSchemaTerminologyDescription: "সাইডবারে নামস্থানের জন্য ব্যবহৃত নাম।"
+  installationReports: "আমি কিভাবে ইনস্টলেশন পরিসংখ্যান ভাগ করতে পারি?"
+  installationReportsPurpose: "কোন সংস্করণ এবং প্ল্যাটফর্ম সমর্থন করতে হবে তা নির্ধারণ করতে আমাদের সাহায্য করুন। এই প্রতিবেদনগুলি ডিফল্টরূপে বন্ধ এবং ব্রাউজার বিশ্লেষণ থেকে পৃথক৷ স্টার্টআপে এবং প্রতি 24 ঘন্টায়, WhoDB একটি ক্রমাগত এলোমেলো ইনস্টলেশন ID এবং বিল্ড এবং প্ল্যাটফর্মের বিবরণ পাঠায়।"
+  installationReportsSetup: "নির্বাচন করতে, এই পরিবেশ পরিবর্তনশীল সেট করুন এবং সার্ভার বা ডেস্কটপ অ্যাপ পুনরায় চালু করুন।"
+  installationReportsWithdrawal: "সেটিংটি সরান এবং রিপোর্টিং বন্ধ করতে এবং স্থানীয় ID পরিষ্কার করতে পুনরায় চালু করুন।"
 
 ca_ES:
   telemetryTitle: "Telemetria i mètriques de rendiment"
@@ -2161,6 +2249,10 @@ ca_ES:
   defaultPageSizeDescription: "Les files es mostren abans de passar a la pàgina següent."
   languageDescription: "Llengua usada a tot WhoDB."
   databaseSchemaTerminologyDescription: "Nom utilitzat per a l'espai de noms a la barra lateral."
+  installationReports: "Com puc compartir les estadístiques d'instal·lació?"
+  installationReportsPurpose: "Ajudeu-nos a decidir quines versions i plataformes volem donar suport. Aquests informes estan desactivats de manera predeterminada i estan separats de l'anàlisi del navegador. A l'inici i cada 24 hores, WhoDB envia PostHog una instal·lació aleatòria persistent ID i detalls de compilació i plataforma."
+  installationReportsSetup: "Per participar, configureu aquesta variable d'entorn i reinicieu el servidor o l'aplicació d'escriptori."
+  installationReportsWithdrawal: "Elimineu la configuració i reinicieu per aturar els informes i esborrar el ID local."
 
 cs_CZ:
   telemetryTitle: "Telemetrie a metriky výkonu"
@@ -2251,6 +2343,10 @@ cs_CZ:
   defaultPageSizeDescription: "Řádky zobrazené před přechodem na další stránku."
   languageDescription: "Jazyk používaný v WhoDB."
   databaseSchemaTerminologyDescription: "Název používaný pro jmenný prostor v postranním panelu."
+  installationReports: "Jak mohu sdílet statistiky instalace?"
+  installationReportsPurpose: "Pomozte nám rozhodnout, které verze a platformy budeme podporovat. Tyto přehledy jsou ve výchozím nastavení vypnuté a oddělené od analýzy prohlížeče. Při spuštění a každých 24 hodin WhoDB odešle PostHog trvalou náhodnou instalaci ID a podrobnosti o sestavení a platformě."
+  installationReportsSetup: "Chcete-li se přihlásit, nastavte tuto proměnnou prostředí a restartujte server nebo desktopovou aplikaci."
+  installationReportsWithdrawal: "Odstraňte nastavení a restartujte, abyste zastavili hlášení a vymazali místní ID."
 
 da_DK:
   telemetryTitle: "Telemetri og præstationsmålinger"
@@ -2341,6 +2437,10 @@ da_DK:
   defaultPageSizeDescription: "Rækker vist før du flytter til næste side."
   languageDescription: "Sprog brugt i hele WhoDB."
   databaseSchemaTerminologyDescription: "Navn, der bruges til navneområdet i sidebjælken."
+  installationReports: "Hvordan kan jeg dele installationsstatistikker?"
+  installationReportsPurpose: "Hjælp os med at beslutte, hvilke versioner og platforme der skal understøttes. Disse rapporter er deaktiveret som standard og adskilt fra browseranalyse. Ved opstart og hver 24. time sender WhoDB PostHog en vedvarende tilfældig installation ID og bygge- og platformsdetaljer."
+  installationReportsSetup: "For at tilmelde dig skal du indstille denne miljøvariabel og genstarte server- eller desktop-appen."
+  installationReportsWithdrawal: "Fjern indstillingen og genstart for at stoppe rapporteringen og rydde den lokale ID."
 
 fa_IR:
   telemetryTitle: "تله متری و معیارهای عملکرد"
@@ -2431,6 +2531,10 @@ fa_IR:
   defaultPageSizeDescription: "سطرها قبل از انتقال به صفحه بعد نشان داده شده اند."
   languageDescription: "زبان مورد استفاده در WhoDB."
   databaseSchemaTerminologyDescription: "نام مورد استفاده برای فضای نام در نوار کناری."
+  installationReports: "چگونه می توانم آمار نصب را به اشتراک بگذارم؟"
+  installationReportsPurpose: "به ما کمک کنید تصمیم بگیریم از کدام نسخه ها و پلتفرم ها پشتیبانی کنیم. این گزارش‌ها به‌طور پیش‌فرض خاموش و جدا از تجزیه و تحلیل مرورگر هستند. هنگام راه اندازی و هر 24 ساعت، WhoDB PostHog یک نصب تصادفی مداوم ID و جزئیات ساخت و پلت فرم را ارسال می کند."
+  installationReportsSetup: "برای انتخاب، این متغیر محیطی را تنظیم کنید و سرور یا برنامه دسکتاپ را مجددا راه اندازی کنید."
+  installationReportsWithdrawal: "تنظیم را بردارید و مجدداً راه اندازی کنید تا گزارش دهی متوقف شود و ID محلی پاک شود."
 
 hi_IN:
   telemetryTitle: "टेलीमेट्री और प्रदर्शन मेट्रिक्स"
@@ -2521,6 +2625,10 @@ hi_IN:
   defaultPageSizeDescription: "अगले पृष्ठ पर जाने से पहले पंक्तियाँ दिखाई गईं।"
   languageDescription: "WhoDB भर में प्रयुक्त भाषा।"
   databaseSchemaTerminologyDescription: "साइडबार में नेमस्पेस के लिए नाम का उपयोग किया जाता है।"
+  installationReports: "मैं स्थापना आँकड़े कैसे साझा कर सकता हूँ?"
+  installationReportsPurpose: "हमें यह निर्णय लेने में सहायता करें कि किन संस्करणों और प्लेटफ़ॉर्मों का समर्थन करना है। ये रिपोर्टें डिफ़ॉल्ट रूप से बंद हैं और ब्राउज़र विश्लेषण से अलग हैं। स्टार्टअप पर और हर 24 घंटे में, WhoDB एक सतत यादृच्छिक इंस्टॉलेशन ID और बिल्ड और प्लेटफ़ॉर्म विवरण भेजता है।"
+  installationReportsSetup: "ऑप्ट इन करने के लिए, इस पर्यावरण चर को सेट करें और सर्वर या डेस्कटॉप ऐप को पुनरारंभ करें।"
+  installationReportsWithdrawal: "रिपोर्टिंग बंद करने और स्थानीय ID साफ़ करने के लिए सेटिंग हटाएँ और पुनरारंभ करें।"
 
 hr_HR:
   telemetryTitle: "Telemetrija i metrika performansi"
@@ -2611,6 +2719,10 @@ hr_HR:
   defaultPageSizeDescription: "Redovi prikazani prije prelaska na sljedeću stranicu."
   languageDescription: "Jezik koji se koristi u WhoDB."
   databaseSchemaTerminologyDescription: "Naziv koji se koristi za imenski prostor na bočnoj traci."
+  installationReports: "Kako mogu podijeliti statistiku instalacije?"
+  installationReportsPurpose: "Pomozite nam odlučiti koje ćemo verzije i platforme podržati. Ta su izvješća prema zadanim postavkama isključena i odvojena su od analitike preglednika. Prilikom pokretanja i svaka 24 sata, WhoDB šalje PostHog trajnu nasumičnu instalaciju ID i detalje o izradi i platformi."
+  installationReportsSetup: "Da biste se uključili, postavite ovu varijablu okruženja i ponovno pokrenite poslužitelj ili aplikaciju za radnu površinu."
+  installationReportsWithdrawal: "Uklonite postavku i ponovno pokrenite da biste zaustavili izvješćivanje i izbrisali lokalni ID."
 
 hu_HU:
   telemetryTitle: "Telemetria és teljesítménymérők"
@@ -2701,6 +2813,10 @@ hu_HU:
   defaultPageSizeDescription: "A következő oldalra lépés előtt megjelenített sorok."
   languageDescription: "A WhoDB során használt nyelv."
   databaseSchemaTerminologyDescription: "Az oldalsáv névteréhez használt név."
+  installationReports: "Hogyan oszthatom meg a telepítési statisztikákat?"
+  installationReportsPurpose: "Segítsen eldönteni, hogy mely verziókat és platformokat támogassuk. Ezek a jelentések alapértelmezés szerint ki vannak kapcsolva, és elkülönülnek a böngésző elemzésétől. Indításkor és 24 óránként WhoDB állandó véletlenszerű telepítést küld PostHog ID, valamint a build és a platform részleteit."
+  installationReportsSetup: "A feliratkozáshoz állítsa be ezt a környezeti változót, és indítsa újra a szervert vagy az asztali alkalmazást."
+  installationReportsWithdrawal: "Távolítsa el a beállítást, és indítsa újra a jelentéskészítés leállításához és a helyi ID törléséhez."
 
 id_ID:
   telemetryTitle: "Telemetri dan Metrik Kinerja"
@@ -2791,6 +2907,10 @@ id_ID:
   defaultPageSizeDescription: "Baris ditampilkan sebelum berpindah ke halaman berikutnya."
   languageDescription: "Bahasa yang digunakan di seluruh WhoDB."
   databaseSchemaTerminologyDescription: "Nama yang digunakan untuk namespace di sidebar."
+  installationReports: "Bagaimana cara membagikan statistik instalasi?"
+  installationReportsPurpose: "Bantu kami memutuskan versi dan platform mana yang akan didukung. Laporan ini dinonaktifkan secara default dan terpisah dari analisis browser. Saat startup dan setiap 24 jam, WhoDB mengirimkan PostHog instalasi acak persisten ID serta detail build dan platform."
+  installationReportsSetup: "Untuk ikut serta, setel variabel lingkungan ini dan mulai ulang server atau aplikasi desktop."
+  installationReportsWithdrawal: "Hapus pengaturan dan mulai ulang untuk menghentikan pelaporan dan menghapus ID lokal."
 
 ms_MY:
   telemetryTitle: "Telemetri dan Metrik Prestasi"
@@ -2881,6 +3001,10 @@ ms_MY:
   defaultPageSizeDescription: "Baris ditunjukkan sebelum beralih ke halaman seterusnya."
   languageDescription: "Bahasa yang digunakan sepanjang WhoDB."
   databaseSchemaTerminologyDescription: "Nama yang digunakan untuk ruang nama dalam bar sisi."
+  installationReports: "Bagaimanakah saya boleh berkongsi statistik pemasangan?"
+  installationReportsPurpose: "Bantu kami memutuskan versi dan platform yang hendak disokong. Laporan ini dimatikan secara lalai dan berasingan daripada analitis penyemak imbas. Pada permulaan dan setiap 24 jam, WhoDB menghantar PostHog pemasangan rawak berterusan ID dan butiran binaan serta platform."
+  installationReportsSetup: "Untuk ikut serta, tetapkan pembolehubah persekitaran ini dan mulakan semula pelayan atau apl desktop."
+  installationReportsWithdrawal: "Alih keluar tetapan dan mulakan semula untuk menghentikan pelaporan dan kosongkan ID setempat."
 
 nb_NO:
   telemetryTitle: "Telemetri og ytelsesmålinger"
@@ -2971,6 +3095,10 @@ nb_NO:
   defaultPageSizeDescription: "Radene vises før du går til neste side."
   languageDescription: "Språk brukt i hele WhoDB."
   databaseSchemaTerminologyDescription: "Navn brukt for navneområdet i sidefeltet."
+  installationReports: "Hvordan kan jeg dele installasjonsstatistikk?"
+  installationReportsPurpose: "Hjelp oss med å bestemme hvilke versjoner og plattformer vi skal støtte. Disse rapportene er av som standard og atskilt fra nettleseranalyse. Ved oppstart og hver 24. time sender WhoDB PostHog en vedvarende tilfeldig installasjon ID og bygge- og plattformdetaljer."
+  installationReportsSetup: "For å melde deg på, angi denne miljøvariabelen og start server- eller skrivebordsappen på nytt."
+  installationReportsWithdrawal: "Fjern innstillingen og start på nytt for å stoppe rapporteringen og slette den lokale ID."
 
 sw_KE:
   telemetryTitle: "Vipimo vya Telemetry na Utendaji"
@@ -3061,6 +3189,10 @@ sw_KE:
   defaultPageSizeDescription: "Safu mlalo zilizoonyeshwa kabla ya kuhamishwa hadi ukurasa unaofuata."
   languageDescription: "Lugha inayotumika kote WhoDB."
   databaseSchemaTerminologyDescription: "Jina linalotumika kwa nafasi ya majina kwenye utepe."
+  installationReports: "Ninawezaje kushiriki takwimu za usakinishaji?"
+  installationReportsPurpose: "Tusaidie kuamua ni matoleo na mifumo gani ya kutumia. Ripoti hizi zimezimwa kwa chaguomsingi na hutenganishwa na uchanganuzi wa kivinjari. Inapoanza na kila baada ya saa 24, WhoDB hutuma PostHog usakinishaji usio na mpangilio ID na maelezo ya muundo na jukwaa."
+  installationReportsSetup: "Ili kujijumuisha, weka kigeu hiki cha mazingira na uanze upya seva au programu ya eneo-kazi."
+  installationReportsWithdrawal: "Ondoa mpangilio na uanze upya ili kuacha kuripoti na kufuta ID ya ndani."
 
 ta_IN:
   telemetryTitle: "டெலிமெட்ரி மற்றும் செயல்திறன் அளவீடுகள்"
@@ -3151,6 +3283,10 @@ ta_IN:
   defaultPageSizeDescription: "அடுத்த பக்கத்திற்குச் செல்லும் முன் வரிசைகள் காட்டப்பட்டுள்ளன."
   languageDescription: "WhoDB முழுவதும் பயன்படுத்தப்படும் மொழி."
   databaseSchemaTerminologyDescription: "பக்கப்பட்டியில் பெயர்வெளிக்கு பயன்படுத்தப்படும் பெயர்."
+  installationReports: "நிறுவல் புள்ளிவிவரங்களை நான் எவ்வாறு பகிர்ந்து கொள்வது?"
+  installationReportsPurpose: "எந்த பதிப்புகள் மற்றும் இயங்குதளங்களை ஆதரிக்க வேண்டும் என்பதைத் தீர்மானிக்க உதவுங்கள். இந்த அறிக்கைகள் இயல்புநிலையாக முடக்கப்பட்டு உலாவி பகுப்பாய்வுகளிலிருந்து தனித்தனியாக இருக்கும். தொடக்கத்தில் மற்றும் ஒவ்வொரு 24 மணிநேரத்திற்கும், WhoDB PostHog ஒரு தொடர்ச்சியான சீரற்ற நிறுவலை ID அனுப்புகிறது மற்றும் உருவாக்க மற்றும் இயங்குதள விவரங்களை அனுப்புகிறது."
+  installationReportsSetup: "தேர்வு செய்ய, இந்த சூழல் மாறியை அமைத்து, சர்வர் அல்லது டெஸ்க்டாப் பயன்பாட்டை மறுதொடக்கம் செய்யவும்."
+  installationReportsWithdrawal: "புகாரளிப்பதை நிறுத்தவும், உள்ளூர் ID ஐ அழிக்கவும் அமைப்பை அகற்றி மீண்டும் தொடங்கவும்."
 
 th_TH:
   telemetryTitle: "การวัดและส่งข้อมูลทางไกลและการวัดประสิทธิภาพ"
@@ -3241,6 +3377,10 @@ th_TH:
   defaultPageSizeDescription: "แถวที่แสดงก่อนที่จะย้ายไปยังหน้าถัดไป"
   languageDescription: "ภาษาที่ใช้ตลอด WhoDB"
   databaseSchemaTerminologyDescription: "ชื่อที่ใช้สำหรับเนมสเปซในแถบด้านข้าง"
+  installationReports: "ฉันจะแบ่งปันสถิติการติดตั้งได้อย่างไร?"
+  installationReportsPurpose: "ช่วยเราตัดสินใจว่าจะรองรับเวอร์ชันและแพลตฟอร์มใด รายงานเหล่านี้จะปิดอยู่โดยค่าเริ่มต้นและแยกจากการวิเคราะห์เบราว์เซอร์ เมื่อเริ่มต้นระบบและทุกๆ 24 ชั่วโมง WhoDB จะส่ง PostHog การติดตั้งแบบสุ่มถาวร ID รวมถึงรายละเอียดบิลด์และแพลตฟอร์ม"
+  installationReportsSetup: "หากต้องการเลือกใช้ ให้ตั้งค่าตัวแปรสภาพแวดล้อมนี้แล้วรีสตาร์ทเซิร์ฟเวอร์หรือแอปเดสก์ท็อป"
+  installationReportsWithdrawal: "ลบการตั้งค่าและรีสตาร์ทเพื่อหยุดการรายงานและล้างข้อมูล ID ในเครื่อง"
 
 tr_TR:
   telemetryTitle: "Telemetri ve Performans Metrikleri"
@@ -3331,6 +3471,10 @@ tr_TR:
   defaultPageSizeDescription: "Bir sonraki sayfaya geçmeden önce gösterilen satırlar."
   languageDescription: "WhoDB boyunca kullanılan dil."
   databaseSchemaTerminologyDescription: "Kenar çubuğundaki ad alanı için kullanılan ad."
+  installationReports: "Kurulum istatistiklerini nasıl paylaşabilirim?"
+  installationReportsPurpose: "Hangi sürümleri ve platformları destekleyeceğimize karar vermemize yardımcı olun. Bu raporlar varsayılan olarak kapalıdır ve tarayıcı analizlerinden ayrıdır. Başlangıçta ve her 24 saatte bir, WhoDB, PostHog'a kalıcı bir rastgele kurulum ID ve yapı ve platform ayrıntılarını gönderir."
+  installationReportsSetup: "Katılmak için bu ortam değişkenini ayarlayın ve sunucuyu veya masaüstü uygulamasını yeniden başlatın."
+  installationReportsWithdrawal: "Ayarı kaldırın ve raporlamayı durdurmak ve yerel ID'ı temizlemek için yeniden başlatın."
 
 uk_UA:
   telemetryTitle: "Телеметрія та показники продуктивності"
@@ -3421,6 +3565,10 @@ uk_UA:
   defaultPageSizeDescription: "Рядки, показані перед переходом до наступної сторінки."
   languageDescription: "Мова, яка використовується в WhoDB."
   databaseSchemaTerminologyDescription: "Ім'я, яке використовується для простору імен на бічній панелі."
+  installationReports: "Як я можу поділитися статистикою встановлення?"
+  installationReportsPurpose: "Допоможіть нам вирішити, які версії та платформи підтримувати. Ці звіти вимкнено за замовчуванням і окремо від аналітики браузера. Під час запуску та кожні 24 години WhoDB надсилає PostHog постійну випадкову інсталяцію ID, а також деталі збірки та платформи."
+  installationReportsSetup: "Щоб погодитися, установіть цю змінну середовища та перезапустіть сервер або настільну програму."
+  installationReportsWithdrawal: "Видаліть налаштування та перезапустіть, щоб припинити звітування та очистити локальний ID."
 
 ur_PK:
   telemetryTitle: "ٹیلی میٹری اور پرفارمنس میٹرکس"
@@ -3511,6 +3659,10 @@ ur_PK:
   defaultPageSizeDescription: "اگلے صفحہ پر جانے سے پہلے دکھائی گئی قطاریں۔"
   languageDescription: "WhoDB میں استعمال ہونے والی زبان۔"
   databaseSchemaTerminologyDescription: "سائڈبار میں نام کی جگہ کے لیے استعمال ہونے والا نام۔"
+  installationReports: "میں انسٹالیشن کے اعدادوشمار کیسے بانٹ سکتا ہوں؟"
+  installationReportsPurpose: "یہ فیصلہ کرنے میں ہماری مدد کریں کہ کن ورژنز اور پلیٹ فارمز کو سپورٹ کرنا ہے۔ یہ رپورٹس بطور ڈیفالٹ بند ہیں اور براؤزر کے تجزیات سے الگ ہیں۔ شروع ہونے پر اور ہر 24 گھنٹے بعد، WhoDB PostHog کو مسلسل بے ترتیب تنصیب ID اور تعمیر اور پلیٹ فارم کی تفصیلات بھیجتا ہے۔"
+  installationReportsSetup: "آپٹ ان کرنے کے لیے، اس ماحولیاتی متغیر کو سیٹ کریں اور سرور یا ڈیسک ٹاپ ایپ کو دوبارہ شروع کریں۔"
+  installationReportsWithdrawal: "ترتیب کو ہٹا دیں اور رپورٹنگ کو روکنے اور مقامی ID کو صاف کرنے کے لیے دوبارہ شروع کریں۔"
 
 vi_VN:
   telemetryTitle: "Đo lường từ xa và hiệu suất"
@@ -3601,6 +3753,10 @@ vi_VN:
   defaultPageSizeDescription: "Hàng hiển thị trước khi chuyển sang trang tiếp theo."
   languageDescription: "Ngôn ngữ được sử dụng xuyên suốt WhoDB."
   databaseSchemaTerminologyDescription: "Tên được sử dụng cho không gian tên ở thanh bên."
+  installationReports: "Làm cách nào tôi có thể chia sẻ số liệu thống kê cài đặt?"
+  installationReportsPurpose: "Hãy giúp chúng tôi quyết định nên hỗ trợ phiên bản và nền tảng nào. Các báo cáo này bị tắt theo mặc định và tách biệt khỏi phân tích trình duyệt. Khi khởi động và cứ sau 24 giờ, WhoDB gửi PostHog một bản cài đặt ngẫu nhiên liên tục ID cũng như các chi tiết về bản dựng và nền tảng."
+  installationReportsSetup: "Để chọn tham gia, hãy đặt biến môi trường này và khởi động lại máy chủ hoặc ứng dụng dành cho máy tính để bàn."
+  installationReportsWithdrawal: "Xóa cài đặt và khởi động lại để dừng báo cáo và xóa ID cục bộ."
 
 af_ZA:
   telemetryTitle: "Telemetrie en prestasiemaatstawwe"
@@ -3691,6 +3847,10 @@ af_ZA:
   defaultPageSizeDescription: "Rye gewys voordat na die volgende bladsy beweeg word."
   languageDescription: "Taal wat regdeur WhoDB gebruik word."
   databaseSchemaTerminologyDescription: "Naam wat gebruik word vir die naamruimte in die sybalk."
+  installationReports: "Hoe kan ek installasiestatistieke deel?"
+  installationReportsPurpose: "Help ons om te besluit watter weergawes en platforms om te ondersteun. Hierdie verslae is by verstek af en apart van blaaierontledings. By opstart en elke 24 uur stuur WhoDB PostHog 'n aanhoudende ewekansige installasie ID en bou- en platformbesonderhede."
+  installationReportsSetup: "Om in te teken, stel hierdie omgewingsveranderlike en herbegin die bediener of rekenaarprogram."
+  installationReportsWithdrawal: "Verwyder die instelling en herbegin om op te hou om aan te gee en die plaaslike ID uit te vee."
 
 am_ET:
   telemetryTitle: "ቴሌሜትሪ እና የአፈጻጸም መለኪያዎች"
@@ -3781,6 +3941,10 @@ am_ET:
   defaultPageSizeDescription: "ወደ ቀጣዩ ገጽ ከመሄድዎ በፊት ረድፎች ይታያሉ።"
   languageDescription: "በመላው WhoDB ጥቅም ላይ የዋለው ቋንቋ።"
   databaseSchemaTerminologyDescription: "በጎን አሞሌ ውስጥ ላለው የስም ቦታ ጥቅም ላይ የዋለው ስም።"
+  installationReports: "የመጫኛ ስታቲስቲክስን እንዴት ማጋራት እችላለሁ?"
+  installationReportsPurpose: "የትኞቹን ስሪቶች እና መድረኮች መደገፍ እንዳለብን እንድንወስን እርዳን። እነዚህ ሪፖርቶች በነባሪነት ጠፍተዋል እና ከአሳሽ ትንታኔ የተለዩ ናቸው። ሲጀመር እና በየ24 ሰዓቱ WhoDB PostHog የማያቋርጥ የዘፈቀደ ጭነት ID እና የግንባታ እና የመሳሪያ ስርዓት ዝርዝሮችን ይልካል።"
+  installationReportsSetup: "መርጠው ለመግባት፣ ይህን አካባቢ ተለዋዋጭ ያቀናብሩ እና የአገልጋዩን ወይም የዴስክቶፕ መተግበሪያን እንደገና ያስጀምሩ።"
+  installationReportsWithdrawal: "ሪፖርት ማድረግን ለማቆም ቅንብሩን ያስወግዱ እና እንደገና ይጀምሩ እና የአካባቢውን ID ያጽዱ።"
 
 az_AZ:
   telemetryTitle: "Telemetriya və Performans Metrikləri"
@@ -3871,6 +4035,10 @@ az_AZ:
   defaultPageSizeDescription: "Növbəti səhifəyə keçməzdən əvvəl sətirlər göstərilir."
   languageDescription: "WhoDB boyu istifadə olunan dil."
   databaseSchemaTerminologyDescription: "Yan paneldəki ad sahəsi üçün istifadə olunan ad."
+  installationReports: "Quraşdırma statistikasını necə paylaşa bilərəm?"
+  installationReportsPurpose: "Hansı versiyaları və platformaları dəstəkləyəcəyimizə qərar verməkdə bizə kömək edin. Bu hesabatlar defolt olaraq deaktivdir və brauzer analitikasından ayrıdır. Başlanğıcda və hər 24 saatdan bir WhoDB PostHog-a davamlı təsadüfi quraşdırma ID və qurma və platforma təfərrüatlarını göndərir."
+  installationReportsSetup: "Daxil olmaq üçün bu mühit dəyişənini təyin edin və server və ya iş masası proqramını yenidən başladın."
+  installationReportsWithdrawal: "Parametri silin və hesabat verməyi dayandırmaq və yerli ID-ı təmizləmək üçün yenidən başladın."
 
 et_EE:
   telemetryTitle: "Telemeetria ja jõudlusmõõdikud"
@@ -3961,6 +4129,10 @@ et_EE:
   defaultPageSizeDescription: "Enne järgmisele lehele liikumist kuvatakse read."
   languageDescription: "Keel, mida kasutatakse kogu WhoDB jooksul."
   databaseSchemaTerminologyDescription: "Külgribal oleva nimeruumi jaoks kasutatav nimi."
+  installationReports: "Kuidas saan installimise statistikat jagada?"
+  installationReportsPurpose: "Aidake meil otsustada, milliseid versioone ja platvorme toetada. Need aruanded on vaikimisi välja lülitatud ja brauseri analüüsist eraldi. Käivitamisel ja iga 24 tunni järel saadab WhoDB PostHog püsiva juhusliku installi ID ning konstruktsiooni ja platvormi üksikasjad."
+  installationReportsSetup: "Lubamiseks määrake see keskkonnamuutuja ja taaskäivitage server või töölauarakendus."
+  installationReportsWithdrawal: "Aruandluse peatamiseks ja kohaliku ID tühjendamiseks eemaldage seade ja taaskäivitage."
 
 gu_IN:
   telemetryTitle: "ટેલિમેટ્રી અને પર્ફોર્મન્સ મેટ્રિક્સ"
@@ -4051,6 +4223,10 @@ gu_IN:
   defaultPageSizeDescription: "આગલા પૃષ્ઠ પર જતા પહેલા પંક્તિઓ બતાવવામાં આવી છે."
   languageDescription: "સમગ્ર WhoDB માં વપરાયેલી ભાષા."
   databaseSchemaTerminologyDescription: "સાઇડબારમાં નેમસ્પેસ માટે વપરાયેલ નામ."
+  installationReports: "હું ઇન્સ્ટોલેશનના આંકડા કેવી રીતે શેર કરી શકું?"
+  installationReportsPurpose: "કયા સંસ્કરણો અને પ્લેટફોર્મને સમર્થન આપવું તે નક્કી કરવામાં અમારી સહાય કરો. આ રિપોર્ટ્સ ડિફૉલ્ટ રૂપે બંધ છે અને બ્રાઉઝર એનાલિટિક્સથી અલગ છે. સ્ટાર્ટઅપ સમયે અને દર 24 કલાકે, WhoDB PostHog ને સતત રેન્ડમ ઇન્સ્ટોલેશન ID અને બિલ્ડ અને પ્લેટફોર્મ વિગતો મોકલે છે."
+  installationReportsSetup: "પસંદ કરવા માટે, આ પર્યાવરણ વેરીએબલ સેટ કરો અને સર્વર અથવા ડેસ્કટોપ એપ્લિકેશનને પુનઃપ્રારંભ કરો."
+  installationReportsWithdrawal: "સેટિંગ દૂર કરો અને રિપોર્ટિંગ બંધ કરવા અને સ્થાનિક ID ને સાફ કરવા માટે પુનઃપ્રારંભ કરો."
 
 ha_NG:
   telemetryTitle: "Telemetry da Ma'aunin Aiki"
@@ -4141,6 +4317,10 @@ ha_NG:
   defaultPageSizeDescription: "An nuna layuka kafin matsawa zuwa shafi na gaba."
   languageDescription: "Harshen da aka yi amfani da shi a ko'ina cikin WhoDB."
   databaseSchemaTerminologyDescription: "Sunan da aka yi amfani da shi don filin suna a cikin labarun gefe."
+  installationReports: "Ta yaya zan iya raba kididdigar shigarwa?"
+  installationReportsPurpose: "Taimaka mana yanke shawarar nau'ikan iri da dandamali don tallafawa. Waɗannan rahotannin an kashe su ta tsohuwa kuma sun bambanta da nazarin binciken burauza. A farawa da kowane sa'o'i 24, WhoDB yana aika PostHog shigarwa bazuwar ID da ginawa da cikakkun bayanan dandamali."
+  installationReportsSetup: "Don shiga, saita wannan canjin yanayi kuma sake kunna uwar garken ko aikace-aikacen tebur."
+  installationReportsWithdrawal: "Cire saitin kuma sake farawa don dakatar da rahoto da share na gida ID."
 
 ka_GE:
   telemetryTitle: "ტელემეტრია და შესრულების მეტრიკა"
@@ -4231,6 +4411,10 @@ ka_GE:
   defaultPageSizeDescription: "რიგები ნაჩვენებია შემდეგ გვერდზე გადასვლამდე."
   languageDescription: "ენა გამოიყენება მთელ WhoDB-ში."
   databaseSchemaTerminologyDescription: "სახელი, რომელიც გამოიყენება გვერდითა ზოლში სახელთა სივრცისთვის."
+  installationReports: "როგორ გავაზიარო ინსტალაციის სტატისტიკა?"
+  installationReportsPurpose: "დაგვეხმარეთ გადაწყვიტოს რომელი ვერსიებისა და პლატფორმების მხარდაჭერა. ეს ანგარიშები ნაგულისხმევად გამორთულია და ბრაუზერის ანალიტიკისგან განცალკევებულია. გაშვებისას და ყოველ 24 საათში, WhoDB აგზავნის PostHog მუდმივ შემთხვევით ინსტალაციას ID და კონსტრუქციისა და პლატფორმის დეტალებს."
+  installationReportsSetup: "მონაწილეობის მისაღებად დააყენეთ ეს გარემოს ცვლადი და გადატვირთეთ სერვერის ან დესკტოპის აპი."
+  installationReportsWithdrawal: "წაშალეთ პარამეტრი და გადატვირთეთ, რათა შეწყვიტოთ მოხსენება და გაასუფთავოთ ლოკალური ID."
 
 km_KH:
   telemetryTitle: "Telemetry និង​ម៉ែត្រ​ការ​អនុវត្ត"
@@ -4321,6 +4505,10 @@ km_KH:
   defaultPageSizeDescription: "ជួរដេកដែលបានបង្ហាញមុនពេលផ្លាស់ទីទៅទំព័របន្ទាប់។"
   languageDescription: "ភាសាដែលប្រើពេញ WhoDB។"
   databaseSchemaTerminologyDescription: "ឈ្មោះ​ប្រើ​សម្រាប់​លំហ​ឈ្មោះ​ក្នុង​របារ​ចំហៀង។"
+  installationReports: "តើខ្ញុំអាចចែករំលែកស្ថិតិការដំឡើងដោយរបៀបណា?"
+  installationReportsPurpose: "ជួយយើងក្នុងការសម្រេចចិត្តថាតើកំណែ និងវេទិកាណាដែលត្រូវគាំទ្រ។ របាយការណ៍ទាំងនេះត្រូវបានបិទតាមលំនាំដើម និងដាច់ដោយឡែកពីកម្មវិធីរុករកតាមអ៊ីនធឺណិត។ នៅពេលចាប់ផ្តើម និងរៀងរាល់ 24 ម៉ោងម្តង WhoDB ផ្ញើ PostHog ការដំឡើងចៃដន្យជាប់រហូត ID និងព័ត៌មានលម្អិតអំពីការសាងសង់ និងវេទិកា។"
+  installationReportsSetup: "ដើម្បីជ្រើសរើស កំណត់អថេរបរិយាកាសនេះ ហើយចាប់ផ្ដើមម៉ាស៊ីនមេ ឬកម្មវិធីកុំព្យូទ័រឡើងវិញ។"
+  installationReportsWithdrawal: "យកការកំណត់ចេញ ហើយចាប់ផ្តើមឡើងវិញ ដើម្បីបញ្ឈប់ការរាយការណ៍ និងសម្អាត ID មូលដ្ឋាន។"
 
 kn_IN:
   telemetryTitle: "ಟೆಲಿಮೆಟ್ರಿ ಮತ್ತು ಕಾರ್ಯಕ್ಷಮತೆಯ ಮೆಟ್ರಿಕ್ಸ್"
@@ -4411,6 +4599,10 @@ kn_IN:
   defaultPageSizeDescription: "ಮುಂದಿನ ಪುಟಕ್ಕೆ ಹೋಗುವ ಮೊದಲು ತೋರಿಸಿರುವ ಸಾಲುಗಳು."
   languageDescription: "WhoDB ಉದ್ದಕ್ಕೂ ಬಳಸಲಾದ ಭಾಷೆ."
   databaseSchemaTerminologyDescription: "ಸೈಡ್‌ಬಾರ್‌ನಲ್ಲಿ ನೇಮ್‌ಸ್ಪೇಸ್‌ಗೆ ಹೆಸರು ಬಳಸಲಾಗಿದೆ."
+  installationReports: "ಅನುಸ್ಥಾಪನಾ ಅಂಕಿಅಂಶಗಳನ್ನು ನಾನು ಹೇಗೆ ಹಂಚಿಕೊಳ್ಳಬಹುದು?"
+  installationReportsPurpose: "ಯಾವ ಆವೃತ್ತಿಗಳು ಮತ್ತು ಪ್ಲಾಟ್‌ಫಾರ್ಮ್‌ಗಳನ್ನು ಬೆಂಬಲಿಸಬೇಕೆಂದು ನಿರ್ಧರಿಸಲು ನಮಗೆ ಸಹಾಯ ಮಾಡಿ. ಈ ವರದಿಗಳು ಡೀಫಾಲ್ಟ್ ಆಗಿ ಆಫ್ ಆಗಿರುತ್ತವೆ ಮತ್ತು ಬ್ರೌಸರ್ ಅನಾಲಿಟಿಕ್ಸ್‌ನಿಂದ ಪ್ರತ್ಯೇಕವಾಗಿರುತ್ತವೆ. ಪ್ರಾರಂಭದಲ್ಲಿ ಮತ್ತು ಪ್ರತಿ 24 ಗಂಟೆಗಳಿಗೊಮ್ಮೆ, WhoDB PostHog ನಿರಂತರವಾದ ಯಾದೃಚ್ಛಿಕ ಅನುಸ್ಥಾಪನೆಯನ್ನು ID ಮತ್ತು ಬಿಲ್ಡ್ ಮತ್ತು ಪ್ಲಾಟ್‌ಫಾರ್ಮ್ ವಿವರಗಳನ್ನು ಕಳುಹಿಸುತ್ತದೆ."
+  installationReportsSetup: "ಆಯ್ಕೆ ಮಾಡಲು, ಈ ಪರಿಸರ ವೇರಿಯಬಲ್ ಅನ್ನು ಹೊಂದಿಸಿ ಮತ್ತು ಸರ್ವರ್ ಅಥವಾ ಡೆಸ್ಕ್‌ಟಾಪ್ ಅಪ್ಲಿಕೇಶನ್ ಅನ್ನು ಮರುಪ್ರಾರಂಭಿಸಿ."
+  installationReportsWithdrawal: "ವರದಿ ಮಾಡುವುದನ್ನು ನಿಲ್ಲಿಸಲು ಸೆಟ್ಟಿಂಗ್ ಅನ್ನು ತೆಗೆದುಹಾಕಿ ಮತ್ತು ಮರುಪ್ರಾರಂಭಿಸಿ ಮತ್ತು ಸ್ಥಳೀಯ ID ಅನ್ನು ತೆರವುಗೊಳಿಸಿ."
 
 lt_LT:
   telemetryTitle: "Telemetrija ir našumo metrika"
@@ -4501,6 +4693,10 @@ lt_LT:
   defaultPageSizeDescription: "Rows shown before moving to the next page."
   languageDescription: "Kalba, naudojama visame WhoDB."
   databaseSchemaTerminologyDescription: "Šoninėje juostoje esančios vardų srities pavadinimas."
+  installationReports: "Kaip galiu bendrinti diegimo statistiką?"
+  installationReportsPurpose: "Padėkite mums nuspręsti, kurias versijas ir platformas palaikyti. Šios ataskaitos pagal numatytuosius nustatymus yra išjungtos ir atskirtos nuo naršyklės analizės. Paleidžiant ir kas 24 valandas WhoDB siunčia PostHog nuolatinį atsitiktinį diegimą ID ir išsamią versiją bei platformos informaciją."
+  installationReportsSetup: "Norėdami pasirinkti, nustatykite šį aplinkos kintamąjį ir iš naujo paleiskite serverį arba darbalaukio programą."
+  installationReportsWithdrawal: "Pašalinkite nustatymą ir paleiskite iš naujo, kad sustabdytumėte ataskaitų teikimą ir išvalytumėte vietinį ID."
 
 lv_LV:
   telemetryTitle: "Telemetrija un veiktspējas metrika"
@@ -4591,6 +4787,10 @@ lv_LV:
   defaultPageSizeDescription: "Rindas tiek rādītas pirms pārejas uz nākamo lapu."
   languageDescription: "Visā WhoDB lietotā valoda."
   databaseSchemaTerminologyDescription: "Nosaukumvietai izmantotais nosaukums sānjoslā."
+  installationReports: "Kā es varu kopīgot instalēšanas statistiku?"
+  installationReportsPurpose: "Palīdziet mums izlemt, kuras versijas un platformas atbalstīt. Šie pārskati pēc noklusējuma ir izslēgti un ir atsevišķi no pārlūkprogrammas analīzes. Startēšanas laikā un ik pēc 24 stundām WhoDB nosūta PostHog pastāvīgu nejaušu instalāciju ID un informāciju par būvējumu un platformu."
+  installationReportsSetup: "Lai izvēlētos, iestatiet šo vides mainīgo un restartējiet serveri vai darbvirsmas lietotni."
+  installationReportsWithdrawal: "Noņemiet iestatījumu un restartējiet, lai pārtrauktu ziņošanu un notīrītu vietējo ID."
 
 ml_IN:
   telemetryTitle: "ടെലിമെട്രി, പെർഫോമൻസ് മെട്രിക്‌സ്"
@@ -4681,6 +4881,10 @@ ml_IN:
   defaultPageSizeDescription: "അടുത്ത പേജിലേക്ക് പോകുന്നതിന് മുമ്പ് കാണിച്ചിരിക്കുന്ന വരികൾ."
   languageDescription: "WhoDB ഉടനീളം ഉപയോഗിക്കുന്ന ഭാഷ."
   databaseSchemaTerminologyDescription: "സൈഡ്‌ബാറിലെ നെയിംസ്‌പെയ്‌സിന് ഉപയോഗിക്കുന്ന പേര്."
+  installationReports: "എനിക്ക് എങ്ങനെ ഇൻസ്റ്റാളേഷൻ സ്ഥിതിവിവരക്കണക്കുകൾ പങ്കിടാനാകും?"
+  installationReportsPurpose: "ഏത് പതിപ്പുകളെയും പ്ലാറ്റ്‌ഫോമുകളെയും പിന്തുണയ്‌ക്കണമെന്ന് തീരുമാനിക്കാൻ ഞങ്ങളെ സഹായിക്കുക. ഈ റിപ്പോർട്ടുകൾ ഡിഫോൾട്ടായി ഓഫാണ് കൂടാതെ ബ്രൗസർ അനലിറ്റിക്സിൽ നിന്ന് വേറിട്ടുനിൽക്കുന്നു. സ്റ്റാർട്ടപ്പിലും ഓരോ 24 മണിക്കൂറിലും, WhoDB ഒരു സ്ഥിരമായ റാൻഡം ഇൻസ്റ്റാളേഷനും ID കൂടാതെ ബിൽഡ്, പ്ലാറ്റ്‌ഫോം വിശദാംശങ്ങളും PostHog അയയ്ക്കുന്നു."
+  installationReportsSetup: "തിരഞ്ഞെടുക്കുന്നതിന്, ഈ എൻവയോൺമെൻ്റ് വേരിയബിൾ സജ്ജീകരിച്ച് സെർവർ അല്ലെങ്കിൽ ഡെസ്ക്ടോപ്പ് ആപ്പ് പുനരാരംഭിക്കുക."
+  installationReportsWithdrawal: "റിപ്പോർട്ടിംഗ് നിർത്തുന്നതിനും ലോക്കൽ ID മായ്‌ക്കുന്നതിനും ക്രമീകരണം നീക്കം ചെയ്‌ത് പുനരാരംഭിക്കുക."
 
 mr_IN:
   telemetryTitle: "टेलीमेट्री आणि परफॉर्मन्स मेट्रिक्स"
@@ -4771,6 +4975,10 @@ mr_IN:
   defaultPageSizeDescription: "पुढील पृष्ठावर जाण्यापूर्वी दर्शविलेल्या पंक्ती."
   languageDescription: "भाषा संपूर्ण WhoDB मध्ये वापरली जाते."
   databaseSchemaTerminologyDescription: "साइडबारमधील नेमस्पेससाठी वापरलेले नाव."
+  installationReports: "मी इंस्टॉलेशनची आकडेवारी कशी शेअर करू शकतो?"
+  installationReportsPurpose: "कोणत्या आवृत्त्या आणि प्लॅटफॉर्मला समर्थन द्यायचे हे ठरविण्यात आम्हाला मदत करा. हे अहवाल डीफॉल्टनुसार बंद आहेत आणि ब्राउझर विश्लेषणापासून वेगळे आहेत. स्टार्टअपच्या वेळी आणि दर 24 तासांनी, WhoDB PostHog सतत यादृच्छिक स्थापना ID आणि बिल्ड आणि प्लॅटफॉर्म तपशील पाठवते."
+  installationReportsSetup: "निवड करण्यासाठी, हे पर्यावरण व्हेरिएबल सेट करा आणि सर्व्हर किंवा डेस्कटॉप ॲप रीस्टार्ट करा."
+  installationReportsWithdrawal: "सेटिंग काढा आणि अहवाल देणे थांबवण्यासाठी रीस्टार्ट करा आणि स्थानिक ID साफ करा."
 
 ne_NP:
   telemetryTitle: "टेलिमेट्री र प्रदर्शन मेट्रिक्स"
@@ -4861,6 +5069,10 @@ ne_NP:
   defaultPageSizeDescription: "पङ्क्तिहरू अर्को पृष्ठमा जानु अघि देखाइएको छ।"
   languageDescription: "WhoDB भरि प्रयोग गरिएको भाषा।"
   databaseSchemaTerminologyDescription: "साइडबारमा नेमस्पेसको लागि प्रयोग गरिएको नाम।"
+  installationReports: "म कसरी स्थापना तथ्याङ्कहरू साझेदारी गर्न सक्छु?"
+  installationReportsPurpose: "हामीलाई कुन संस्करण र प्लेटफर्महरूलाई समर्थन गर्ने निर्णय गर्न मद्दत गर्नुहोस्। यी रिपोर्टहरू पूर्वनिर्धारित रूपमा बन्द छन् र ब्राउजर विश्लेषणहरूबाट अलग छन्। स्टार्टअपमा र प्रत्येक 24 घण्टामा, WhoDB ले PostHog लाई लगातार अनियमित स्थापना ID र निर्माण र प्लेटफर्म विवरणहरू पठाउँछ।"
+  installationReportsSetup: "अप्ट इन गर्न, यो वातावरण चर सेट गर्नुहोस् र सर्भर वा डेस्कटप एप पुन: सुरु गर्नुहोस्।"
+  installationReportsWithdrawal: "रिपोर्टिङ रोक्न र स्थानीय ID खाली गर्न सेटिङ हटाउनुहोस् र पुनः सुरु गर्नुहोस्।"
 
 pa_IN:
   telemetryTitle: "ਟੈਲੀਮੈਟਰੀ ਅਤੇ ਪ੍ਰਦਰਸ਼ਨ ਮੈਟ੍ਰਿਕਸ"
@@ -4951,6 +5163,10 @@ pa_IN:
   defaultPageSizeDescription: "ਅਗਲੇ ਪੰਨੇ 'ਤੇ ਜਾਣ ਤੋਂ ਪਹਿਲਾਂ ਦਿਖਾਈਆਂ ਗਈਆਂ ਕਤਾਰਾਂ।"
   languageDescription: "WhoDB ਦੌਰਾਨ ਵਰਤੀ ਜਾਂਦੀ ਭਾਸ਼ਾ।"
   databaseSchemaTerminologyDescription: "ਸਾਈਡਬਾਰ ਵਿੱਚ ਨਾਮ ਸਪੇਸ ਲਈ ਵਰਤਿਆ ਗਿਆ ਨਾਮ।"
+  installationReports: "ਮੈਂ ਇੰਸਟਾਲੇਸ਼ਨ ਦੇ ਅੰਕੜੇ ਕਿਵੇਂ ਸਾਂਝੇ ਕਰ ਸਕਦਾ ਹਾਂ?"
+  installationReportsPurpose: "ਇਹ ਫੈਸਲਾ ਕਰਨ ਵਿੱਚ ਸਾਡੀ ਮਦਦ ਕਰੋ ਕਿ ਕਿਹੜੇ ਸੰਸਕਰਣਾਂ ਅਤੇ ਪਲੇਟਫਾਰਮਾਂ ਦਾ ਸਮਰਥਨ ਕਰਨਾ ਹੈ। ਇਹ ਰਿਪੋਰਟਾਂ ਮੂਲ ਰੂਪ ਵਿੱਚ ਬੰਦ ਹਨ ਅਤੇ ਬ੍ਰਾਊਜ਼ਰ ਵਿਸ਼ਲੇਸ਼ਣ ਤੋਂ ਵੱਖਰੀਆਂ ਹਨ। ਸ਼ੁਰੂਆਤੀ ਸਮੇਂ ਅਤੇ ਹਰ 24 ਘੰਟਿਆਂ ਵਿੱਚ, WhoDB PostHog ਨੂੰ ਇੱਕ ਨਿਰੰਤਰ ਬੇਤਰਤੀਬ ਇੰਸਟਾਲੇਸ਼ਨ ID ਅਤੇ ਬਿਲਡ ਅਤੇ ਪਲੇਟਫਾਰਮ ਵੇਰਵੇ ਭੇਜਦਾ ਹੈ।"
+  installationReportsSetup: "ਚੋਣ ਕਰਨ ਲਈ, ਇਸ ਵਾਤਾਵਰਣ ਵੇਰੀਏਬਲ ਨੂੰ ਸੈੱਟ ਕਰੋ ਅਤੇ ਸਰਵਰ ਜਾਂ ਡੈਸਕਟੌਪ ਐਪ ਨੂੰ ਰੀਸਟਾਰਟ ਕਰੋ।"
+  installationReportsWithdrawal: "ਸੈਟਿੰਗ ਨੂੰ ਹਟਾਓ ਅਤੇ ਰਿਪੋਰਟਿੰਗ ਨੂੰ ਰੋਕਣ ਲਈ ਰੀਸਟਾਰਟ ਕਰੋ ਅਤੇ ਸਥਾਨਕ ID ਨੂੰ ਸਾਫ਼ ਕਰੋ।"
 
 si_LK:
   telemetryTitle: "Telemetry සහ කාර්ය සාධන මිතික"
@@ -5041,6 +5257,10 @@ si_LK:
   defaultPageSizeDescription: "ඊළඟ පිටුවට යාමට පෙර පේළි පෙන්වයි."
   languageDescription: "WhoDB පුරා භාවිතා වන භාෂාව."
   databaseSchemaTerminologyDescription: "පැති තීරුවේ නාම අවකාශය සඳහා භාවිතා කරන නම."
+  installationReports: "ස්ථාපන සංඛ්‍යාලේඛන බෙදා ගන්නේ කෙසේද?"
+  installationReportsPurpose: "කුමන අනුවාද සහ වේදිකා සහය දිය යුතුද යන්න තීරණය කිරීමට අපට උදවු කරන්න. මෙම වාර්තා පෙරනිමියෙන් ක්‍රියාවිරහිත වන අතර බ්‍රවුසර විශ්ලේෂණවලින් වෙන්ව ඇත. ආරම්භයේදී සහ සෑම පැය 24කට වරක්, WhoDB PostHog ස්ථීර අහඹු ස්ථාපනයක් ID සහ ගොඩ නැගීම සහ වේදිකා විස්තර යවයි."
+  installationReportsSetup: "ඇතුළු වීමට, මෙම පරිසර විචල්‍යය සකසා සේවාදායකය හෝ ඩෙස්ක්ටොප් යෙදුම නැවත ආරම්භ කරන්න."
+  installationReportsWithdrawal: "වාර්තා කිරීම නැවැත්වීමට සහ ස්ථානීය ID ඉවත් කිරීමට සැකසීම ඉවත් කර නැවත ආරම්භ කරන්න."
 
 sl_SI:
   telemetryTitle: "Telemetrija in meritve zmogljivosti"
@@ -5131,6 +5351,10 @@ sl_SI:
   defaultPageSizeDescription: "Prikazane vrstice pred premikom na naslednjo stran."
   languageDescription: "Jezik, uporabljen v WhoDB."
   databaseSchemaTerminologyDescription: "Ime, uporabljeno za imenski prostor v stranski vrstici."
+  installationReports: "Kako lahko delim statistiko namestitve?"
+  installationReportsPurpose: "Pomagajte nam pri odločitvi, katere različice in platforme podpreti. Ta poročila so privzeto izklopljena in ločena od analitike brskalnika. Ob zagonu in vsakih 24 ur WhoDB pošlje PostHog trajno naključno namestitev ID ter podrobnosti o zgradbi in platformi."
+  installationReportsSetup: "Če se želite odločiti, nastavite to spremenljivko okolja in znova zaženite strežnik ali namizno aplikacijo."
+  installationReportsWithdrawal: "Odstranite nastavitev in znova zaženite, da ustavite poročanje in počistite lokalno ID."
 
 sr_RS:
   telemetryTitle: "Телеметрија и метрика перформанси"
@@ -5221,6 +5445,10 @@ sr_RS:
   defaultPageSizeDescription: "Приказани редови пре преласка на следећу страницу."
   languageDescription: "Језик који се користи у целом WhoDB."
   databaseSchemaTerminologyDescription: "Назив који се користи за именски простор на бочној траци."
+  installationReports: "Како могу да поделим статистику инсталације?"
+  installationReportsPurpose: "Помозите нам да одлучимо које верзије и платформе ћемо подржати. Ови извештаји су подразумевано искључени и одвојени од аналитике прегледача. Приликом покретања и свака 24 сата, WhoDB шаље PostHog сталну насумично инсталацију ID и детаље о верзији и платформи."
+  installationReportsSetup: "Да бисте се укључили, подесите ову променљиву окружења и поново покрените сервер или апликацију за рачунар."
+  installationReportsWithdrawal: "Уклоните поставку и поново покрените да бисте зауставили извештавање и обрисали локални ID."
 
 te_IN:
   telemetryTitle: "టెలిమెట్రీ మరియు పనితీరు కొలమానాలు"
@@ -5311,6 +5539,10 @@ te_IN:
   defaultPageSizeDescription: "తదుపరి పేజీకి వెళ్లే ముందు చూపిన అడ్డు వరుసలు."
   languageDescription: "WhoDB అంతటా ఉపయోగించే భాష."
   databaseSchemaTerminologyDescription: "సైడ్‌బార్‌లో నేమ్‌స్పేస్ కోసం ఉపయోగించే పేరు."
+  installationReports: "నేను ఇన్‌స్టాలేషన్ గణాంకాలను ఎలా పంచుకోగలను?"
+  installationReportsPurpose: "ఏ సంస్కరణలు మరియు ప్లాట్‌ఫారమ్‌లకు మద్దతు ఇవ్వాలో నిర్ణయించడంలో మాకు సహాయపడండి. ఈ నివేదికలు డిఫాల్ట్‌గా ఆఫ్ చేయబడ్డాయి మరియు బ్రౌజర్ విశ్లేషణల నుండి వేరుగా ఉంటాయి. ప్రారంభంలో మరియు ప్రతి 24 గంటలకు, WhoDB PostHog ఒక నిరంతర యాదృచ్ఛిక సంస్థాపన ID మరియు బిల్డ్ మరియు ప్లాట్‌ఫారమ్ వివరాలను పంపుతుంది."
+  installationReportsSetup: "ఎంచుకోవడానికి, ఈ ఎన్విరాన్మెంట్ వేరియబుల్‌ని సెట్ చేసి, సర్వర్ లేదా డెస్క్‌టాప్ యాప్‌ని పునఃప్రారంభించండి."
+  installationReportsWithdrawal: "రిపోర్టింగ్‌ను ఆపివేయడానికి సెట్టింగ్‌ను తీసివేసి, పునఃప్రారంభించండి మరియు స్థానిక IDని క్లియర్ చేయండి."
 
 tl_PH:
   telemetryTitle: "Telemetry at Mga Sukatan ng Pagganap"
@@ -5401,6 +5633,10 @@ tl_PH:
   defaultPageSizeDescription: "Mga row na ipinapakita bago lumipat sa susunod na pahina."
   languageDescription: "Wikang ginagamit sa buong WhoDB."
   databaseSchemaTerminologyDescription: "Pangalan na ginamit para sa namespace sa sidebar."
+  installationReports: "Paano ko maibabahagi ang mga istatistika ng pag-install?"
+  installationReportsPurpose: "Tulungan kaming magpasya kung aling mga bersyon at platform ang susuportahan. Naka-off ang mga ulat na ito bilang default at hiwalay sa analytics ng browser. Sa startup at bawat 24 na oras, nagpapadala ang WhoDB ng PostHog ng patuloy na random na pag-install ID at mga detalye ng build at platform."
+  installationReportsSetup: "Para mag-opt in, itakda ang environment variable na ito at i-restart ang server o desktop app."
+  installationReportsWithdrawal: "Alisin ang setting at i-restart upang ihinto ang pag-uulat at i-clear ang lokal na ID."
 
 uz_UZ:
   telemetryTitle: "Telemetriya va ishlash ko'rsatkichlari"
@@ -5491,6 +5727,10 @@ uz_UZ:
   defaultPageSizeDescription: "Keyingi sahifaga o'tishdan oldin ko'rsatilgan qatorlar."
   languageDescription: "WhoDB davomida ishlatilgan til."
   databaseSchemaTerminologyDescription: "Yon paneldagi nom maydoni uchun foydalanilgan nom."
+  installationReports: "O'rnatish statistikasini qanday baham ko'rishim mumkin?"
+  installationReportsPurpose: "Qaysi versiyalar va platformalarni qo'llab-quvvatlashni tanlashda bizga yordam bering. Bu hisobotlar sukut boʻyicha oʻchirilgan va brauzer tahlilidan alohida. Ishga tushganda va har 24 soatda WhoDB PostHogga doimiy tasodifiy oʻrnatish ID hamda tuzilish va platforma tafsilotlarini yuboradi."
+  installationReportsSetup: "Ro‘yxatdan o‘tish uchun ushbu muhit o‘zgaruvchisini o‘rnating va server yoki ish stoli ilovasini qayta ishga tushiring."
+  installationReportsWithdrawal: "Sozlamani olib tashlang va hisobot berishni to'xtatish va mahalliy IDni tozalash uchun qayta ishga tushiring."
 
 yo_NG:
   telemetryTitle: "Telemetry ati Awọn Metiriki Iṣẹ"
@@ -5581,3 +5821,7 @@ yo_NG:
   defaultPageSizeDescription: "Awọn ori ila han ṣaaju gbigbe si oju-iwe atẹle."
   languageDescription: "Ede ti a lo jakejado WhoDB."
   databaseSchemaTerminologyDescription: "Orukọ ti a lo fun aaye orukọ ninu ẹgbẹ ẹgbẹ."
+  installationReports: "Bawo ni MO ṣe le pin awọn iṣiro fifi sori ẹrọ?"
+  installationReportsPurpose: "Ran wa lọwọ lati pinnu iru awọn ẹya ati awọn iru ẹrọ lati ṣe atilẹyin. Awọn ijabọ wọnyi wa ni pipa nipasẹ aiyipada ati lọtọ lati awọn atupale aṣawakiri. Ni ibẹrẹ ati ni gbogbo wakati 24, WhoDB firanṣẹ PostHog fifi sori ẹrọ lairotẹlẹ kan ID ati kọ ati awọn alaye pẹpẹ."
+  installationReportsSetup: "Lati jade, ṣeto oniyipada ayika ki o tun olupin tabi ohun elo tabili bẹrẹ."
+  installationReportsWithdrawal: "Yọ eto kuro ki o tun bẹrẹ lati da ijabọ duro ati ko ID agbegbe kuro."
