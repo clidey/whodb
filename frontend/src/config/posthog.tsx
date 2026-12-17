@@ -283,26 +283,40 @@ export const hasCrashReporting = () => crashSourceAvailable;
 
 /** A separate local receipt authorises only OS crash summaries since the last explicit grant.
  * Zero disables capture and discards pending frames. Never reuse an analytics identifier. */
-export function installCrashReporting(source: CrashSource, version: string): void {
+export function installCrashReporting(source: CrashSource, version: string, session?: {
+    verified(): boolean;
+    subscribe(listener: () => void): void;
+}): void {
     const platform = mobileAppPlatform;
     if (!platform || crashSourceAvailable || !/^\d{1,5}\.\d{1,5}\.\d{1,5}$/.test(version)) return;
     crashSourceAvailable = true;
     let generation = 0;
     let previous: number | undefined;
     let collecting = false;
+    let withdrawalStarted = 0;
     const current = () => {
         const grant = readChoice('crashes');
         return remoteAnalyticsAllowed() && grant && grant !== 'denied' ? grant.grantedAt : 0;
     };
     async function collect(refresh = false) {
         const since = current();
-        if (previous === since && (!refresh || collecting || !since)) return;
+        // Preserve a pending report while offline, but never take it on a cached identity.
+        if (since && session && !session.verified()) {
+            generation++;
+            collecting = false;
+            previous = undefined;
+            return;
+        }
+        // A detached web view can lose the reply entirely. Do not duplicate a fresh call.
+        const lostWithdrawal = !since && collecting && Date.now() - withdrawalStarted >= 10_000;
+        if (previous === since && (!refresh || (!lostWithdrawal && (collecting || !since)))) return;
+        if (!since) withdrawalStarted = Date.now();
         previous = since;
         collecting = true;
         const turn = ++generation;
         try {
             const report = await source.take(since);
-            if (!since || turn !== generation || since !== current() || !report || typeof report !== 'object') return;
+            if (!since || turn !== generation || since !== current() || (session && !session.verified()) || !report || typeof report !== 'object') return;
             const {kind, frames} = report as {kind?: unknown; frames?: unknown};
             if (kind !== 'crash' && !(platform === 'android' && kind === 'native_crash')) return;
             const pattern = platform === 'ios' ? /^WhoDB\+\d{1,10}$/ :
@@ -313,7 +327,8 @@ export function installCrashReporting(source: CrashSource, version: string): voi
                 platform, app_version: version, crash_type: kind, app_frames: appFrames,
             });
         } catch {
-            // No retry queue. An unsupported bridge must never block the app.
+            // Retry only an unacknowledged local withdrawal on the next refresh.
+            if (!since && turn === generation) previous = undefined;
         } finally {
             if (turn === generation) collecting = false;
         }
@@ -323,6 +338,7 @@ export function installCrashReporting(source: CrashSource, version: string): voi
     if (!remoteAnalyticsAllowed() && !isE2ETest() && stored && stored !== 'denied') {
         setAnalyticsChoice('crashes', false);
     }
+    session?.subscribe(() => { void collect(); });
     onConsentChange(() => { void collect(); });
     window.addEventListener('online', () => { void collect(true); });
     window.addEventListener('pageshow', () => { void collect(true); });
