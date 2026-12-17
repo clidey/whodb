@@ -42,10 +42,12 @@ func (p *RedisPlugin) RawExecute(config *engine.PluginConfig, query string, _ ..
 	}
 
 	command := strings.ToUpper(tokens[0])
-	// Authorize the parsed command before opening a connection. CONFIG can
-	// disclose server credentials even when the caller only requests a read.
-	if command == "CONFIG" && (config == nil || config.Credentials == nil || !config.Credentials.AllowSecretAccess) {
-		return nil, errors.New("using Redis CONFIG requires a connection opened with your own credentials")
+	// Even read-only CONFIG and ACL operations can disclose credentials or hashes.
+	switch command {
+	case "CONFIG", "ACL":
+		if config == nil || config.Credentials == nil || !config.Credentials.AllowSecretAccess {
+			return nil, fmt.Errorf("using Redis %s requires a connection opened with your own credentials", command)
+		}
 	}
 
 	client, err := DB(config)

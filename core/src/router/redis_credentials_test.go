@@ -100,8 +100,11 @@ func TestRedisCredentialPolicy(t *testing.T) {
 	const script = `mutation($cmd:String!){
   ExecuteConfirmedSQL(query:$cmd,operationType:"query"){ Type Text Result { Rows } }
  }`
-	config := map[string]any{"cmd": "CONFIG GET timeout"}
-	const denied = "using Redis CONFIG requires a connection opened with your own credentials"
+	// Use harmless controls so even a failed assertion cannot return credentials.
+	protected := []struct{ command, want string }{
+		{"CONFIG GET timeout", "timeout"},
+		{"ACL WHOAMI", "default"},
+	}
 	if !strings.Contains(request(`mutation { LoginWithSourceProfile(profile:{Id:"cache"}){Status} }`, nil), `"Status":true`) {
 		t.Fatal("profile login failed")
 	}
@@ -114,9 +117,12 @@ func TestRedisCredentialPolicy(t *testing.T) {
 			t.Fatal("ordinary profile query failed")
 		}
 	}
-	for _, op := range []string{query, script} {
-		if result := request(op, config); !strings.Contains(result, denied) || strings.Contains(result, `"Rows":`) {
-			t.Fatal("expected credential policy denial without rows")
+	for _, tc := range protected {
+		for _, op := range []string{query, script} {
+			result := request(op, map[string]any{"cmd": tc.command})
+			if !strings.Contains(result, "requires a connection opened with your own credentials") || strings.Contains(result, `"Rows":`) {
+				t.Fatalf("%s: expected credential policy denial without rows", tc.command)
+			}
 		}
 	}
 	cookies = nil
@@ -128,13 +134,14 @@ func TestRedisCredentialPolicy(t *testing.T) {
 	if !strings.Contains(request(login, map[string]any{"port": port}), `"Status":true`) {
 		t.Fatal("direct login failed")
 	}
-	for _, op := range []string{query, script} {
-		result := request(op, config)
-		// Redis may return the setting as a pair or a map. Only inspect the rows,
-		// since the script response also echoes the input in Text.
-		_, rows, ok := strings.Cut(result, `"Rows":`)
-		if !ok || !strings.Contains(rows, "timeout") || strings.Contains(result, `"errors"`) {
-			t.Fatal("expected configuration rows for a direct login")
+	for _, tc := range protected {
+		for _, op := range []string{query, script} {
+			result := request(op, map[string]any{"cmd": tc.command})
+			// Only inspect rows because the script response echoes the command.
+			_, rows, ok := strings.Cut(result, `"Rows":`)
+			if !ok || !strings.Contains(rows, tc.want) || strings.Contains(result, `"errors"`) {
+				t.Fatalf("%s: expected results for a direct login", tc.command)
+			}
 		}
 	}
 }
