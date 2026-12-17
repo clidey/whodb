@@ -2701,7 +2701,8 @@ func HandlePlatformConfirm(ctx context.Context, req *mcp.CallToolRequest, input 
 		if err != nil {
 			return nil, ConfirmOutput{Error: err.Error(), RequestID: requestID}, nil
 		}
-		if selected.Host.URL != action.Host || selected.Host.DefaultOrgID != action.OrgID || selected.Host.DefaultProjectID != action.ProjectID {
+		// An organization-level action records no project, so only its host and organization are compared.
+		if selected.Host.URL != action.Host || selected.Host.DefaultOrgID != action.OrgID || (action.ProjectID != "" && selected.Host.DefaultProjectID != action.ProjectID) {
 			return nil, ConfirmOutput{Error: "confirmation workspace does not match the preview; omit workspace to use the recorded target", RequestID: requestID}, nil
 		}
 	}
@@ -2733,7 +2734,7 @@ func executePendingPlatformAction(ctx context.Context, action *PendingPlatformAc
 	}()
 	var session *platformToolSession
 	var err error
-	if strings.HasPrefix(action.Operation, "project_") {
+	if strings.HasPrefix(action.Operation, "project_") || action.ProjectID == "" {
 		session, err = loadPlatformToolSession(ctx)
 	} else {
 		session, err = loadPlatformWorkspace(ctx)
