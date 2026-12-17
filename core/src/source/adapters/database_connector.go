@@ -768,10 +768,11 @@ func (s *DatabaseSession) engineCredentials(values map[string]string) *engine.Cr
 	maps.Copy(mergedValues, values)
 
 	engineCredentials := &engine.Credentials{
-		Id:          s.credentials.ID,
-		Type:        s.spec.ID,
-		AccessToken: s.credentials.AccessToken,
-		IsProfile:   s.credentials.IsProfile,
+		Id:                s.credentials.ID,
+		Type:              s.spec.ID,
+		AccessToken:       s.credentials.AccessToken,
+		IsProfile:         s.credentials.IsProfile,
+		AllowSecretAccess: s.credentials.CanAccessSecrets(),
 	}
 
 	knownFields := map[string]bool{}

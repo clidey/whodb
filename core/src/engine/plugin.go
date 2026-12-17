@@ -39,6 +39,8 @@ type Credentials struct {
 	Advanced    []Record `json:"Advanced,omitempty"`
 	AccessToken *string  `json:"AccessToken,omitempty"`
 	IsProfile   bool     `json:"IsProfile,omitempty"`
+	// AllowSecretAccess is derived from session provenance, never from wire data.
+	AllowSecretAccess bool `json:"-"`
 }
 
 // PluginConfig contains all configuration needed to connect to and operate on a database.

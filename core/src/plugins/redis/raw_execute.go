@@ -41,6 +41,13 @@ func (p *RedisPlugin) RawExecute(config *engine.PluginConfig, query string, _ ..
 		return nil, errors.New("empty Redis command")
 	}
 
+	command := strings.ToUpper(tokens[0])
+	// Authorize the parsed command before opening a connection. CONFIG can
+	// disclose server credentials even when the caller only requests a read.
+	if command == "CONFIG" && (config == nil || config.Credentials == nil || !config.Credentials.AllowSecretAccess) {
+		return nil, errors.New("using Redis CONFIG requires a connection opened with your own credentials")
+	}
+
 	client, err := DB(config)
 	if err != nil {
 		return nil, err
@@ -52,7 +59,6 @@ func (p *RedisPlugin) RawExecute(config *engine.PluginConfig, query string, _ ..
 		args[i] = token
 	}
 
-	command := strings.ToUpper(tokens[0])
 	result, err := client.Do(config.OperationContext(), args...).Result()
 	if err != nil {
 		if errors.Is(err, redis.Nil) {

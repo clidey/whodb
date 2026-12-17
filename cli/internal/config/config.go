@@ -63,6 +63,9 @@ type Connection struct {
 	SSHUser     string            `json:"ssh_user,omitempty"`
 	SSHKeyFile  string            `json:"ssh_key_file,omitempty"`
 	SSHPassword string            `json:"ssh_password,omitempty"`
+
+	// UserSupplied is scoped to a direct login and must not survive saving the connection.
+	UserSupplied bool `json:"-"`
 }
 
 type HistoryConfig struct {
@@ -558,6 +561,7 @@ func platformRefreshTokenKey(hostURL, accountID string) string {
 }
 
 func (c *Config) AddConnection(conn Connection) {
+	conn.UserSupplied = false
 	for i, existing := range c.Connections {
 		if existing.Name == conn.Name {
 			c.Connections[i] = conn

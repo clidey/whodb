@@ -828,3 +828,24 @@ func TestDatabaseSessionProtectedExecution(t *testing.T) {
 		t.Fatalf("unexpected dispatch count: %d", calls)
 	}
 }
+
+func TestEngineCredentialsSecretAccess(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		credentials source.Credentials
+		allow       bool
+	}{
+		{"direct", source.Credentials{UserSupplied: true}, true},
+		{"unknown", source.Credentials{}, false},
+		{"profile", source.Credentials{IsProfile: true}, false},
+		{"managed overrides direct", source.Credentials{PreconfiguredProfile: true, UserSupplied: true}, false},
+		{"profile overrides direct", source.Credentials{IsProfile: true, UserSupplied: true}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := EngineCredentials(source.TypeSpec{}, &tc.credentials)
+			if got.AllowSecretAccess != tc.allow {
+				t.Fatalf("AllowSecretAccess = %t, want %t", got.AllowSecretAccess, tc.allow)
+			}
+		})
+	}
+}

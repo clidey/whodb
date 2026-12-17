@@ -493,6 +493,12 @@ type Credentials struct {
 	UserSupplied bool `json:"UserSupplied,omitempty"`
 }
 
+// CanAccessSecrets permits credential-sensitive operations only for a direct
+// login. Managed profiles and older sessions without provenance stay restricted.
+func (c *Credentials) CanAccessSecrets() bool {
+	return c != nil && c.UserSupplied && !c.IsProfile && !c.PreconfiguredProfile
+}
+
 // CloneValues returns a copy of the stored credential values.
 func (c *Credentials) CloneValues() map[string]string {
 	if c == nil || c.Values == nil {

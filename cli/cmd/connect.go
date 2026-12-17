@@ -261,14 +261,15 @@ Usage modes:
 			}
 
 			conn := config.Connection{
-				Name:     name,
-				Type:     resolvedType.ID,
-				Host:     host,
-				Port:     port,
-				Username: username,
-				Database: database,
-				Schema:   schema,
-				Advanced: advanced,
+				UserSupplied: true,
+				Name:         name,
+				Type:         resolvedType.ID,
+				Host:         host,
+				Port:         port,
+				Username:     username,
+				Database:     database,
+				Schema:       schema,
+				Advanced:     advanced,
 			}
 
 			conn, err = normalizeDirectConnection(conn, resolvedType, true)

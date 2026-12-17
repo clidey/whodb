@@ -1641,14 +1641,15 @@ func (v *ConnectionView) connect() tea.Cmd {
 	}
 
 	conn := config.Connection{
-		Name:     name,
-		Type:     dbType,
-		Host:     host,
-		Port:     port,
-		Username: username,
-		Password: password,
-		Database: database,
-		Schema:   schema,
+		UserSupplied: true,
+		Name:         name,
+		Type:         dbType,
+		Host:         host,
+		Port:         port,
+		Username:     username,
+		Password:     password,
+		Database:     database,
+		Schema:       schema,
 	}
 
 	sslMode := ""

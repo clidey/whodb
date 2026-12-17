@@ -252,7 +252,7 @@ func exportSourceConnection(ctx context.Context, id string, includeSecrets bool)
 	if id != sessionID {
 		return nil, errors.New("source session changed; reconnect before exporting")
 	}
-	if !credentials.UserSupplied {
+	if !credentials.CanAccessSecrets() {
 		return nil, &gqlerror.Error{
 			Message:    "export requires a connection opened with your own credentials",
 			Extensions: map[string]any{"code": "FORBIDDEN"},
