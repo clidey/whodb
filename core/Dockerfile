@@ -85,7 +85,7 @@ RUN ENCODED=$(grep 'github.com/duckdb/duckdb-go/v2 ' /tmp/go.mod | awk '{print $
         if [ "$TARGETARCH" = "amd64" ]; then DUCKDB_ARCH="linux-amd64"; \
         elif [ "$TARGETARCH" = "arm64" ]; then DUCKDB_ARCH="linux-arm64"; \
         else echo "Unsupported architecture: $TARGETARCH" && exit 1; fi && \
-        curl --fail --location --retry 3 -o /tmp/libduckdb-musl.tar.gz \
+        curl --fail --location --retry 5 --retry-delay 5 --retry-all-errors -o /tmp/libduckdb-musl.tar.gz \
             "https://github.com/duckdb/duckdb/releases/download/${DUCKDB_VERSION}/duckdb-shared-libs-${DUCKDB_ARCH}-musl.tar.gz" && \
         tar -xzf /tmp/libduckdb-musl.tar.gz -C /usr/local/lib libduckdb.so && \
         tar -xzf /tmp/libduckdb-musl.tar.gz -C /usr/local/include duckdb.h && \
@@ -138,7 +138,7 @@ RUN BAML_VERSION=$(grep 'github.com/boundaryml/baml ' go.mod | awk '{print $2}' 
         echo "Unsupported architecture: $TARGETARCH" && exit 1; \
     fi && \
     mkdir -p /baml-lib && \
-    curl --fail --location --retry 3 -o /baml-lib/libbaml_cffi.so \
+    curl --fail --location --retry 5 --retry-delay 5 --retry-all-errors -o /baml-lib/libbaml_cffi.so \
         https://github.com/boundaryml/baml/releases/download/${BAML_VERSION}/libbaml_cffi-${BAML_ARCH}-unknown-linux-musl.so && \
     chmod +x /baml-lib/libbaml_cffi.so && \
     strip --strip-debug /baml-lib/libbaml_cffi.so && \

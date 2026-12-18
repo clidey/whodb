@@ -32,6 +32,26 @@ WORKDIR /app
 
 # Copy core module
 COPY core/go.mod core/go.sum ./core/
+
+# Pre-download BAML native library for the target architecture (musl for Alpine).
+# Runs before the build so a failed download does not discard the build and UPX steps.
+ARG TARGETARCH
+# Extract BAML version from go.mod to stay in sync
+RUN BAML_VERSION=$(grep 'github.com/boundaryml/baml ' /app/core/go.mod | awk '{print $2}' | sed 's/^v//') && \
+    if [ "$TARGETARCH" = "amd64" ]; then \
+        BAML_ARCH="x86_64"; \
+    elif [ "$TARGETARCH" = "arm64" ]; then \
+        BAML_ARCH="aarch64"; \
+    else \
+        echo "Unsupported architecture: $TARGETARCH" && exit 1; \
+    fi && \
+    mkdir -p /baml-lib && \
+    curl --fail --location --retry 5 --retry-delay 5 --retry-all-errors -o /baml-lib/libbaml_cffi.so \
+        https://github.com/boundaryml/baml/releases/download/${BAML_VERSION}/libbaml_cffi-${BAML_ARCH}-unknown-linux-musl.so && \
+    chmod +x /baml-lib/libbaml_cffi.so && \
+    strip --strip-debug /baml-lib/libbaml_cffi.so && \
+    echo "Downloaded BAML musl library for ${BAML_ARCH}"
+
 WORKDIR /app/core
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
@@ -52,7 +72,6 @@ COPY cli/ ./cli/
 
 # Build CLI binary with version injection
 WORKDIR /app/cli
-ARG TARGETARCH
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
     CGO_CFLAGS="-Os -ffunction-sections -fdata-sections -fno-asynchronous-unwind-tables -fno-unwind-tables -flto -fvisibility=hidden" \
@@ -63,23 +82,6 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 
 RUN chmod +x /whodb && \
     upx --best /whodb
-
-# Pre-download BAML native library for the target architecture (musl for Alpine)
-# Extract BAML version from go.mod to stay in sync
-RUN BAML_VERSION=$(grep 'github.com/boundaryml/baml ' /app/core/go.mod | awk '{print $2}' | sed 's/^v//') && \
-    if [ "$TARGETARCH" = "amd64" ]; then \
-        BAML_ARCH="x86_64"; \
-    elif [ "$TARGETARCH" = "arm64" ]; then \
-        BAML_ARCH="aarch64"; \
-    else \
-        echo "Unsupported architecture: $TARGETARCH" && exit 1; \
-    fi && \
-    mkdir -p /baml-lib && \
-    curl --fail --location --retry 3 -o /baml-lib/libbaml_cffi.so \
-        https://github.com/boundaryml/baml/releases/download/${BAML_VERSION}/libbaml_cffi-${BAML_ARCH}-unknown-linux-musl.so && \
-    chmod +x /baml-lib/libbaml_cffi.so && \
-    strip --strip-debug /baml-lib/libbaml_cffi.so && \
-    echo "Downloaded BAML musl library for ${BAML_ARCH}"
 
 # Final stage
 FROM alpine:3.24
