@@ -1076,7 +1076,7 @@ func HandlePlatformOrgs(ctx context.Context, req *mcp.CallToolRequest, input Pla
 		TrackToolCall(ctx, "platform_orgs", requestID, false, time.Since(startTime).Milliseconds(), map[string]any{"error_type": "platform_query"})
 		return nil, PlatformOrgsOutput{Error: err.Error(), RequestID: requestID}, nil
 	}
-	platformLookups.storeOrganizations(session.Host.URL, session.Host.AccountID, orgs)
+	workspaceLookups(ctx).storeOrganizations(session.Host.URL, session.Host.AccountID, orgs)
 
 	policy := platformPolicyFromContext(ctx).policy
 	filteredOrgs := orgs[:0]
@@ -1121,7 +1121,7 @@ func HandlePlatformProjects(ctx context.Context, req *mcp.CallToolRequest, input
 		TrackToolCall(ctx, "platform_projects", requestID, false, time.Since(startTime).Milliseconds(), map[string]any{"error_type": "platform_query"})
 		return nil, PlatformProjectsOutput{Error: err.Error(), RequestID: requestID}, nil
 	}
-	platformLookups.storeProjects(session.Host.URL, session.Host.AccountID, org.ID, projects)
+	workspaceLookups(ctx).storeProjects(session.Host.URL, session.Host.AccountID, org.ID, projects)
 
 	policy := platformPolicyFromContext(ctx).policy
 	filteredProjects := projects[:0]
@@ -1882,7 +1882,7 @@ func autoSelectPlatformToolWorkspace(ctx context.Context, client platformClient,
 	}
 	messages := []string{}
 	changed := false
-	orgs, _, err := platformLookups.organizations(ctx, client, host.URL, host.AccountID, false)
+	orgs, _, err := workspaceLookups(ctx).organizations(ctx, client, host.URL, host.AccountID, false)
 	if err != nil {
 		return nil, false, err
 	}
@@ -1902,7 +1902,7 @@ func autoSelectPlatformToolWorkspace(ctx context.Context, client platformClient,
 		return messages, changed, nil
 	}
 
-	projects, _, err := platformLookups.projects(ctx, client, host.URL, host.AccountID, host.DefaultOrgID, false)
+	projects, _, err := workspaceLookups(ctx).projects(ctx, client, host.URL, host.AccountID, host.DefaultOrgID, false)
 	if err != nil {
 		return messages, changed, err
 	}
@@ -1943,7 +1943,7 @@ func resolvePlatformToolOrg(ctx context.Context, session *platformToolSession, v
 	// The cached list can be up to a minute old. When it has no match, fetch
 	// once more before failing so a workspace created moments ago resolves.
 	for refresh := false; ; refresh = true {
-		orgs, cached, err := platformLookups.organizations(ctx, session.Client, session.Host.URL, session.Host.AccountID, refresh)
+		orgs, cached, err := workspaceLookups(ctx).organizations(ctx, session.Client, session.Host.URL, session.Host.AccountID, refresh)
 		if err != nil {
 			return nil, err
 		}
@@ -2006,7 +2006,7 @@ func resolvePlatformToolProject(ctx context.Context, session *platformToolSessio
 		return nil, nil, fmt.Errorf("project is required")
 	}
 	for refresh := false; ; refresh = true {
-		projects, cached, err := platformLookups.projects(ctx, session.Client, session.Host.URL, session.Host.AccountID, org.ID, refresh)
+		projects, cached, err := workspaceLookups(ctx).projects(ctx, session.Client, session.Host.URL, session.Host.AccountID, org.ID, refresh)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -2752,7 +2752,7 @@ func executePendingPlatformAction(ctx context.Context, action *PendingPlatformAc
 		return ConfirmOutput{}, fmt.Errorf("hosted WhoDB workspace changed before confirmation")
 	}
 	// Any write may have created, renamed or deleted a workspace.
-	defer platformLookups.invalidate(session.Host.URL, session.Host.AccountID)
+	defer workspaceLookups(ctx).invalidate(session.Host.URL, session.Host.AccountID)
 	if action.Mutation != "" {
 		result, err := executePlatformMutation(ctx, session.Client, action.Mutation, action.ProjectID, action.Variables)
 		if err != nil {

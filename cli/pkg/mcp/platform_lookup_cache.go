@@ -50,6 +50,22 @@ type platformLookupCache struct {
 
 var platformLookups = newPlatformLookupCache()
 
+type workspaceLookupKey struct{}
+
+// WithRequestWorkspaceCache isolates organization and project resolution when
+// the host filters membership by the current client or request policy.
+// The public schema manifest still uses its independent host cache.
+func WithRequestWorkspaceCache(ctx context.Context) context.Context {
+	return context.WithValue(ctx, workspaceLookupKey{}, newPlatformLookupCache())
+}
+
+func workspaceLookups(ctx context.Context) *platformLookupCache {
+	if local, ok := ctx.Value(workspaceLookupKey{}).(*platformLookupCache); ok {
+		return local
+	}
+	return platformLookups
+}
+
 func newPlatformLookupCache() *platformLookupCache {
 	c := &platformLookupCache{now: time.Now}
 	c.reset()
@@ -214,7 +230,7 @@ func (c *platformLookupCache) reset() {
 // the cached list does not contain it. It returns nil when the id is unknown.
 func cachedOrganizationByID(ctx context.Context, client platformClient, host, account, id string) (*platformapi.Organization, error) {
 	for refresh := false; ; refresh = true {
-		orgs, cached, err := platformLookups.organizations(ctx, client, host, account, refresh)
+		orgs, cached, err := workspaceLookups(ctx).organizations(ctx, client, host, account, refresh)
 		if err != nil {
 			return nil, err
 		}
@@ -232,7 +248,7 @@ func cachedOrganizationByID(ctx context.Context, client platformClient, host, ac
 // cachedProjectByID is the project counterpart of cachedOrganizationByID.
 func cachedProjectByID(ctx context.Context, client platformClient, host, account, orgID, id string) (*platformapi.Project, error) {
 	for refresh := false; ; refresh = true {
-		projects, cached, err := platformLookups.projects(ctx, client, host, account, orgID, refresh)
+		projects, cached, err := workspaceLookups(ctx).projects(ctx, client, host, account, orgID, refresh)
 		if err != nil {
 			return nil, err
 		}
