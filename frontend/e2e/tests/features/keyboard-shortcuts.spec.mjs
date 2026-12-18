@@ -1078,6 +1078,7 @@ test.describe('Keyboard Shortcuts', () => {
 
                 // Focus first row
                 await page.keyboard.press('ArrowDown');
+                await expect(page.locator('table tbody tr').first()).toHaveAttribute('data-focused', 'true');
 
                 // Press Cmd+Delete (Mac) or Ctrl+Delete (Win/Linux)
                 await whodb.typeCmdShortcut('Delete');
@@ -1095,6 +1096,7 @@ test.describe('Keyboard Shortcuts', () => {
 
                 // Focus first row
                 await page.keyboard.press('ArrowDown');
+                await expect(page.locator('table tbody tr').first()).toHaveAttribute('data-focused', 'true');
 
                 // Press Cmd+Backspace (Mac) or Ctrl+Backspace (Win/Linux)
                 await whodb.typeCmdShortcut('Backspace');
