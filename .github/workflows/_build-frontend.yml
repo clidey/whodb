@@ -116,8 +116,10 @@ jobs:
             release-assets.githubusercontent.com:443
             releases.posthog.com:443
             token.actions.githubusercontent.com:443
-            us.i.posthog.com:443
-            us.posthog.com:443
+            eu.i.posthog.com:443
+            eu.posthog.com:443
+            posthog-cloud-prod-eu-central-1-app-assets.s3-accelerate.amazonaws.com:443
+            s3.eu-central-1.amazonaws.com:443
 
       - name: Download the build
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -133,6 +135,7 @@ jobs:
           # hog-linux-x64.tar.gz in hog 1.1.0's SHA256SUMS
           hog-sha256: f24b57bb498a0b3add0d00549b0a2db52bd2678090e9184440846a2307404619
           directory: frontend/build
+          host: https://eu.posthog.com
           project-id: ${{ secrets.POSTHOG_PROJECT_ID }}
           release-version: ${{ inputs.version }}
           delete-after-upload: true
