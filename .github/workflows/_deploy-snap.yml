@@ -137,13 +137,13 @@ jobs:
 
       - name: Publish AMD64 snap
         if: steps.check_creds.outputs.has_creds == 'true' && steps.locate_snaps.outputs.amd64_snap != ''
-        run: /snap/bin/snapcraft upload "${{ steps.locate_snaps.outputs.amd64_snap }}" --release "${{ inputs.channel }}"
+        run: .github/scripts/snap-publish.sh "${{ steps.locate_snaps.outputs.amd64_snap }}" amd64 "${{ inputs.version }}" "${{ inputs.channel }}"
         env:
           SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
 
       - name: Publish ARM64 snap
         if: steps.check_creds.outputs.has_creds == 'true' && steps.locate_snaps.outputs.arm64_snap != ''
-        run: /snap/bin/snapcraft upload "${{ steps.locate_snaps.outputs.arm64_snap }}" --release "${{ inputs.channel }}"
+        run: .github/scripts/snap-publish.sh "${{ steps.locate_snaps.outputs.arm64_snap }}" arm64 "${{ inputs.version }}" "${{ inputs.channel }}"
         env:
           SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
 
