@@ -606,12 +606,19 @@ const maxGraphQLResponseBytes = 4 << 20
 // downloads contents only from servers that cannot send hashes.
 const maxAppFilesResponseBytes = 64 << 20
 
+// maxProjectTransformsResponseBytes bounds a project listing with full transform definitions.
+const maxProjectTransformsResponseBytes = 100 << 20
+
 // graphQLResponseLimit returns the response cap for one operation.
 func graphQLResponseLimit(operation string) int {
-	if operation == "CLIPlatformAppFiles" {
+	switch operation {
+	case "CLIPlatformAppFiles":
 		return maxAppFilesResponseBytes
+	case "CLIPlatformProjectTransforms":
+		return maxProjectTransformsResponseBytes
+	default:
+		return maxGraphQLResponseBytes
 	}
-	return maxGraphQLResponseBytes
 }
 
 // graphQLOperationName extracts the operation name from a query document for error messages.

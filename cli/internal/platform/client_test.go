@@ -966,6 +966,29 @@ func TestGraphQLRequestReportsOversizedResponses(t *testing.T) {
 	}
 }
 
+func TestTransformsAcceptsResponseAboveGeneralLimit(t *testing.T) {
+	graph := `{"nodes":[],"edges":[],"description":"` + strings.Repeat("x", 2<<20) + `"}`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"data": map[string][]Transform{
+				"ProjectTransforms": {{ID: "transform-1", GraphJSON: graph}, {ID: "transform-2", GraphJSON: graph}},
+			},
+		})
+	}))
+	defer server.Close()
+	client, err := NewClient(server.URL, "token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	transforms, err := client.Transforms(context.Background(), "project-1")
+	if err != nil {
+		t.Fatalf("Transforms() error = %v", err)
+	}
+	if len(transforms) != 2 || transforms[0].GraphJSON != graph || transforms[1].GraphJSON != graph {
+		t.Fatal("Transforms() did not return both complete definitions")
+	}
+}
+
 func TestGraphQLRequestNamesOperationOnDecodeFailure(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
