@@ -49,7 +49,7 @@ var accessLogger *logrus.Logger
 var accessLogFile *os.File
 
 // ConditionalEntry wraps logrus.Entry to downgrade unsupported-operation errors
-// from Error to Debug level. It sanitises errors before formatting messages.
+// from Error to Debug level. It sanitizes errors before formatting messages.
 type ConditionalEntry struct {
 	*logrus.Entry
 }

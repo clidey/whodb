@@ -116,7 +116,7 @@ func safeFormatArgs(format string, args []any) []any {
 
 var (
 	sqlState = regexp.MustCompile("^[0-9A-Z]{5}$")
-	// Last line of defence for already formatted strings. Omit the entire
+	// Last line of defense for already formatted strings. Omit the entire
 	// suffix because secrets and statements may contain whitespace or quotes.
 	sensitiveText = regexp.MustCompile(`(?is)\b(?:[\w.-]*(?:password|passwd|secret|token|api[_-]?key|authorization|cookie|dsn|prompt|query|statement|body|email|connection[_-]?string)|pwd|raw[_-]?sql)["']?\s*[:=]|\bsql\s*=|^sql:|\bbearer\s+|[a-z][a-z0-9+.-]*://|\b(?:select\s+.+?\s+from|insert\s+into|delete\s+from|update\s+\S+\s+set)\b`)
 	fieldSuffix   = regexp.MustCompile(`(?:password|passwd|secret|token|apikey|credential[s]?|authorization|cookie|dsn|connectionstring|prompt|query|statement|sql|body|email|headers?|payload|params|arguments|address|url|uri)$`)

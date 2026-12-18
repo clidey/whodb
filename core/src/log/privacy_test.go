@@ -46,7 +46,7 @@ func TestPrivateDiagnostics(t *testing.T) {
 		raw := errors.New("private-marker")
 		args := []any{raw}
 		Debugf("operation failed: %v", args...)
-		if args[0] != raw {
+		if got, _ := args[0].(error); !errors.Is(got, raw) {
 			t.Fatal("mutated arguments")
 		}
 		WithField("org_id", "org-1").Warnf("fetch failed: %v", raw)
