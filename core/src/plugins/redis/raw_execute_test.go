@@ -95,7 +95,7 @@ func TestFormatRedisRawResultCollections(t *testing.T) {
 	}
 }
 
-func TestRawExecuteProtectsConfigBeforeConnecting(t *testing.T) {
+func TestRawExecuteProtectsCredentialsBeforeConnecting(t *testing.T) {
 	// An invalid database makes the connection path fail locally, without a network call.
 	for _, tc := range []struct {
 		command               string
@@ -105,6 +105,11 @@ func TestRawExecuteProtectsConfigBeforeConnecting(t *testing.T) {
 		{"  cOnFiG\tHELP", false, true},
 		{`"CONFIG" GET timeout`, false, true},
 		{"CONFIG GET timeout", true, false},
+		{"ACL LIST", false, true},
+		{"  aCl\tGETUSER default", false, true},
+		{`"ACL" WHOAMI`, false, true},
+		{"ACL WHOAMI", true, false},
+		{"GET ACL", false, false},
 		{"GET CONFIG", false, false},
 		{"PING", false, false},
 	} {

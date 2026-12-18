@@ -218,13 +218,14 @@ func init() {
 // A trigger can write to a nontransactional table. Cross-schema foreign keys
 // also fall outside the schema-scoped dependency graph used by the preview.
 // With nontransactional engines installed, require visibility of all triggers.
+// A schema grant stores a pattern (test\_db, app%), so it is matched with LIKE.
 const atomicOverwriteTableQuery = `SELECT COUNT(*) FROM information_schema.tables t
 WHERE t.table_schema = COALESCE(NULLIF(?, ''), DATABASE()) AND t.table_name = ? AND t.engine = 'InnoDB'
 AND (NOT EXISTS (SELECT 1 FROM information_schema.engines
     WHERE support IN ('DEFAULT', 'YES') AND COALESCE(transactions, 'NO') <> 'YES')
     OR CONCAT(QUOTE(SUBSTRING_INDEX(CURRENT_USER(), '@', 1)), '@', QUOTE(SUBSTRING_INDEX(CURRENT_USER(), '@', -1))) IN (
     SELECT grantee FROM information_schema.user_privileges WHERE privilege_type = 'TRIGGER'
-    UNION ALL SELECT grantee FROM information_schema.schema_privileges WHERE privilege_type = 'TRIGGER' AND table_schema = t.table_schema
+    UNION ALL SELECT grantee FROM information_schema.schema_privileges WHERE privilege_type = 'TRIGGER' AND t.table_schema LIKE table_schema
     UNION ALL SELECT grantee FROM information_schema.table_privileges WHERE privilege_type = 'TRIGGER' AND table_schema = t.table_schema AND table_name = t.table_name))
 AND NOT EXISTS (SELECT 1 FROM information_schema.triggers tr
     WHERE tr.event_object_schema = t.table_schema AND tr.event_object_table = t.table_name)
