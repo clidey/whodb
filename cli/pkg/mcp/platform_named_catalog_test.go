@@ -63,3 +63,69 @@ func TestNamedPlatformCatalog(t *testing.T) {
 	}
 	t.Logf("verified %d individual tools", len(seen))
 }
+
+func TestStandardToolMetadata(t *testing.T) {
+	writes := map[string][]string{
+		"whodb_platform_create_edge_schedule":      {"functionId", "input", "runnerId", "intervalSeconds", "offline"},
+		"whodb_platform_execute_function":          {"functionId", "input", "inputFileIds"},
+		"whodb_platform_execute_behavior_ontology": {"action", "recordKey", "values", "expectedVersion"},
+	}
+	standard := runtimeTestClient(t, NewNamedPlatformServer("test"))
+	titles := map[string]string{}
+	for tool, err := range standard.Tools(t.Context(), nil) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		title, changed := operationTitles[tool.Name]
+		if !changed {
+			continue
+		}
+		if title == "" || tool.Title != title || tool.Annotations.Title != title {
+			t.Errorf("%s has inconsistent display titles", tool.Name)
+		}
+		if other := titles[title]; other != "" {
+			t.Errorf("%s and %s share title %q", other, tool.Name, title)
+		}
+		titles[title] = tool.Name
+		fields, write := writes[tool.Name]
+		if tool.Annotations.ReadOnlyHint == write {
+			t.Errorf("incorrect read-only annotation for %s", tool.Name)
+		}
+		if !write {
+			continue
+		}
+		var schema struct {
+			Properties map[string]struct {
+				Properties map[string]struct{ Description string }
+			}
+		}
+		raw, err := json.Marshal(tool.InputSchema)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(raw, &schema); err != nil {
+			t.Fatal(err)
+		}
+		for _, field := range fields {
+			if schema.Properties["payload"].Properties[field].Description == "" {
+				t.Errorf("%s missing payload description for %s", tool.Name, field)
+			}
+		}
+		if !strings.Contains(tool.Description, "confirmation_token") {
+			t.Errorf("%s missing approval instructions", tool.Name)
+		}
+	}
+	if len(titles) != len(operationTitles) {
+		t.Fatal("missing standard tool titles")
+	}
+
+	full := runtimeTestClient(t, NewPlatformServer(false, "test"))
+	for tool, err := range full.Tools(t.Context(), nil) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		if title, ok := operationTitles[tool.Name]; ok && (tool.Title == title || tool.Annotations.Title == title || strings.HasPrefix(tool.Description, operationDescriptions[tool.Name])) {
+			t.Errorf("standard metadata leaked into full catalog for %s", tool.Name)
+		}
+	}
+}

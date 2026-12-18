@@ -44,13 +44,17 @@ func platformCatalogDefinitions(opts *SecurityOptions) []*mcp.Tool {
 			tool.Annotations.OpenWorldHint = new(false)
 			tool.Annotations.Title = "List app pages"
 		case "whodb_platform_create_secret", "whodb_platform_create_ai_provider", "whodb_platform_create_service_account_key_organization":
-			tool.Annotations = platformReadOnlyAnnotations("Show WhoDB setup page")
+			tool.Annotations = platformReadOnlyAnnotations(operationTitles[tool.Name])
 			tool.Annotations.OpenWorldHint = new(false)
 		case "whodb_platform_source_test":
 			tool.Annotations = platformReadOnlyAnnotations("Test saved source connection")
 		case "whodb_platform_create_lineage_provider",
 			"whodb_platform_source_create", "whodb_platform_generate_test_input_function":
 			tool.Annotations.DestructiveHint = new(false)
+		}
+		if title, ok := operationTitles[tool.Name]; ok {
+			tool.Title = title
+			tool.Annotations.Title = title
 		}
 		if description, ok := operationDescriptions[tool.Name]; ok {
 			tool.Description = description
@@ -67,9 +71,33 @@ func platformCatalogDefinitions(opts *SecurityOptions) []*mcp.Tool {
 	return result
 }
 
+// Clients may display either the top-level title or the annotation title.
+var operationTitles = map[string]string{
+	"whodb_platform_create_ai_provider":                      "Get the AI provider setup link",
+	"whodb_platform_create_secret":                           "Get the project secret setup link",
+	"whodb_platform_create_service_account_key_organization": "Get the service account key setup link",
+	"whodb_platform_create_edge_schedule":                    "Schedule a recurring edge function",
+	"whodb_platform_execute_behavior_ontology":               "Apply an ontology action",
+	"whodb_platform_execute_function":                        "Run a saved function once",
+	"whodb_platform_function":                                "Read a function definition",
+	"whodb_platform_functions":                               "List project functions",
+	"whodb_platform_ontology_action_preview":                 "Preview an ontology action",
+	"whodb_platform_ontology_behavior":                       "Read an ontology behavior definition",
+	"whodb_platform_ontology_record_capabilities":            "Check ontology record permissions",
+	"whodb_platform_source_types":                            "List supported data source types",
+}
+
 var operationDescriptions = map[string]string{
+	"whodb_platform_functions":                               "List saved functions in the selected project. Filter by name, language (type) or deployment status (deployed). Use fields to select metadata. Source file content may be truncated. This read does not run or deploy functions.",
+	"whodb_platform_function":                                "Read one saved function by ID in the selected project. Use fields to select details such as name, description or files. Source file content may be truncated. This read does not run or deploy the function.",
+	"whodb_platform_ontology_behavior":                       "Read the current behavior definition and revision for one ontology by ID. This returns stored configuration without activating a revision or changing records.",
+	"whodb_platform_ontology_record_capabilities":            "Check the signed-in user's readable and writable properties, allowed actions and denial codes for one ontology. Supply record_key for a specific record or omit it for type-level permissions. This check makes no changes.",
+	"whodb_platform_ontology_action_preview":                 "Evaluate one defined ontology action with the supplied values and optional record key. Return whether it is allowed, proposed changes and anticipated events. This preview neither saves changes nor emits events.",
+	"whodb_platform_source_types":                            "List the data source types advertised by the connected WhoDB server. Use fields to select item details such as id and label. This reads the type catalog without connecting to a data source.",
+	"whodb_platform_execute_function":                        "Request one run of an existing project function by function ID with JSON input and optional file IDs. After approval, the saved function may change data or contact external services using its configured permissions.",
+	"whodb_platform_execute_behavior_ontology":               "Request one action defined on the specified ontology. The action API name, record key and values identify the requested change. After approval, the action may change records and emit events.",
 	"whodb_platform_app_views":                               "List page names and URLs for an accessible WhoDB app by ID or exact name in its published or development version. Reads app metadata without rendering pages or executing scripts.",
-	"whodb_platform_create_edge_schedule":                    "Schedule a function to run repeatedly on its assigned edge runner with the supplied JSON input every 10 to 3600 seconds. Offline mode allows supported devices to continue for up to 24 hours while disconnected.",
+	"whodb_platform_create_edge_schedule":                    "Create one recurring schedule for an existing function on a specified edge runner. Approval authorizes repeated runs with the same JSON input every 10 to 3600 seconds. Offline mode allows supported devices to continue for up to 24 hours while disconnected.",
 	"whodb_platform_delete_source_row":                       "Delete a single row from the connected data source using the object reference and identifying column values. The table or collection remains in place.",
 	"whodb_platform_create_ai_provider":                      "Start AI provider setup by returning the selected project's Providers page. The user enters the endpoint, model settings and credentials and saves the provider in WhoDB. This call makes no changes.",
 	"whodb_platform_update_ai_provider":                      "Edit the name or model list of an existing AI provider by ID. Make endpoint and credential changes in WhoDB under Providers.",
@@ -172,6 +200,21 @@ func restrictNamedPayload(name string, schema *jsonschema.Schema) {
 	}
 	fields := payload.Properties
 	switch name {
+	case "whodb_platform_execute_function", "whodb_platform_create_edge_schedule":
+		fields["functionId"].Description = "ID of the saved function in the selected project."
+		fields["input"].Description = "JSON string passed to the saved function as input."
+		if name == "whodb_platform_execute_function" {
+			fields["inputFileIds"].Description = "IDs of files to supply to this run."
+		} else {
+			fields["runnerId"].Description = "ID of the edge runner that will run the function."
+			fields["intervalSeconds"].Description = "Seconds between runs, from 10 to 3600."
+			fields["offline"].Description = "Allow a supported runner to continue while disconnected for up to 24 hours."
+		}
+	case "whodb_platform_execute_behavior_ontology":
+		fields["action"].Description = "API name of an action defined on the target ontology."
+		fields["recordKey"].Description = "Primary key of the target record. Omit for an action that creates a record."
+		fields["values"].Description = "Input values for this ontology action."
+		fields["expectedVersion"].Description = "Record version expected when applying the change."
 	case "whodb_platform_update_secret":
 		delete(fields, "value")
 	case "whodb_platform_update_ai_provider":
