@@ -19,7 +19,7 @@
 ARG IMAGE_VARIANT=default
 
 # Keep the Node version in sync with .nvmrc at the CE repo root (CI reads it).
-FROM node:26.13.1-alpine3.24 AS build-stage
+FROM node:26.14.0-alpine3.24 AS build-stage
 RUN npm i -g pnpm@11.15.1
 WORKDIR /app
 COPY ./frontend/package.json ./frontend/pnpm-lock.yaml ./
@@ -145,7 +145,7 @@ RUN BAML_VERSION=$(grep 'github.com/boundaryml/baml ' go.mod | awk '{print $2}' 
     cp /baml-lib/libbaml_cffi.so /runtime-libs/ && \
     echo "Downloaded BAML musl library for ${BAML_ARCH}"
 
-FROM alpine:3.24 AS runtime
+FROM alpine:3.25 AS runtime
 RUN apk add --no-cache ca-certificates libgcc libstdc++
 WORKDIR /app
 COPY --from=backend-stage /core /core
