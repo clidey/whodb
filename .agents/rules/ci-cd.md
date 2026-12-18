@@ -9,7 +9,7 @@ paths:
 - Reusable workflows are prefixed with `_` (e.g., `_build-docker.yml`, `_deploy-apple.yml`); `release-ce.yml` orchestrates releases.
 - Pin every action to a commit SHA. Add `step-security/harden-runner` to new jobs (`lint-check.yml` and `delete-draft-releases.yml` do not have it yet).
 - Never hardcode or commit secrets. Workflows use GitHub environment-based secret access with minimal permissions per job.
-- PostHog source-map upload (`_build-frontend.yml`) needs the presigned S3 hosts `posthog-cloud-prod-us-east-1-app-assets.s3-accelerate.amazonaws.com` and `s3.us-east-1.amazonaws.com` in the harden-runner allowlist, not only the PostHog domains.
+- PostHog source-map upload (`_build-frontend.yml`) needs the presigned S3 hosts `posthog-cloud-prod-eu-central-1-app-assets.s3-accelerate.amazonaws.com` and `s3.eu-central-1.amazonaws.com` in the harden-runner allowlist, not only the PostHog domains.
 
 ## Releases
 - A push to the `release` branch runs a production release with a minor version bump. A manual dispatch picks `stage-only` (edge/draft channels) or `production`, the bump (`major`/`minor`/`patch`/`current`, where `current` rebuilds without bumping) and the stores to publish.

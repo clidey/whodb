@@ -44,17 +44,12 @@ jobs:
           egress-policy: block
           allowed-endpoints: >
             api.github.com:443
-            app.posthog.com:443
             github.com:443
             nodejs.org:443
             objects.githubusercontent.com:443
             registry.npmjs.org:443
-            posthog-cloud-prod-us-east-1-app-assets.s3-accelerate.amazonaws.com:443
-            s3.us-east-1.amazonaws.com:443
             release-assets.githubusercontent.com:443
             releases.posthog.com:443
-            us.i.posthog.com:443
-            us.posthog.com:443
 
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -129,6 +124,7 @@ jobs:
 
       # Upload source maps to PostHog for production error tracking
       - name: Upload source maps to PostHog
+        id: upload-maps
         uses: PostHog/upload-source-maps@233e5123a47b709706e351dfd1a01f541e995ebd # v3.0.0
         with:
           hog-version: "1.1.0"
@@ -140,6 +136,10 @@ jobs:
           release-version: ${{ inputs.version }}
           delete-after-upload: true
         continue-on-error: true
+
+      - name: Report missing source maps
+        if: steps.upload-maps.outcome == 'failure'
+        run: echo "::warning::PostHog upload failed. Check EU OIDC trust for this event and ref, project ID and upload logs."
 
       # The upload step is continue-on-error, so a PostHog outage would leave its
       # delete-after-upload unperformed and the maps would reach the artifact and

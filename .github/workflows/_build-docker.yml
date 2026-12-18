@@ -54,7 +54,6 @@ jobs:
             44.225.180.214:443
             44.236.18.214:443
             api.github.com:443
-            app.posthog.com:443
             auth.docker.io:443
             check.trivy.dev:443
             deb.debian.org:443
@@ -75,8 +74,6 @@ jobs:
             s3.us-east-1.amazonaws.com:443
             storage.googleapis.com:443
             sum.golang.org:443
-            us.i.posthog.com:443
-            us.posthog.com:443
             mirror.gcr.io:443
 
       - name: Checkout
