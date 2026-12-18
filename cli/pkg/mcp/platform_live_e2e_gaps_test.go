@@ -393,19 +393,7 @@ func liveMustRestore(t *testing.T, ctx context.Context, resource, id string) {
 // depend on timing (for example cancelling a run that already finished).
 func liveMustGenericWriteAttempt(t *testing.T, ctx context.Context, toolName, operationKind string, input PlatformGenericWriteInput) {
 	t.Helper()
-	_, output, err := handlePlatformGenericWrite(ctx, toolName, input, operationKind, true)
-	if err != nil {
-		t.Fatalf("handlePlatformGenericWrite(%s, %s/%s) error = %v", toolName, input.Resource, input.Action, err)
-	}
-	if output.Error != "" || !output.ConfirmationRequired {
-		t.Fatalf("write output for %s %s/%s = %#v, want pending confirmation", toolName, input.Resource, input.Action, output)
-	}
-	liveCoverTool("whodb_" + toolName)
-	liveCoverGenericWrite(operationKind, input)
-	if _, _, err := HandlePlatformConfirm(ctx, nil, ConfirmInput{Token: output.ConfirmationToken}); err != nil {
-		t.Fatalf("HandlePlatformConfirm(%s/%s) handler error = %v", input.Resource, input.Action, err)
-	}
-	liveCoverTool("whodb_platform_confirm")
+	liveConfirmLifecycleWrite(t, ctx, toolName, operationKind, input)
 }
 
 // liveDecodeData converts a projected read-output data value back into a typed struct.

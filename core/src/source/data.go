@@ -455,6 +455,8 @@ type MockDataTableDependency struct {
 // MockDataDependencyAnalysis contains the ordered dependency plan for mock-data
 // generation.
 type MockDataDependencyAnalysis struct {
+	OverwriteTables []string
+	OverwriteError  string
 	GenerationOrder []string
 	Tables          []MockDataTableDependency
 	TotalRows       int

@@ -75,6 +75,18 @@ func TestCapabilityWriteConfirmationBindsIdentifiers(t *testing.T) {
 	}
 }
 
+func TestEdgeScheduleCreateCarriesTheOfflineOption(t *testing.T) {
+	session := testPlatformSession(&fakePlatformClient{})
+	in := PlatformGenericWriteInput{Resource: "edge_schedule", Payload: map[string]any{"functionId": "fn", "runnerId": "runner", "input": "{}", "intervalSeconds": 60, "offline": true}}
+	spec, vars, err := buildPlatformGenericWrite(session, in, "create")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if spec.Mutation != "CreateEdgeSchedule" || vars["offline"] != true {
+		t.Fatalf("offline option lost: %#v %#v", spec, vars)
+	}
+}
+
 func TestCapabilityWritesWaitForConfirmation(t *testing.T) {
 	clearPendingPlatformActions(t)
 	client := &fakePlatformClient{}

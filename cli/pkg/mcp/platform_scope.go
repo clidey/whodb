@@ -148,6 +148,14 @@ func recordPlatformScope(ctx context.Context, session *platformToolSession) {
 // addPlatformTool adds the same per-call workspace contract to every hosted tool.
 // The SDK validates the augmented schema before decoding the operation's own input.
 func addPlatformTool[In, Out any](server *mcp.Server, tool *mcp.Tool, handler mcp.ToolHandlerFor[In, Out]) {
+	addScopedPlatformTool(server, tool, handler, false)
+}
+
+func addPlatformOperation[In, Out any](server *mcp.Server, tool *mcp.Tool, opts *SecurityOptions, handler mcp.ToolHandlerFor[In, Out]) {
+	addScopedPlatformTool(server, tool, handler, opts.namedOnly && PlatformToolRequiresWrite(tool.Name))
+}
+
+func addScopedPlatformTool[In, Out any](server *mcp.Server, tool *mcp.Tool, handler mcp.ToolHandlerFor[In, Out], confirmHere bool) {
 	inputSchema, err := jsonschema.For[In](nil)
 	if err != nil {
 		panic(fmt.Sprintf("%s input schema: %v", tool.Name, err))
@@ -155,11 +163,14 @@ func addPlatformTool[In, Out any](server *mcp.Server, tool *mcp.Tool, handler mc
 	if supplied, ok := tool.InputSchema.(*jsonschema.Schema); ok {
 		inputSchema = supplied
 	}
+	if confirmHere {
+		addConfirmationSchema(inputSchema)
+	}
 	targetSchema, err := jsonschema.For[PlatformWorkspaceTarget](nil)
 	if err != nil {
 		panic(err)
 	}
-	targetSchema.Description = "Optional target for this call only. Omit to use the session default set by whodb_platform_session_use, then process/saved defaults. Discover targets with whodb_platform_hosts, whodb_platform_orgs and whodb_platform_projects."
+	targetSchema.Description = "Optional target for this call only. On hosted connections supply org/project for the authenticated host. See the server instructions for local defaults."
 	if inputSchema.Properties == nil {
 		inputSchema.Properties = map[string]*jsonschema.Schema{}
 	}
@@ -192,13 +203,14 @@ func addPlatformTool[In, Out any](server *mcp.Server, tool *mcp.Tool, handler mc
 
 	scopedTool := *tool
 	scopedTool.InputSchema = inputSchema
-	if reflect.TypeFor[Out]() != reflect.TypeFor[any]() {
+	if !confirmHere && reflect.TypeFor[Out]() != reflect.TypeFor[any]() {
 		scopedTool.OutputSchema = outputSchema
 	}
 	scopedTool.Description += " Accepts workspace {host, org, project} for per-call targeting without changing defaults."
 	mcp.AddTool(server, &scopedTool, func(ctx context.Context, req *mcp.CallToolRequest, in In) (*mcp.CallToolResult, any, error) {
 		var args struct {
-			Workspace *PlatformWorkspaceTarget `json:"workspace"`
+			ConfirmationToken string                   `json:"confirmation_token"`
+			Workspace         *PlatformWorkspaceTarget `json:"workspace"`
 		}
 		arguments := req.Params.Arguments
 		if len(arguments) == 0 {
@@ -229,6 +241,12 @@ func addPlatformTool[In, Out any](server *mcp.Server, tool *mcp.Tool, handler mc
 				return answerResult, nil, err
 			}
 			result, out = platformApprovalOutput(answerOut)
+		} else if confirmHere && args.ConfirmationToken != "" {
+			confirmed, response, err := HandlePlatformConfirm(ctx, req, ConfirmInput{Token: args.ConfirmationToken})
+			if err != nil {
+				return confirmed, nil, err
+			}
+			result, out = confirmed, response
 		} else {
 			typedResult, typedOut, err := handler(ctx, req, in)
 			if err != nil {
@@ -244,18 +262,33 @@ func addPlatformTool[In, Out any](server *mcp.Server, tool *mcp.Tool, handler mc
 		if err := json.Unmarshal(raw, &output); err != nil {
 			return nil, nil, err
 		}
+		if confirmHere {
+			if warning, ok := output["warning"].(string); ok {
+				output["warning"] = strings.ReplaceAll(warning, "whodb_platform_confirm", tool.Name)
+			}
+		}
 		if request.Scope != nil {
 			output["scope"] = request.Scope
 		}
 		if args.Workspace != nil {
 			output["workspace"] = args.Workspace
 		}
+		if steps, ok := output["next_steps"].([]any); ok {
+			if catalog, ok := ctx.Value(platformCatalogKey{}).(map[string]platformToolGuideTool); ok {
+				available := steps[:0]
+				for _, step := range steps {
+					if instruction, ok := step.(string); ok && guidanceInCatalog(instruction, catalog) {
+						available = append(available, step)
+					}
+				}
+				output["next_steps"] = available
+			}
+		}
 		if message, ok := output["error"].(string); ok && message != "" {
 			normalizePlatformErrorOutput(output, message)
-			if result == nil {
-				result = &mcp.CallToolResult{}
-			}
-			result.IsError = true
+			filterPlatformRecovery(ctx, output)
+			// toolErrorMiddleware sets IsError from the output: go-sdk drops
+			// the structured output of a result the handler marks as an error.
 		}
 		// A capable client is asked for approval directly instead of the
 		// assistant being told to send the user to the page.

@@ -41,6 +41,15 @@ func (p *RedisPlugin) RawExecute(config *engine.PluginConfig, query string, _ ..
 		return nil, errors.New("empty Redis command")
 	}
 
+	command := strings.ToUpper(tokens[0])
+	// Even read-only CONFIG and ACL operations can disclose credentials or hashes.
+	switch command {
+	case "CONFIG", "ACL":
+		if config == nil || config.Credentials == nil || !config.Credentials.AllowSecretAccess {
+			return nil, fmt.Errorf("using Redis %s requires a connection opened with your own credentials", command)
+		}
+	}
+
 	client, err := DB(config)
 	if err != nil {
 		return nil, err
@@ -52,7 +61,6 @@ func (p *RedisPlugin) RawExecute(config *engine.PluginConfig, query string, _ ..
 		args[i] = token
 	}
 
-	command := strings.ToUpper(tokens[0])
 	result, err := client.Do(config.OperationContext(), args...).Result()
 	if err != nil {
 		if errors.Is(err, redis.Nil) {

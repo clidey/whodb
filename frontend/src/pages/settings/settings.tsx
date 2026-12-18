@@ -37,7 +37,9 @@ import {
     TabsList,
     TabsTrigger,
 } from "@clidey/ux";
-import {optInUser, optOutUser, trackFrontendEvent} from "@/config/posthog";
+import {AnalyticsPreferences} from "@/components/analytics/analytics-preferences";
+import {getEdition} from "@/config/edition";
+import {trackFrontendEvent} from "@/config/posthog";
 import {type SupportedLanguage, SUPPORTED_LANGUAGES} from "@/utils/languages";
 import {ExternalLink} from "../../utils/external-links";
 import {usePageSize} from "../../hooks/use-page-size";
@@ -52,7 +54,6 @@ export const SettingsPage: FC = () => {
     const [searchParams, setSearchParams] = useSearchParams();
     const activeTab = searchParams.get('tab') ?? 'appearance';
     const dispatch = useAppDispatch();
-    const metricsEnabled = useAppSelector(state => state.settings.metricsEnabled);
     const storageUnitView = useAppSelector(state => state.settings.storageUnitView);
     const fontSize = useAppSelector(state => state.settings.fontSize);
     const borderRadius = useAppSelector(state => state.settings.borderRadius);
@@ -86,17 +87,6 @@ export const SettingsPage: FC = () => {
     useEffect(() => {
         void trackFrontendEvent('ui.settings_viewed');
     }, []);
-
-    const handleMetricsToggle = useCallback((enabled: boolean) => {
-        if (enabled) {
-            void optInUser();
-            void trackFrontendEvent('ui.telemetry_toggled', {enabled: true});
-        } else {
-            void trackFrontendEvent('ui.telemetry_toggled', {enabled: false});
-            void optOutUser();
-        }
-        dispatch(SettingsActions.setMetricsEnabled(enabled));
-    }, [dispatch]);
 
     const handleStorageUnitViewToggle = useCallback((view: 'list' | 'card') => {
         trackOptionChanged('storage_unit_view', view, {
@@ -345,13 +335,18 @@ export const SettingsPage: FC = () => {
                         <div className="ce-settings-panel-heading"><h2>{t('tabPrivacy')}</h2><p>{t('privacyDescription')}</p></div>
                         <p className="ce-settings-section-label">{t('usageDataSection')}</p>
                         <div className="ce-settings-privacy-card">
-                            <div className="flex justify-between">
-                                <div className="ce-settings-row-copy"><Label htmlFor="settings-metrics">{t('anonymousUsageData')}</Label><p>{t('anonymousUsageDataDescription')}</p></div>
-                                <Switch id="settings-metrics" checked={metricsEnabled} onCheckedChange={handleMetricsToggle}/>
-                            </div>
-                        </div>
-                        <p className="ce-settings-section-label">{t('moreSection')}</p>
-                        <div className="ce-settings-privacy-card">
+                            <AnalyticsPreferences showPrivacyLink={false}/>
+                            {getEdition() === 'ce' && (
+                                <div className="flex justify-between">
+                                    <details className="ce-settings-row-copy" data-testid="installation-reporting-details">
+                                        <summary className="ce-settings-row-title cursor-pointer">{t('installationReports')}</summary>
+                                        <p>{t('installationReportsPurpose')}</p>
+                                        <p>{t('installationReportsSetup')}</p>
+                                        <code className="my-1 block break-all text-xs select-all">WHODB_HEARTBEAT_ENABLED=true</code>
+                                        <p>{t('installationReportsWithdrawal')}</p>
+                                    </details>
+                                </div>
+                            )}
                             <div className="flex justify-between">
                                 <div className="ce-settings-row-copy"><span className="ce-settings-row-title">{t('privacyPolicy')}</span><p>{t('privacyPolicyDescription')}</p></div>
                                 <ExternalLink href="https://whodb.com/privacy" className="ce-settings-link-button">{t('open')}<WhoDBChatIcon name="chevron-right" /></ExternalLink>

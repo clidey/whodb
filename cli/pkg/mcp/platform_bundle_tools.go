@@ -102,9 +102,9 @@ type PlatformBundleExportOutput struct {
 	RequestID string                     `json:"request_id,omitempty"`
 }
 
-// PlatformBundlePlanInput is the input for bundle diff and import-plan tools.
+// PlatformBundlePlanInput is the input for planning a bundle import.
 type PlatformBundlePlanInput struct {
-	BundleJSON         string `json:"bundle_json" jsonschema:"Project bundle JSON from whodb_platform_bundle_export or resources export"`
+	BundleJSON         string `json:"bundle_json" jsonschema:"Project bundle JSON from whodb_platform_bundle_export or projects export"`
 	Prefix             string `json:"prefix,omitempty" jsonschema:"Optional prefix added to imported resource names"`
 	RenameConflicts    bool   `json:"rename_conflicts,omitempty" jsonschema:"Create unique names for resources that conflict with existing resources"`
 	OverwriteConflicts bool   `json:"overwrite_conflicts,omitempty" jsonschema:"Update resources that conflict with existing resources"`
@@ -140,10 +140,6 @@ func registerPlatformBundleTool(server *mcp.Server, tool *mcp.Tool, secOpts *Sec
 		addPlatformTool(server, tool, func(ctx context.Context, req *mcp.CallToolRequest, input PlatformBundleExportInput) (*mcp.CallToolResult, PlatformBundleExportOutput, error) {
 			return HandlePlatformBundleExport(ctx, req, input)
 		})
-	case "whodb_platform_bundle_diff":
-		addPlatformTool(server, tool, func(ctx context.Context, req *mcp.CallToolRequest, input PlatformBundlePlanInput) (*mcp.CallToolResult, PlatformBundlePlanOutput, error) {
-			return HandlePlatformBundlePlan(ctx, req, input, true, "platform_bundle_diff")
-		})
 	case "whodb_platform_bundle_import_plan":
 		addPlatformTool(server, tool, func(ctx context.Context, req *mcp.CallToolRequest, input PlatformBundlePlanInput) (*mcp.CallToolResult, PlatformBundlePlanOutput, error) {
 			return HandlePlatformBundlePlan(ctx, req, input, true, "platform_bundle_import_plan")
@@ -173,7 +169,6 @@ func platformBundleToolDefinitions() []*mcp.Tool {
 		{Name: "whodb_platform_setup_status", Description: descPlatformSetupStatus, Annotations: platformReadOnlyAnnotations("Check Hosted Platform MCP Setup")},
 		{Name: "whodb_platform_doctor", Description: descPlatformDoctor, Annotations: platformReadOnlyAnnotations("Check Hosted Platform MCP Readiness")},
 		{Name: "whodb_platform_bundle_export", Description: descPlatformBundleExport, Annotations: platformReadOnlyAnnotations("Export Hosted Project Bundle")},
-		{Name: "whodb_platform_bundle_diff", Description: descPlatformBundleDiff, Annotations: platformReadOnlyAnnotations("Diff Hosted Project Bundle")},
 		{Name: "whodb_platform_bundle_import_plan", Description: descPlatformBundleImportPlan, Annotations: platformReadOnlyAnnotations("Plan Hosted Project Bundle Import")},
 		{Name: "whodb_platform_bundle_import", Description: descPlatformBundleImport, Annotations: platformDestructiveAnnotations("Import Hosted Project Bundle")},
 		{Name: "whodb_platform_clone", Description: descPlatformClone, Annotations: platformDestructiveAnnotations("Clone Hosted Platform Resource")},
@@ -219,8 +214,11 @@ func buildPlatformSetupStatusFor(ctx context.Context, requestID string) Platform
 		output.RequestID = requestID
 		return output
 	}
-	if scope.Host == "" && strings.TrimSpace(cfg.Platform.DefaultHost) != "" {
-		host = cfg.Platform.DefaultHost
+	if scope.Host == "" {
+		host, err = cfg.SelectedPlatformHost()
+		if err != nil {
+			return PlatformSetupStatusOutput{Status: "needs_host", Error: err.Error(), Commands: []string{"whodb status --all", "whodb use --host <url>"}, RequestID: requestID}
+		}
 	}
 	normalizedHost, err := platformapi.NormalizeHost(host)
 	if err != nil {
@@ -734,13 +732,9 @@ const descPlatformBundleExport = `Export selected hosted project metadata as a p
 
 The bundle includes metadata for secrets, datasets, ontologies, transforms, functions, folders, and files. Secret values are never exported. File content is only exported when include_files is true and is capped by max_file_bytes.`
 
-const descPlatformBundleDiff = `Compare a project bundle against the selected hosted project.
-
-Pass bundle_json from whodb_platform_bundle_export or the CLI resources export command. This is read-only and returns create/skip actions.`
-
 const descPlatformBundleImportPlan = `Plan how a project bundle would import into the selected hosted project.
 
-This MCP tool is intentionally plan-only. Use the CLI resources import --yes command for execution after review.`
+Returns proposed actions without writing. Review the plan before using whodb_platform_bundle_import.`
 
 const descPlatformBundleImport = `Import a project bundle into the selected hosted project.
 

@@ -177,7 +177,7 @@ var capabilitiesCmd = &cobra.Command{
 		}
 		manifest := manifestFromCache(session.Host.Manifest)
 		if manifest == nil {
-			manifest, err = refreshPlatformManifest(ctx, session.Config, &session.Host, session.Client)
+			manifest, err = refreshPlatformManifest(ctx, &session.Host, session.Client)
 			if err != nil {
 				return err
 			}
@@ -210,7 +210,6 @@ var secretsListCmd = platformProjectListCommand("list", "List hosted WhoDB secre
 var secretsGetCmd = platformIDCommand("get <secret>", "Show hosted WhoDB secret metadata", func(ctx context.Context, session *platformSession, id string) (any, *output.QueryResult, error) {
 	return readPlatformSecretDetail(ctx, session, id)
 })
-var secretDescribeCmd = platformIDCommand("describe <secret>", "Describe a hosted WhoDB secret", readPlatformSecretDetail)
 
 func readPlatformSecretDetail(ctx context.Context, session *platformSession, id string) (any, *output.QueryResult, error) {
 	secrets, err := session.Client.ProjectSecrets(ctx, session.Host.DefaultProjectID)
@@ -243,7 +242,6 @@ var aiProvidersListCmd = platformProjectListCommand("list", "List hosted WhoDB A
 var aiProviderGetCmd = platformIDCommand("get <provider>", "Show hosted WhoDB AI provider metadata", func(ctx context.Context, session *platformSession, id string) (any, *output.QueryResult, error) {
 	return readPlatformAIProviderDetail(ctx, session, id)
 })
-var aiProviderDescribeCmd = platformIDCommand("describe <provider>", "Describe a hosted WhoDB AI provider", readPlatformAIProviderDetail)
 
 func readPlatformAIProviderDetail(ctx context.Context, session *platformSession, id string) (any, *output.QueryResult, error) {
 	providers, err := session.Client.AIProviders(ctx, session.Host.DefaultProjectID)
@@ -301,7 +299,6 @@ var ontologiesListCmd = platformProjectListCommand("list", "List hosted WhoDB on
 var ontologyGetCmd = platformIDCommand("get <ontology>", "Show hosted WhoDB ontology details", func(ctx context.Context, session *platformSession, id string) (any, *output.QueryResult, error) {
 	return readPlatformOntologyDetail(ctx, session, id)
 })
-var ontologyDescribeCmd = platformIDCommand("describe <ontology>", "Describe a hosted WhoDB ontology", readPlatformOntologyDetail)
 var ontologyExportCmd = platformExportCommand("export <ontology>", "Export a hosted WhoDB ontology definition as JSON", func(ctx context.Context, session *platformSession, id string) (any, error) {
 	resolvedID, err := resolvePlatformResourceID(ctx, session, session.Host.DefaultProjectID, "ontology", id)
 	if err != nil {
@@ -538,8 +535,10 @@ var transformExportCmd = platformExportCommand("export <transform>", "Export a h
 	return transform, nil
 })
 
-var transformRunsCmd = &cobra.Command{
-	Use:           "runs <transform>",
+var transformRunsCmd = &cobra.Command{Use: "runs", Short: "Inspect and manage transform runs"}
+
+var transformRunsListCmd = &cobra.Command{
+	Use:           "list <transform>",
 	Short:         "List hosted WhoDB transform runs",
 	Args:          cobra.ExactArgs(1),
 	SilenceUsage:  true,
@@ -1066,7 +1065,6 @@ var foldersListCmd = platformProjectListCommand("list", "List hosted WhoDB proje
 var folderGetCmd = platformIDCommand("get <folder>", "Show hosted WhoDB project folder metadata", func(ctx context.Context, session *platformSession, id string) (any, *output.QueryResult, error) {
 	return readPlatformFolderDetail(ctx, session, id)
 })
-var folderDescribeCmd = platformIDCommand("describe <folder>", "Describe hosted WhoDB project folder metadata", readPlatformFolderDetail)
 
 func readPlatformFolderDetail(ctx context.Context, session *platformSession, id string) (any, *output.QueryResult, error) {
 	folder, err := resolveProjectFolder(ctx, session, session.Host.DefaultProjectID, id)
@@ -1217,19 +1215,19 @@ func registerPlatformResourceCommands() {
 		command.PersistentFlags().StringVar(&platformResourceProject, "project", "", "project id, slug, or name (defaults to selected project)")
 	}
 
-	secretsCmd.AddCommand(secretsListCmd, secretsGetCmd, secretDescribeCmd, secretsCreateCmd, secretsUpdateCmd, secretsDeleteCmd)
-	aiProvidersCmd.AddCommand(aiProvidersListCmd, aiProviderGetCmd, aiProviderDescribeCmd, aiProviderModelsCmd, aiProvidersCreateCmd, aiProvidersUpdateCmd, aiProvidersDeleteCmd)
+	secretsCmd.AddCommand(secretsListCmd, secretsGetCmd, secretsCreateCmd, secretsUpdateCmd, secretsDeleteCmd)
+	aiProvidersCmd.AddCommand(aiProvidersListCmd, aiProviderGetCmd, aiProviderModelsCmd, aiProvidersCreateCmd, aiProvidersUpdateCmd, aiProvidersDeleteCmd)
 	ontologyFastLookupsCmd.AddCommand(ontologyFastLookupsCreateCmd, ontologyFastLookupsDeleteCmd)
 	ontologyRecordsCmd.AddCommand(ontologyRecordsAddCmd, ontologyRecordsUpdateCmd, ontologyRecordsDeleteCmd, ontologyRecordsImportCmd)
-	ontologiesCmd.AddCommand(ontologiesListCmd, ontologyGetCmd, ontologyDescribeCmd, ontologyExportCmd, ontologyCloneCmd, ontologyBehaviorGetCmd, ontologyDataStatusCmd, ontologyFastLookupsCmd, ontologyFastLookupSuggestionsCmd, ontologyRowsCmd, ontologyFollowLinkCmd, ontologyRecordsCmd, ontologiesCreateCmd, ontologiesUpdateCmd, ontologiesDeleteCmd)
+	ontologiesCmd.AddCommand(ontologiesListCmd, ontologyGetCmd, ontologyExportCmd, ontologyCloneCmd, ontologyBehaviorGetCmd, ontologyDataStatusCmd, ontologyFastLookupsCmd, ontologyFastLookupSuggestionsCmd, ontologyRowsCmd, ontologyFollowLinkCmd, ontologyRecordsCmd, ontologiesCreateCmd, ontologiesUpdateCmd, ontologiesDeleteCmd)
 	datasetsCmd.AddCommand(datasetsListCmd, datasetGetCmd, datasetDescribeCmd, datasetSchemaCmd, datasetExportCmd, datasetCloneCmd, datasetRowsCmd, datasetQueryCmd, datasetsCreateCmd, datasetsUpdateCmd, datasetsDeleteCmd)
 	lineageCmd.AddCommand(lineageProjectCmd, lineageRootCmd, lineageNeighborsCmd)
 	transformsCmd.AddCommand(transformsListCmd, transformGetCmd, transformDescribeCmd, transformExportCmd, transformCloneCmd, transformRunsCmd, transformsCreateCmd, transformsUpdateCmd, transformsRunCmd, transformsDeleteCmd, transformsApplyCmd, transformsRebindSourceCmd)
 	functionsCmd.AddCommand(functionsListCmd, functionGetCmd, functionDescribeCmd, functionExportCmd, functionCloneCmd, functionsVersionsCmd, functionsActiveCmd, functionsPromoteCmd, functionsSetActiveCmd, functionsRestoreDraftCmd, functionsRunCmd, functionsRunsCmd, functionsTestCmd, functionsPreviewCmd, functionsCreateCmd, functionsUpdateCmd, functionsDeployCmd, functionsRedeployCmd, functionsDeleteCmd)
 	functionsRunsCmd.AddCommand(functionsRunsGetCmd, functionsRunsListCmd, functionsRunsWaitCmd)
 	filesCmd.AddCommand(filesListCmd, fileGetCmd, fileDescribeCmd, filePreviewCmd, fileInspectCmd, fileColumnsCmd, fileDownloadCmd, fileSearchCmd, tabularFilesCmd, storageUsageCmd, filesUploadCmd, filesPromoteDatasetCmd, filesDeleteCmd, filesRenameCmd, filesMoveCmd)
-	foldersCmd.AddCommand(foldersListCmd, folderGetCmd, folderDescribeCmd, foldersTreeCmd, foldersCreateCmd, foldersRenameCmd, foldersMoveCmd, foldersDeleteCmd)
-	resourcesCmd.AddCommand(resourcesSpecsCmd, resourcesShapeCmd, resourcesQueryCmd, resourcesExportCmd, resourcesDiffCmd, resourcesImportCmd, resourcesCreateCmd, resourcesUpdateCmd, resourcesDeleteCmd, resourcesActionCmd)
+	foldersCmd.AddCommand(foldersListCmd, folderGetCmd, foldersTreeCmd, foldersCreateCmd, foldersRenameCmd, foldersMoveCmd, foldersDeleteCmd)
+	resourcesCmd.AddCommand(resourcesSpecsCmd, resourcesShapeCmd, resourcesQueryCmd, resourcesCreateCmd, resourcesUpdateCmd, resourcesDeleteCmd, resourcesActionCmd)
 
 	for _, command := range []*cobra.Command{functionsListCmd, functionGetCmd, functionDescribeCmd, functionExportCmd, filesListCmd, filePreviewCmd} {
 		command.Flags().StringArrayVar(&platformFields, "field", nil, "top-level field to request; repeatable")
@@ -1237,19 +1235,6 @@ func registerPlatformResourceCommands() {
 	for _, command := range []*cobra.Command{ontologyExportCmd, datasetExportCmd, transformExportCmd, functionExportCmd} {
 		command.Flags().StringVar(&platformExportOutPath, "out", "", "destination path; omitted writes JSON to stdout")
 	}
-	resourcesExportCmd.Flags().StringVar(&platformExportOutPath, "out", "", "destination path; omitted writes JSON to stdout")
-	resourcesExportCmd.Flags().BoolVar(&platformBundleIncludeFiles, "include-files", false, "include previewable uploaded file content in the bundle")
-	resourcesExportCmd.Flags().IntVar(&platformBundleMaxFileBytes, "max-file-bytes", 1<<20, "maximum bytes to include per uploaded file when --include-files is set")
-	resourcesDiffCmd.Flags().StringVar(&platformBundlePath, "file", "", "project bundle JSON file")
-	resourcesDiffCmd.Flags().StringVar(&platformBundlePrefix, "prefix", "", "prefix added to imported resource names in the plan")
-	resourcesDiffCmd.Flags().BoolVar(&platformRenameConflicts, "rename-conflicts", false, "plan unique names for resources that conflict with existing resources")
-	resourcesDiffCmd.Flags().BoolVar(&platformOverwriteConflicts, "overwrite-conflicts", false, "plan updates for resources that conflict with existing resources")
-	resourcesImportCmd.Flags().StringVar(&platformBundlePath, "file", "", "project bundle JSON file")
-	resourcesImportCmd.Flags().BoolVar(&platformImportDryRun, "dry-run", false, "show the import plan without writing")
-	resourcesImportCmd.Flags().StringVar(&platformBundlePrefix, "prefix", "", "prefix added to imported resource names")
-	resourcesImportCmd.Flags().BoolVar(&platformRenameConflicts, "rename-conflicts", false, "create unique names for resources that conflict with existing resources")
-	resourcesImportCmd.Flags().BoolVar(&platformOverwriteConflicts, "overwrite-conflicts", false, "update resources that conflict with existing resources")
-	resourcesImportCmd.Flags().BoolVarP(&platformWriteYes, "yes", "y", false, "run the import without prompting")
 	for _, command := range []*cobra.Command{secretsListCmd, aiProvidersListCmd, ontologiesListCmd, datasetsListCmd, transformsListCmd, functionsListCmd, filesListCmd, foldersListCmd} {
 		command.Flags().StringVar(&platformFilterName, "name", "", "case-insensitive name substring filter")
 	}
@@ -1265,7 +1250,8 @@ func registerPlatformResourceCommands() {
 		command.Flags().IntVar(&platformLimit, "limit", 50, "maximum rows to return")
 		command.Flags().IntVar(&platformOffset, "offset", 0, "row offset")
 	}
-	transformRunsCmd.Flags().IntVar(&platformLimit, "limit", 20, "maximum runs to return")
+	transformRunsCmd.AddCommand(transformRunsListCmd, newTransformRunWaitCommand())
+	transformRunsListCmd.Flags().IntVar(&platformLimit, "limit", 20, "maximum runs to return")
 	transformsApplyCmd.Flags().StringVar(&transformApplyManifest, "manifest", "", "YAML or JSON transform plan")
 	transformsApplyCmd.Flags().StringArrayVar(&transformApplyCatalogs, "catalog", nil, "fixture catalog to match by ontology API name; repeatable")
 	transformsApplyCmd.Flags().StringVar(&transformApplyBaseDir, "base-dir", "", "base directory for relative file paths (defaults to the manifest directory)")

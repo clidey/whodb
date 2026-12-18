@@ -49,7 +49,7 @@ whodb --tui
 whodb query "SELECT * FROM users LIMIT 10" --connection mydb
 
 # Configure platform, database-only, or both modules once
-npx @clidey/whodb setup
+npx @clidey/whodb mcp setup
 
 # Start the single MCP server
 whodb mcp serve

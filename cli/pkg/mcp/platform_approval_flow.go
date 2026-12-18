@@ -14,11 +14,12 @@ import (
 // Approval methods a hosted user can choose for MCP writes.
 const (
 	// PlatformApprovalBrowser approves on the hosted approvals page, in the
-	// user's own browser session. It is the default and always available.
+	// user's own browser session. It is always available.
 	PlatformApprovalBrowser = "browser"
 	// PlatformApprovalDialog approves in the client's own dialog (MCP form
 	// elicitation). The assistant cannot answer it, but the server cannot tell
-	// whether a person did: a client can answer it automatically.
+	// whether a person did: a client can answer it automatically. It is the
+	// default for a user who has chosen no method.
 	PlatformApprovalDialog = "dialog"
 )
 
@@ -169,6 +170,9 @@ func platformApprovalRequest(ctx context.Context, req *mcp.CallToolRequest, toke
 	if action == nil {
 		return nil
 	}
+	if action.ApprovalTool != "" && action.ApprovalTool != req.Params.Name {
+		return nil
+	}
 	if form && platformDialogAllowed(ctx, action) {
 		state := platformStateFor(ctx)
 		state.mu.Lock()
@@ -262,6 +266,9 @@ func platformApprovalAnswer(ctx context.Context, req *mcp.CallToolRequest) (hand
 	if action == nil {
 		return true, nil, ConfirmOutput{Error: "this write is no longer pending: it expired, was rejected or withdrawn, or already ran"}, nil
 	}
+	if ((action.ApprovalTool != "" || platformPolicyFromContext(ctx).namedOnly) && req.Params.Name != action.ApprovalTool) || !matchesNamedWrite(req.Params.Name, action) {
+		return true, nil, ConfirmOutput{Error: "confirmation token belongs to another operation"}, nil
+	}
 	confirm := func() (bool, *mcp.CallToolResult, any, error) {
 		// The retried call's workspace argument is the write's own, already
 		// recorded in the action; it is not a second target to compare with
@@ -291,7 +298,7 @@ func platformApprovalAnswer(ctx context.Context, req *mcp.CallToolRequest) (hand
 			}
 			return confirm()
 		case answer.Action == "cancel":
-			return true, nil, platformPendingNotice(token, action), nil
+			return true, nil, platformPendingNotice(ctx, token, action), nil
 		default:
 			state.DecidePendingApproval(action.AccountID, token, false)
 			return true, nil, ConfirmOutput{Message: "The user rejected this write. Nothing was changed."}, nil
@@ -303,12 +310,15 @@ func platformApprovalAnswer(ctx context.Context, req *mcp.CallToolRequest) (hand
 	if answer, ok := req.Params.InputResponses["open"].(*mcp.ElicitResult); ok && answer.Action == "accept" {
 		return true, platformContinueRequest(token), nil, nil
 	}
-	return true, nil, platformPendingNotice(token, action), nil
+	return true, nil, platformPendingNotice(ctx, token, action), nil
 }
 
 // platformPendingNotice tells the assistant the write is still waiting, so it
 // can confirm after the user approves on the page.
-func platformPendingNotice(token string, action *PendingPlatformAction) ConfirmOutput {
+func platformPendingNotice(ctx context.Context, token string, action *PendingPlatformAction) ConfirmOutput {
+	if platformPolicyFromContext(ctx).namedOnly {
+		return ConfirmOutput{Message: fmt.Sprintf("After the user approves %q in WhoDB, call %s with confirmation_token %s.", action.Summary, action.ApprovalTool, token)}
+	}
 	return ConfirmOutput{Message: fmt.Sprintf("The write %q is still waiting for approval on the WhoDB approvals page. After the user approves it there, call whodb_platform_confirm with token %s.", action.Summary, token)}
 }
 
@@ -321,10 +331,8 @@ func platformApprovalOutput(answer any) (*mcp.CallToolResult, map[string]any) {
 		if confirm.RequestID != "" {
 			output["request_id"] = confirm.RequestID
 		}
-		if confirm.Error != "" {
-			return &mcp.CallToolResult{IsError: true}, output
-		}
 	}
+	// toolErrorMiddleware marks a failed approval (approval.error) as an error.
 	return nil, output
 }
 

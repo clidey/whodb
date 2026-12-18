@@ -103,14 +103,11 @@ var bookmarksSaveCmd = &cobra.Command{
 			return err
 		}
 
-		cfg, err := config.LoadConfig()
-		if err != nil {
-			return fmt.Errorf("cannot load config: %w", err)
-		}
-
-		cfg.AddSavedQuery(args[0], sql)
-		if err := cfg.Save(); err != nil {
-			return fmt.Errorf("cannot save config: %w", err)
+		if err := config.UpdateSavedQueries(func(cfg *config.Config) error {
+			cfg.AddSavedQuery(args[0], sql)
+			return nil
+		}); err != nil {
+			return fmt.Errorf("cannot save bookmark: %w", err)
 		}
 
 		if effectiveCommandOutputFormat(cmd, format) == output.FormatJSON {
@@ -193,16 +190,13 @@ var bookmarksDeleteCmd = &cobra.Command{
 		quiet := bookmarkQuiet || shouldSuppressInformationalOutput(cmd, format)
 		out := newCommandOutput(cmd, format, quiet)
 
-		cfg, err := config.LoadConfig()
-		if err != nil {
-			return fmt.Errorf("cannot load config: %w", err)
-		}
-
-		if !cfg.DeleteSavedQuery(args[0]) {
-			return fmt.Errorf("bookmark %q not found", args[0])
-		}
-		if err := cfg.Save(); err != nil {
-			return fmt.Errorf("cannot save config: %w", err)
+		if err := config.UpdateSavedQueries(func(cfg *config.Config) error {
+			if !cfg.DeleteSavedQuery(args[0]) {
+				return fmt.Errorf("bookmark %q not found", args[0])
+			}
+			return nil
+		}); err != nil {
+			return err
 		}
 
 		if effectiveCommandOutputFormat(cmd, format) == output.FormatJSON {

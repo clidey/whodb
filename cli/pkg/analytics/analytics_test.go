@@ -23,7 +23,24 @@ import (
 	"testing"
 )
 
+func TestNoPermissionSkipsClientAndInstallationID(t *testing.T) {
+	t.Setenv("WHODB_CLI_ANALYTICS_ENABLED", "")
+	t.Setenv("WHODB_MCP_ANALYTICS_ENABLED", "")
+	t.Setenv("WHODB_CLI_ANALYTICS_DISABLED", "")
+	t.Cleanup(Shutdown)
+	for _, start := range []func(string) error{Initialize, InitializeMCP} {
+		if err := start("test"); err != nil || initialized || IsEnabled() {
+			t.Fatal("unexpected analytics startup without explicit permission")
+		}
+	}
+	t.Setenv("WHODB_CLI_ANALYTICS_ENABLED", "true")
+	if err := InitializeMCP("test"); err != nil || initialized {
+		t.Fatal("CLI consent must not enable MCP")
+	}
+}
+
 func TestInitialize_DisabledByEnv(t *testing.T) {
+	t.Setenv("WHODB_CLI_ANALYTICS_ENABLED", "true")
 	os.Setenv("WHODB_CLI_ANALYTICS_DISABLED", "true")
 	defer os.Unsetenv("WHODB_CLI_ANALYTICS_DISABLED")
 
@@ -58,6 +75,16 @@ func TestInitialize_MultipleCallsSafe(t *testing.T) {
 	}
 
 	Shutdown()
+}
+
+func TestAnalyticsStripsRequestIdentifiers(t *testing.T) {
+	props := mcpToolCallProperties("query", "request-1", true, 15, map[string]any{
+		"request_id": "override", "timestamp": "precise",
+	})
+	if props["request_id"] != nil || props["timestamp"] != nil ||
+		props["$geoip_disable"] != true || props["$process_person_profile"] != false {
+		t.Fatal("unexpected request identifier or enrichment")
+	}
 }
 
 func TestBaseProps(t *testing.T) {

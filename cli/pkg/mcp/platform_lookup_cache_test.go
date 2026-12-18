@@ -16,6 +16,9 @@ package mcp
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -184,5 +187,64 @@ func TestPlatformLookupCacheBypassesSessionsWithoutAccount(t *testing.T) {
 	}
 	if client.orgCalls != 2 {
 		t.Fatalf("expected no caching without an account id, got %d calls", client.orgCalls)
+	}
+}
+
+func TestManifestRefreshOnSchemaDrift(t *testing.T) {
+	for _, mode := range []string{"success", "refresh fails", "retry fails"} {
+		t.Run(mode, func(t *testing.T) {
+			const validation = `{"errors":[{"message":"stale query","extensions":{"code":"GRAPHQL_VALIDATION_FAILED"}}],"data":null}`
+			calls := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls++
+				w.Header().Set("Content-Type", "application/json")
+				response := validation
+				switch calls {
+				case 2:
+					if mode != "refresh fails" {
+						response = `{"data":{"PlatformManifest":{"platformVersion":"new","operations":[{"name":"MyOrganizations","kind":"Query"}]}}}`
+					} else {
+						response = `{"data":null}`
+					}
+				case 3:
+					if mode == "success" {
+						response = `{"data":{"MyOrganizations":[{"id":"org-1"}]}}`
+					}
+				}
+				_, _ = w.Write([]byte(response))
+			}))
+			defer server.Close()
+			client, err := platformapi.NewClient(server.URL, "token")
+			if err != nil {
+				t.Fatal(err)
+			}
+			cache := newPlatformLookupCache()
+			old := &platformapi.PlatformManifest{Operations: []platformapi.PlatformManifestOperation{{Name: "MyOrganizations", Kind: "Query"}}}
+			ctx := context.Background()
+			_, err = cache.manifest(ctx, server.URL, func(context.Context) (*platformapi.PlatformManifest, error) { return old, nil })
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := cache.configureManifest(ctx, server.URL, client); err != nil {
+				t.Fatal(err)
+			}
+			orgs, err := client.Organizations(ctx)
+			if mode == "success" {
+				if err != nil || len(orgs) != 1 {
+					t.Fatalf("orgs=%v err=%v", orgs, err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), "stale query") {
+				t.Fatalf("expected validation error, got %v", err)
+			}
+			cached, err := cache.manifest(ctx, server.URL, client.PlatformManifest)
+			failed := mode == "refresh fails"
+			want := 3
+			if failed {
+				want = 2
+			}
+			if err != nil || calls != want || (cached == old) != failed {
+				t.Fatalf("calls=%d cached old=%v err=%v", calls, cached == old, err)
+			}
+		})
 	}
 }

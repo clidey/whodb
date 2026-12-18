@@ -601,6 +601,26 @@ func (c *Client) graphQLOnce(ctx context.Context, query string, variables any, t
 // surfacing as a JSON decode error on a truncated read.
 const maxGraphQLResponseBytes = 4 << 20
 
+// maxAppFilesResponseBytes bounds a whole-app file download. A large app's
+// files alone can pass the general cap; publishing compares hashes instead and
+// downloads contents only from servers that cannot send hashes.
+const maxAppFilesResponseBytes = 64 << 20
+
+// maxProjectTransformsResponseBytes bounds a project listing with full transform definitions.
+const maxProjectTransformsResponseBytes = 100 << 20
+
+// graphQLResponseLimit returns the response cap for one operation.
+func graphQLResponseLimit(operation string) int {
+	switch operation {
+	case "CLIPlatformAppFiles":
+		return maxAppFilesResponseBytes
+	case "CLIPlatformProjectTransforms":
+		return maxProjectTransformsResponseBytes
+	default:
+		return maxGraphQLResponseBytes
+	}
+}
+
 // graphQLOperationName extracts the operation name from a query document for error messages.
 func graphQLOperationName(query string) string {
 	fields := strings.Fields(query)
@@ -682,17 +702,14 @@ func (c *Client) graphQLRequest(ctx context.Context, query string, variables any
 	}
 	defer resp.Body.Close()
 
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxGraphQLResponseBytes+1))
+	limit := graphQLResponseLimit(operation)
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, int64(limit)+1))
 	if err != nil {
 		return err
 	}
-	if len(raw) > maxGraphQLResponseBytes {
-		return fmt.Errorf("%s: platform response exceeded %d MiB; fetch fewer items per request", operation, maxGraphQLResponseBytes>>20)
+	if len(raw) > limit {
+		return fmt.Errorf("%s: platform response exceeded %d MiB; fetch fewer items per request", operation, limit>>20)
 	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return PlatformHTTPError{StatusCode: resp.StatusCode, Status: resp.Status, Body: strings.TrimSpace(string(raw))}
-	}
-
 	var envelope struct {
 		Data   json.RawMessage `json:"data"`
 		Errors []struct {
@@ -702,6 +719,16 @@ func (c *Client) graphQLRequest(ctx context.Context, query string, variables any
 			} `json:"extensions"`
 		} `json:"errors"`
 	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		// gqlgen answers a query the schema rejects with 422 (or 400); keep
+		// it a GraphQL validation error so manifest refresh and older-server
+		// fallbacks still apply.
+		if (resp.StatusCode == http.StatusUnprocessableEntity || resp.StatusCode == http.StatusBadRequest) && json.Unmarshal(raw, &envelope) == nil && len(envelope.Errors) > 0 && envelope.Errors[0].Extensions.Code == "GRAPHQL_VALIDATION_FAILED" {
+			return GraphQLError{Message: envelope.Errors[0].Message, Code: envelope.Errors[0].Extensions.Code}
+		}
+		return PlatformHTTPError{StatusCode: resp.StatusCode, Status: resp.Status, Body: strings.TrimSpace(string(raw))}
+	}
+
 	if err := json.Unmarshal(raw, &envelope); err != nil {
 		return fmt.Errorf("%s: decode platform response (HTTP %d, %d bytes): %w", operation, resp.StatusCode, len(raw), err)
 	}

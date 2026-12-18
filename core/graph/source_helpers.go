@@ -626,7 +626,7 @@ func mergeCurrentSourceValues(current, requested *source.Credentials) {
 	merged, err := auth.MergeSourceProfileValues(current.SourceType, current.Values, requested.Values)
 	if err == nil {
 		requested.Values = merged
-		requested.UserSupplied = current.UserSupplied
+		requested.UserSupplied = current.CanAccessSecrets()
 	}
 }
 

@@ -455,6 +455,8 @@ type MockDataTableDetail {
 }
 
 type MockDataDependencyAnalysis {
+  OverwriteTables: [String!]!
+  OverwriteError: String
   GenerationOrder: [String!]!
   Tables: [MockDataTableInfo!]!
   TotalRows: Int!
@@ -1217,6 +1219,7 @@ type PlatformSecretUsage {
 
 enum SecretBindingTarget {
   ENV
+  EDGE_RUNTIME
 }
 
 input CreateProjectInput {
@@ -1348,6 +1351,7 @@ extend type Query {
   OrganizationSSOProviders(orgId: ID!): [OrganizationSSOProvider!]!
   Projects(orgId: ID!): [Project!]!
   OrgMembers(orgId: ID!): [PlatformUser!]!
+  OrgMemberEmailVerified(orgId: ID!, userId: ID!, email: String!): Boolean!
   ProjectSources(orgId: ID, projectId: ID!): [PlatformSource!]!
   ProjectSecrets(projectId: ID!): [PlatformSecret!]!
   ServiceAccounts(orgId: ID!): [ServiceAccount!]!
@@ -1396,6 +1400,7 @@ extend type Mutation {
   DeletePlatformSourceObject(projectId: ID!, sourceId: ID!, ref: SourceObjectRefInput!, values: [RecordInput!]!): StatusResponse!
   InviteUser(input: InviteUserInput!): StatusResponse!
   ReinviteUser(userId: ID!, orgId: ID!): StatusResponse!
+  MarkOrgMemberEmailVerified(orgId: ID!, userId: ID!, email: String!): StatusResponse!
   RemoveUser(userId: ID!, orgId: ID!, force: Boolean): StatusResponse!
   """Changes the role of an existing organization user. Requires the Account Owner."""
   SetOrganizationMemberRole(orgId: ID!, userId: ID!, role: OrganizationMemberRole!): StatusResponse!
@@ -2134,6 +2139,18 @@ type BillingSubscription {
   currentPeriodStart:   String
   currentPeriodEnd:     String
   gracePeriodEnd:       String
+  """The promotion this organization redeemed, if any. Only set on MySubscription."""
+  promotion:            BillingPromotion
+}
+
+"""A billing promotion redeemed with a Stripe promotion code."""
+type BillingPromotion {
+  name:     String!
+  code:     String!
+  """When the discount stops applying; null when it never ends."""
+  endsAt:   String
+  """Names of the packages the promotion makes available in the package library."""
+  packages: [String!]!
 }
 
 type BillingPlanPrice {
@@ -2222,6 +2239,32 @@ type PortalSessionResult {
 input CreateCheckoutSessionInput {
   plan:     String!
   interval: String!
+  """Promotion code to apply up front. Monthly billing and new subscriptions only."""
+  promotionCode: String
+}
+
+"""A promotion as shown to the person redeeming it, before any sign-in."""
+type PromotionOffer {
+  code:             String!
+  name:             String!
+  plan:             String!
+  percentOff:       Float!
+  durationInMonths: Int!
+  """Names of the packages the promotion makes available in the package library."""
+  packages:         [String!]!
+  """When the code stops being redeemable; null when it never does."""
+  expiresAt:        String
+  """Proof of eligibility the promotion needs (for example "yc"); null when none."""
+  verification:        String
+  """Where the person redeeming can get that proof."""
+  verificationHelpUrl: String
+}
+
+input RedeemPromotionInput {
+  orgId: ID!
+  code:  String!
+  """Required when the offer names a verification."""
+  verificationUrl: String
 }
 
 input CreateSubscriptionChangePortalSessionInput {
@@ -2237,11 +2280,15 @@ extend type Query {
   BillingCurrentUsage: BillingCurrentUsage!
   BillingCurrentEntitlements: BillingPlanEntitlements!
   PreviewSubscriptionChange(plan: String!, interval: String!): BillingPlanChangePreview!
+  """Public: describes a promotion code. Null for a code that is unknown, expired or used up."""
+  PromotionOffer(code: String!): PromotionOffer
 }
 
 extend type Mutation {
   CreateCheckoutSession(input: CreateCheckoutSessionInput!): CheckoutSessionResult!
   ConfirmCheckoutSession(sessionId: String!): CheckoutSessionConfirmationResult!
+  """Starts a monthly checkout for the promotion's plan with the promotion applied. Organization owner only."""
+  RedeemPromotion(input: RedeemPromotionInput!): CheckoutSessionResult!
   CreateSubscriptionChangePortalSession(input: CreateSubscriptionChangePortalSessionInput!): PortalSessionResult!
   CreatePaymentMethodPortalSession: PortalSessionResult!
   CreateBillingHistoryPortalSession: PortalSessionResult!
@@ -2316,8 +2363,29 @@ type GenerateAppResult {
 
 type AppFile {
   path: String!
+  """Empty when `unchanged` is true."""
   content: String!
   updatedAt: String!
+  """Hex SHA-256 of the content. Set on AppFiles, AppView, AppPageFiles and AppAssetFiles answers."""
+  hash: String
+  """
+  True when the request listed this path with this hash in `knownFiles`: the content is
+  left out and the caller's copy is current.
+  """
+  unchanged: Boolean
+}
+
+"""A runtime file the caller already holds, so the answer can leave its content out."""
+input AppKnownFileInput {
+  path: String!
+  hash: String!
+}
+
+"""A function bound to the app, with what the runtime needs to call it."""
+type AppRuntimeFunction {
+  id: ID!
+  name: String!
+  executionMode: FunctionExecutionMode!
 }
 
 input AppFileInput {
@@ -2359,7 +2427,19 @@ extend type Query {
   AppDetail(projectId: ID!, id: ID!): App!
   AppFiles(projectId: ID!, appId: ID!): [AppFile!]!
   AppView(projectId: ID!, id: ID!, env: String, page: String): AppViewResult
-  AppPageFiles(projectId: ID!, id: ID!, env: String, page: String!): [AppFile!]!
+  AppPageFiles(projectId: ID!, id: ID!, env: String, page: String!, knownFiles: [AppKnownFileInput!]): [AppFile!]!
+  """
+  App files the runtime loads on demand (`ctx.loadAsset`): files app.json declares in
+  `runtime.lazyAssets`, or shared files `runtime.sharedAssets` lists. Same access as AppView;
+  at most 64 paths. A path may also be a `lazyAssets` entry exactly as declared (`shared/x/*.js`)
+  for every file it matches. An undeclared, missing or non-shared path fails the request.
+  """
+  AppAssetFiles(projectId: ID!, id: ID!, env: String, paths: [String!]!, knownFiles: [AppKnownFileInput!]): [AppFile!]!
+  """
+  Name and execution mode of the functions bound to an app, for its runtime to call each the
+  right way. Needs view on the app; lists only the app's own bindings.
+  """
+  AppRuntimeFunctions(projectId: ID!, appId: ID!): [AppRuntimeFunction!]!
   AppVersionView(projectId: ID!, appId: ID!, version: Int!): AppViewResult
 }
 
@@ -2469,6 +2549,12 @@ type EdgeRunner {
   canExecute: Boolean!
   lastSeenAt: String
   createdAt: String!
+  """The Edge release the device last connected with; null until it has."""
+  version: String
+  """The kind of device, as a download target such as linux-arm64."""
+  target: String
+  """The newer Edge release this platform offers for the device, when there is one."""
+  latestVersion: String
 }
 
 type EdgeRunnerDownload {
@@ -2501,6 +2587,13 @@ type EdgeFunctionRun {
   startedAt: String
   completedAt: String
   createdAt: String!
+  """
+  True for a run the device made while it could not reach WhoDB and reported afterwards.
+  startedAt and completedAt are then the device's own times; createdAt is when WhoDB received it.
+  """
+  offline: Boolean!
+  """True when the device doubted its own clock for an offline run."""
+  clockUncertain: Boolean!
 }
 
 type EdgeSchedule {
@@ -2512,6 +2605,8 @@ type EdgeSchedule {
   active: Boolean!
   functionVersion: Int!
   createdAt: String!
+  """True when the device keeps running this schedule while it cannot reach WhoDB."""
+  offline: Boolean!
 }
 
 type EdgeWork {
@@ -2522,9 +2617,10 @@ type EdgeWork {
 }
 
 type FunctionSecretBinding {
-  name:     String!
-  secretId: ID!
-  target:   SecretBindingTarget!
+  name:         String!
+  secretId:     ID!
+  target:       SecretBindingTarget!
+  edgeRunnerId: ID
 }
 
 type FunctionProviderConfig {
@@ -2602,9 +2698,10 @@ input UpdateFunctionInput {
 }
 
 input FunctionSecretBindingInput {
-  name:     String!
-  secretId: ID!
-  target:   SecretBindingTarget!
+  name:         String!
+  secretId:     ID!
+  target:       SecretBindingTarget!
+  edgeRunnerId: ID
 }
 
 input FunctionProviderConfigInput {
@@ -2838,8 +2935,23 @@ extend type Mutation {
   EnrollEdgeRunner(projectId: ID!, name: String!): EdgeRunner!
   CreateEdgeDeviceToken(projectId: ID!, runnerId: ID!): String!
   RevokeEdgeDeviceToken(projectId: ID!, runnerId: ID!): Boolean!
+  """
+  A paired device registers the SHA-256 hash of the next token it created for itself.
+  The first request made with that token promotes it and retires the current one.
+  Only a device credential can call this.
+  """
+  RenewEdgeDeviceToken(projectId: ID!, runnerId: ID!, nextTokenHash: String!): Boolean!
   StartEdgeFunctionRun(projectId: ID!, functionId: ID!, runnerId: ID!, input: String!): EdgeFunctionRun!
-  CreateEdgeSchedule(projectId: ID!, functionId: ID!, runnerId: ID!, input: String!, intervalSeconds: Int!): EdgeSchedule!
+  """
+  offline lets the device keep running the schedule for up to 24 hours without a connection
+  and report the runs and readings when it is back. Not available to a function that reads
+  project secrets on the device.
+  """
+  CreateEdgeSchedule(projectId: ID!, functionId: ID!, runnerId: ID!, input: String!, intervalSeconds: Int!, offline: Boolean = false): EdgeSchedule!
+  """A paired device fetches the schedules it may keep running without a connection."""
+  SyncEdgeOfflineSchedules(projectId: ID!, runnerId: ID!): String!
+  """A paired device reports one run it made while it could not reach WhoDB."""
+  SubmitEdgeOfflineRun(projectId: ID!, runnerId: ID!, run: String!): String!
   StopEdgeSchedule(projectId: ID!, id: ID!): EdgeSchedule!
   ClaimEdgeWork(projectId: ID!, runnerId: ID!): EdgeWork
   HeartbeatEdgeWork(projectId: ID!, runnerId: ID!, runId: ID!, leaseToken: String!): Boolean!
@@ -3527,6 +3639,8 @@ extend type Mutation {
 # Browser approval for hosted MCP writes. These fields are not part of the CLI manifest.
 type McpPendingApproval {
   token: ID!
+  """Public identifier of the write, used in the link a client opens."""
+  approvalId: ID!
   operation: String!
   resource: String!
   action: String!
@@ -3536,15 +3650,63 @@ type McpPendingApproval {
   projectName: String!
   changes: [String!]!
   willAffect: [String!]!
+  """The values the stored write will send, grouped by the call they belong to."""
+  items: [McpApprovalItem!]!
+  """True once approved and not yet run by the client; it can still be withdrawn."""
+  approved: Boolean!
   expiresAt: String!
+}
+
+type McpApprovalItem {
+  step: String!
+  field: String!
+  value: String!
+}
+
+"""An MCP application the current user granted access to their account."""
+type McpConnectedClient {
+  clientId: ID!
+  """Chosen by whoever registered the application; it identifies nothing."""
+  name: String!
+  canWrite: Boolean!
+  """True when the application keeps working after the user signs out."""
+  offlineAccess: Boolean!
+  grantedAt: String
+}
+
+"""How the current user approves hosted MCP writes."""
+type McpApprovalSettings {
+  """browser or dialog."""
+  mode: String!
+  organizations: [McpOrganizationApprovalPolicy!]!
+}
+
+type McpOrganizationApprovalPolicy {
+  orgId: ID!
+  name: String!
+  """Every hosted MCP write in this organization needs browser approval."""
+  requireBrowser: Boolean!
+  """The current user can change this policy."""
+  canManage: Boolean!
 }
 
 extend type Query {
   McpPendingApprovals: [McpPendingApproval!]!
+  McpConnectedClients: [McpConnectedClient!]!
+  McpApprovalSettings: McpApprovalSettings!
 }
 
 extend type Mutation {
   DecideMcpPendingApproval(token: ID!, approve: Boolean!): StatusResponse!
+  """
+  Remove one application's access. Its refresh tokens stop working at once; an
+  access token it already holds lasts until it expires.
+  """
+  RevokeMcpConnectedClient(clientId: ID!): StatusResponse!
+  """Choose browser or dialog approval for hosted MCP writes prepared from now on."""
+  SetMcpApprovalMode(mode: String!): StatusResponse!
+  """Require browser approval for every hosted MCP write in an organization."""
+  SetOrganizationMcpApprovalPolicy(orgId: ID!, requireBrowser: Boolean!): StatusResponse!
 }
 
 """Bounded metadata listing; use the resource detail query for source and bindings."""
@@ -3681,6 +3843,8 @@ type OrganizationBackup {
   sizeBytes: String!
   sha256: String!
   errorCode: String!
+  """Tables, as schema.table, that this backup left out because no dataset or entity owns them. Only an owner is told them, in OrganizationBackups. Empty when it left none out, for an imported archive, and for a backup taken before these were recorded."""
+  unownedTables: [String!]!
 }
 
 type OrganizationBackupOverview {
@@ -3727,7 +3891,7 @@ extend type Query {
   OrganizationBackupNotifications(orgId: ID!): [OrganizationBackupNotification!]!
 }
 extend type Mutation {
-  PreviewOrganizationBackupRestore(orgId: ID!, backupId: ID!, identity: String!, mode: String!, targetProjectId: ID): OrganizationBackupRestore!
+  PreviewOrganizationBackupRestore(orgId: ID!, backupId: ID!, identity: String!, mode: String!, targetProjectId: ID @deprecated(reason: "Recovery into an existing project was removed, and a value is refused. The argument stays for older clients, which send it empty.")): OrganizationBackupRestore!
   StartOrganizationBackupRestore(orgId: ID!, restoreId: ID!, previewDigest: String!, confirmReplacement: Boolean!): StatusResponse!
   ReadOrganizationBackupNotification(orgId: ID!, notificationId: ID!): StatusResponse!
 }
@@ -3771,6 +3935,8 @@ type OrganizationBackupRestorePreview {
   rows: String!
   requirements: [OrganizationBackupRequirement!]!
   excluded: [String!]!
+  """Names of the AI providers of the restoring organization that a copy will use in place of the providers of those names in the backup. The copy does not bring those, and resources does not list them. Empty for a replacement, for a copy of a backup from elsewhere, and for a preview made before these were recorded."""
+  reusedProviders: [String!]!
 }
 type OrganizationBackupNotification {
   id: ID!
@@ -3921,4 +4087,95 @@ extend type Mutation {
   AuthorizeOAuthSecret(projectId: ID!, id: ID!): String!
   RefreshOAuthSecret(projectId: ID!, id: ID!): OAuthSecretStatus!
   DisconnectOAuthSecret(projectId: ID!, id: ID!): OAuthSecretStatus!
+}
+
+# ─── Notifications ──────────────────────────────────────────────────────────
+
+enum NotificationDeviceKind {
+  webpush
+  apns
+  fcm
+}
+
+type Notification {
+  id: ID!
+  kind: String!
+  title: String!
+  body: String!
+  "Path inside WhoDB that the notification opens; empty when it has none."
+  link: String!
+  "True when the notification is about a resource the user can mute."
+  mutable: Boolean!
+  "How many events this row stands for (a schedule that kept failing)."
+  occurrences: Int!
+  createdAt: Time!
+  updatedAt: Time!
+  readAt: Time
+}
+
+type NotificationPage {
+  items: [Notification!]!
+  unreadCount: Int!
+}
+
+type NotificationKindSetting {
+  kind: String!
+  category: String!
+  push: Boolean!
+  email: Boolean!
+}
+
+type NotificationMute {
+  resourceType: String!
+  resourceId: ID!
+  "Title of the notification the mute was created from."
+  label: String!
+  createdAt: Time!
+}
+
+type NotificationSettings {
+  kinds: [NotificationKindSetting!]!
+  mutes: [NotificationMute!]!
+  "Days the inbox keeps notifications; 0 keeps them forever."
+  retentionDays: Int!
+  "Whether this deployment can send email."
+  emailAvailable: Boolean!
+  "Device kinds this deployment can push to; empty when push is not configured."
+  pushKinds: [NotificationDeviceKind!]!
+  "Public key browsers subscribe with; empty when browser push is not configured."
+  webPushPublicKey: String!
+  "Whether push for this organization carries resource names and message text."
+  pushDetails: Boolean!
+}
+
+input NotificationDeviceInput {
+  kind: NotificationDeviceKind!
+  "Web Push endpoint, APNs device token or FCM registration token."
+  token: String!
+  p256dh: String
+  auth: String
+  "iOS bundle ID or Android package."
+  appId: String
+  label: String
+}
+
+extend type Query {
+  Notifications(first: Int, before: Time, unreadOnly: Boolean): NotificationPage!
+  NotificationSettings: NotificationSettings!
+  "Whether the device is registered to the caller, so the client can show its push switch."
+  NotificationDeviceRegistered(kind: NotificationDeviceKind!, token: String!): Boolean!
+}
+
+extend type Mutation {
+  MarkNotificationRead(id: ID!): StatusResponse!
+  MarkAllNotificationsRead: StatusResponse!
+  "Stop notifications about the resource this notification is about."
+  MuteNotification(id: ID!): StatusResponse!
+  UnmuteNotifications(resourceType: String!, resourceId: ID!): StatusResponse!
+  SetNotificationKindSetting(kind: String!, push: Boolean!, email: Boolean!): StatusResponse!
+  SetNotificationRetention(days: Int!): StatusResponse!
+  RegisterNotificationDevice(input: NotificationDeviceInput!): StatusResponse!
+  UnregisterNotificationDevice(kind: NotificationDeviceKind!, token: String!): StatusResponse!
+  "Owners and admins: allow or forbid resource names and message text in push."
+  SetOrganizationPushDetails(enabled: Boolean!): StatusResponse!
 }

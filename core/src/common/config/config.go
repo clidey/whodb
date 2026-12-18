@@ -19,12 +19,14 @@
 package config
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"sync"
 
 	"github.com/clidey/whodb/core/src/common/datadir"
+	"github.com/clidey/whodb/core/src/common/filelock"
 )
 
 const configFileName = "config.json"
@@ -104,14 +106,56 @@ func ReadSection(section string, value any, opts datadir.Options) error {
 // WriteSection writes a specific section to the config file, preserving other sections.
 // Uses atomic write (temp file + rename) to prevent corruption.
 func WriteSection(section string, value any, opts datadir.Options) error {
+	return updateSection(section, opts, true, func(_ json.RawMessage) ([]byte, error) { return json.Marshal(value) })
+}
+
+// PatchSection applies edits to the latest fields of a section under the file lock.
+// A nil field value removes the field.
+func PatchSection(section string, fields RawConfig, opts datadir.Options) error {
+	return EditSectionFields(section, opts, func(values RawConfig) error {
+		for key, value := range fields {
+			if value == nil {
+				delete(values, key)
+			} else {
+				values[key] = value
+			}
+		}
+		return nil
+	})
+}
+
+// EditSectionFields edits the current fields of a JSON object under the config file lock.
+func EditSectionFields(section string, opts datadir.Options, edit func(RawConfig) error) error {
+	return updateSection(section, opts, false, func(current json.RawMessage) ([]byte, error) {
+		var values RawConfig
+		if len(current) > 0 {
+			if err := json.Unmarshal(current, &values); err != nil {
+				return nil, err
+			}
+		}
+		if values == nil {
+			values = RawConfig{}
+		}
+		if err := edit(values); err != nil {
+			return nil, err
+		}
+		return json.Marshal(values)
+	})
+}
+
+func updateSection(section string, opts datadir.Options, replaceCorrupt bool, update func(json.RawMessage) ([]byte, error)) error {
 	configMu.Lock()
 	defer configMu.Unlock()
-
 	path, err := getConfigPath(opts)
 	if err != nil {
 		return err
 	}
+	return filelock.With(context.Background(), path+".lock", func() error {
+		return writeUpdatedSection(path, section, replaceCorrupt, update)
+	})
+}
 
+func writeUpdatedSection(path, section string, replaceCorrupt bool, update func(json.RawMessage) ([]byte, error)) error {
 	// Read existing config (or start fresh)
 	var raw RawConfig
 	data, err := os.ReadFile(path) // #nosec G304 -- path is resolved from the application data directory.
@@ -122,13 +166,18 @@ func WriteSection(section string, value any, opts datadir.Options) error {
 		raw = make(RawConfig)
 	} else {
 		if err := json.Unmarshal(data, &raw); err != nil {
-			// If existing file is corrupted, start fresh
+			// A partial edit requires a readable base. Whole-section writes retain their historical recovery behavior.
+			if !replaceCorrupt {
+				return err
+			}
 			raw = make(RawConfig)
 		}
 	}
 
-	// Marshal the section value
-	sectionData, err := json.Marshal(value)
+	if raw == nil {
+		raw = make(RawConfig)
+	}
+	sectionData, err := update(raw[section])
 	if err != nil {
 		return err
 	}

@@ -39,6 +39,7 @@ import (
 	"github.com/clidey/whodb/cli/e2e/testharness"
 	"github.com/clidey/whodb/cli/internal/config"
 	platformapi "github.com/clidey/whodb/cli/internal/platform"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 const (
@@ -52,6 +53,7 @@ const (
 var livePlatformCoverage *livePlatformMCPExhaustiveCoverage
 
 type livePlatformMCPExhaustiveCoverage struct {
+	client     *mcp.ClientSession
 	tools      map[string]bool
 	writeSpecs map[string]bool
 }
@@ -117,6 +119,7 @@ func TestPlatformMCP_RealReadWriteLifecycle(t *testing.T) {
 	config.ResetPathsForTesting()
 	clearPendingPlatformActions(t)
 	coverage := newLivePlatformMCPExhaustiveCoverage()
+	coverage.client = scopeTestClient(t)
 	livePlatformCoverage = coverage
 	t.Cleanup(func() { livePlatformCoverage = nil })
 
@@ -331,6 +334,7 @@ func TestPlatformMCP_RealReadWriteLifecycle(t *testing.T) {
 		}),
 	})
 	defer func() { liveBestEffortGenericDelete(ctx, "ontology", targetOntologyID) }()
+	liveGrantOntologyRowEdits(t, ctx, targetOntologyID)
 	ontologyID := liveMustGenericWriteID(t, ctx, "platform_create", "create", PlatformGenericWriteInput{
 		Resource: "ontology",
 		PayloadJSON: liveJSON(t, map[string]any{
@@ -370,6 +374,7 @@ func TestPlatformMCP_RealReadWriteLifecycle(t *testing.T) {
 		}),
 	})
 	defer func() { liveBestEffortGenericDelete(ctx, "ontology", ontologyID) }()
+	liveGrantOntologyRowEdits(t, ctx, ontologyID)
 	liveMustGenericWrite(t, ctx, "platform_action", "action", PlatformGenericWriteInput{
 		Resource: "ontology", Action: "save_behavior", ID: ontologyID,
 		PayloadJSON: liveJSON(t, map[string]any{
@@ -608,10 +613,7 @@ func TestPlatformMCP_RealReadWriteLifecycle(t *testing.T) {
 	liveMustPackageCustomizationLifecycle(t, ctx, packageSession, packageTargetProjectID, packageID, packageName, appID, ontologyID)
 	liveMustDeletePackageTargetProject(t, ctx, packageTargetProjectID)
 
-	folderAID := liveMustGenericWriteID(t, ctx, "platform_create", "create", PlatformGenericWriteInput{
-		Resource:    "folder",
-		PayloadJSON: liveJSON(t, map[string]any{"name": "mcp-e2e-folder-a-" + suffix}),
-	})
+	folderAID := liveCreateNamedFolder(t, ctx, "mcp-e2e-folder-a-"+suffix)
 	defer func() { liveBestEffortGenericDelete(ctx, "folder", folderAID) }()
 	folderBID := liveMustGenericWriteID(t, ctx, "platform_create", "create", PlatformGenericWriteInput{
 		Resource:    "folder",
@@ -788,8 +790,40 @@ func TestPlatformMCP_RealReadWriteLifecycle(t *testing.T) {
 	}
 	liveCoverTool("whodb_platform_app_logic_graph")
 	liveMustScopeAndCaptureTools(t, ctx, appID)
+	liveVerifyNamedWritePreviews(t, ctx)
 	liveMustExerciseExtendedWriteBuilders(t, ctx)
+	liveMustReadAndPreviewOrgBackups(t)
 	coverage.Assert(t)
+}
+
+// Exercise the organization tools separately from project bundles. The backup
+// fixture has no recovery key; verify writes reach the approval boundary.
+func liveMustReadAndPreviewOrgBackups(t *testing.T) {
+	t.Helper()
+	client := scopeTestClient(t)
+	for _, tool := range []string{"whodb_platform_org_backup_status", "whodb_platform_org_backup_scope", "whodb_platform_org_backup_notifications"} {
+		out := scopeCall(t, client, tool, nil)
+		org, _ := out["org_id"].(string)
+		if org == "" || out["result"] == nil {
+			t.Fatalf("%s returned no organization or result: %v", tool, out["error"])
+		}
+		liveCoverTool(tool)
+	}
+	policy := map[string]any{"enabled": false, "schedule": "0 2 * * *", "timeZone": "UTC", "retentionDays": 7, "selection": map[string]any{"projects": []string{}, "resources": []any{}}, "notificationUsers": []string{}}
+	for _, test := range []struct {
+		tool string
+		args map[string]any
+	}{
+		{"whodb_platform_org_backup_create", nil},
+		{"whodb_platform_org_backup_policy_set", map[string]any{"policy": policy}},
+	} {
+		out := scopeCall(t, client, test.tool, test.args)
+		token, _ := out["confirmation_token"].(string)
+		if out["confirmation_required"] != true || token == "" {
+			t.Fatalf("%s did not return a pending approval: %v", test.tool, out["error"])
+		}
+		liveCoverTool(test.tool)
+	}
 }
 
 func liveMustWorkflow(t *testing.T, ctx context.Context, suffix string) {
@@ -1148,14 +1182,6 @@ func liveMustBundleTools(t *testing.T, ctx context.Context, suffix string) {
 	if err != nil {
 		t.Fatalf("marshal exported bundle: %v", err)
 	}
-	_, diff, err := HandlePlatformBundlePlan(ctx, nil, PlatformBundlePlanInput{BundleJSON: string(rawBundle)}, true, "platform_bundle_diff")
-	if err != nil {
-		t.Fatalf("HandlePlatformBundlePlan(diff) error = %v", err)
-	}
-	if diff.Error != "" || diff.Plan == nil || len(diff.Plan.Actions) == 0 {
-		t.Fatalf("bundle diff = %#v, want plan actions without error", diff)
-	}
-	liveCoverTool("whodb_platform_bundle_diff")
 	_, plan, err := HandlePlatformBundlePlan(ctx, nil, PlatformBundlePlanInput{BundleJSON: string(rawBundle)}, true, "platform_bundle_import_plan")
 	if err != nil {
 		t.Fatalf("HandlePlatformBundlePlan(import plan) error = %v", err)
@@ -1694,6 +1720,16 @@ func liveMustReadExpectedOutputError(t *testing.T, ctx context.Context, name str
 	}
 }
 
+// Ontology ownership permits schema changes. Row writes require a separate
+// data_editor grant on the newly created fixture.
+func liveGrantOntologyRowEdits(t *testing.T, ctx context.Context, entityID string) {
+	t.Helper()
+	userID := liveMustPlatformStatus(t, ctx).UserID
+	liveMustGenericWrite(t, ctx, "platform_action", "action", PlatformGenericWriteInput{Resource: "organization", Action: "grant_access", Payload: map[string]any{
+		"resourceType": "ontology_type", "resourceId": entityID, "subject": "user:" + userID, "relation": "data_editor",
+	}})
+}
+
 func liveMustGenericWriteID(t *testing.T, ctx context.Context, toolName, operationKind string, input PlatformGenericWriteInput) string {
 	t.Helper()
 	result := liveMustGenericWrite(t, ctx, toolName, operationKind, input)
@@ -1711,17 +1747,10 @@ func liveMustGenericWriteID(t *testing.T, ctx context.Context, toolName, operati
 
 func liveMustGenericWrite(t *testing.T, ctx context.Context, toolName, operationKind string, input PlatformGenericWriteInput) string {
 	t.Helper()
-	_, output, err := handlePlatformGenericWrite(ctx, toolName, input, operationKind, true)
-	if err != nil {
-		t.Fatalf("handlePlatformGenericWrite(%s, %s/%s) error = %v", toolName, input.Resource, input.Action, err)
+	confirm := liveConfirmLifecycleWrite(t, ctx, toolName, operationKind, input)
+	if confirm.Error != "" {
+		t.Fatalf("%s %s/%s: %s", toolName, input.Resource, input.Action, confirm.Error)
 	}
-	if output.Error != "" || !output.ConfirmationRequired {
-		t.Fatalf("write output for %s %s/%s = %#v, want pending confirmation", toolName, input.Resource, input.Action, output)
-	}
-	liveCoverTool("whodb_" + toolName)
-	liveCoverGenericWrite(operationKind, input)
-	liveMustReadPending(t, ctx)
-	confirm := liveMustConfirm(t, ctx, output.ConfirmationToken)
 	return liveConfirmColumn(t, confirm, "result_json")
 }
 
@@ -1767,21 +1796,7 @@ func liveMustGenericWriteUnlessNoRuntime(t *testing.T, ctx context.Context, tool
 // that also returns the confirmed result_json when the write succeeded.
 func liveGenericWriteResultUnlessNoRuntime(t *testing.T, ctx context.Context, toolName, operationKind string, input PlatformGenericWriteInput) (string, bool) {
 	t.Helper()
-	_, output, err := handlePlatformGenericWrite(ctx, toolName, input, operationKind, true)
-	if err != nil {
-		t.Fatalf("handlePlatformGenericWrite(%s, %s/%s) error = %v", toolName, input.Resource, input.Action, err)
-	}
-	if output.Error != "" || !output.ConfirmationRequired {
-		t.Fatalf("write output for %s %s/%s = %#v, want pending confirmation", toolName, input.Resource, input.Action, output)
-	}
-	liveCoverTool("whodb_" + toolName)
-	liveCoverGenericWrite(operationKind, input)
-	liveMustReadPending(t, ctx)
-	_, confirm, err := HandlePlatformConfirm(ctx, nil, ConfirmInput{Token: output.ConfirmationToken})
-	if err != nil {
-		t.Fatalf("HandlePlatformConfirm(%s/%s) handler error = %v", input.Resource, input.Action, err)
-	}
-	liveCoverTool("whodb_platform_confirm")
+	confirm := liveConfirmLifecycleWrite(t, ctx, toolName, operationKind, input)
 	if confirm.Error == "" {
 		return liveConfirmColumn(t, confirm, "result_json"), true
 	}
@@ -1794,24 +1809,10 @@ func liveGenericWriteResultUnlessNoRuntime(t *testing.T, ctx context.Context, to
 
 func liveMustGenericWriteConfirmError(t *testing.T, ctx context.Context, toolName, operationKind string, input PlatformGenericWriteInput) {
 	t.Helper()
-	_, output, err := handlePlatformGenericWrite(ctx, toolName, input, operationKind, true)
-	if err != nil {
-		t.Fatalf("handlePlatformGenericWrite(%s, %s/%s) error = %v", toolName, input.Resource, input.Action, err)
-	}
-	if output.Error != "" || !output.ConfirmationRequired {
-		t.Fatalf("write output for %s %s/%s = %#v, want pending confirmation", toolName, input.Resource, input.Action, output)
-	}
-	liveCoverTool("whodb_" + toolName)
-	liveCoverGenericWrite(operationKind, input)
-	liveMustReadPending(t, ctx)
-	_, confirm, err := HandlePlatformConfirm(ctx, nil, ConfirmInput{Token: output.ConfirmationToken})
-	if err != nil {
-		t.Fatalf("HandlePlatformConfirm() expected output error, got handler error = %v", err)
-	}
+	confirm := liveConfirmLifecycleWrite(t, ctx, toolName, operationKind, input)
 	if strings.TrimSpace(confirm.Error) == "" {
 		t.Fatalf("confirm output for %s %s/%s = %#v, want platform error", toolName, input.Resource, input.Action, confirm)
 	}
-	liveCoverTool("whodb_platform_confirm")
 }
 
 func liveMustTypedWriteConfirmation(t *testing.T, ctx context.Context, toolName string, run func() (PlatformGenericWriteOutput, error)) {

@@ -38,7 +38,7 @@ var (
 
 var appsSyncPlanCmd = &cobra.Command{
 	Use:           "sync-plan <folder>",
-	Short:         "Apply a reviewed app file migration to the hosted draft",
+	Short:         "Validate an app file migration, or stage it with --apply",
 	Long:          "Apply only the paths in a SHA-256-checked plan. A journal makes interrupted batches safe to retry. The published version is unchanged.",
 	Args:          cobra.ExactArgs(1),
 	SilenceUsage:  true,

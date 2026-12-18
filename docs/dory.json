@@ -241,8 +241,8 @@
   "styles": ["./custom.css"],
   "analytics": {
     "posthog": {
-      "token": "phc_hxwfcMiIgSXYKkbWl9zpQE0HaPPmlRaVXCWODricYu1",
-      "apiHost": "https://us.i.posthog.com"
+      "token": "phc_pWEBKPQKdw4BNyD58DucvGQotKjdh67qknGP9UKvUB4w",
+      "apiHost": "https://z.clidey.com"
     }
   },
   "title": "WhoDB Community documentation",

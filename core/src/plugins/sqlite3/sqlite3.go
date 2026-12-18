@@ -1069,8 +1069,11 @@ func init() {
 	engine.RegisterPlugin(NewSqlite3Plugin())
 }
 
+const atomicOverwriteTableQuery = `SELECT COUNT(*) FROM pragma_table_list WHERE schema = COALESCE(NULLIF(?, ''), 'main') AND name = ? AND type = 'table'`
+
 func NewSqlite3Plugin() *engine.Plugin {
 	plugin := &Sqlite3Plugin{}
+	plugin.AtomicOverwriteTableQuery = atomicOverwriteTableQuery
 	plugin.ConfigureIdentifierQuoting(sqlident.DoubleQuote)
 	plugin.Type = engine.DatabaseType_Sqlite3
 	plugin.PluginFunctions = plugin

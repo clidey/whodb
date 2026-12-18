@@ -997,6 +997,9 @@ test.describe('Keyboard Shortcuts', () => {
                 // Wait for command palette to receive columns from the table
                 await page.waitForTimeout(300);
 
+                // Sort commands are listed under Actions, not in the default view
+                await page.getByTestId('command-category-actions').click();
+
                 // Should show sort commands with column options (scroll into view as they may be below fold)
                 await page.locator('[data-testid="command-sort-id"]').scrollIntoViewIfNeeded();
                 await expect(page.locator('[data-testid="command-sort-id"]')).toBeVisible();
@@ -1014,6 +1017,9 @@ test.describe('Keyboard Shortcuts', () => {
                 await whodb.typeCmdShortcut('k');
                 // Wait for command palette to receive columns from the table
                 await page.waitForTimeout(300);
+
+                // Sort commands are listed under Actions, not in the default view
+                await page.getByTestId('command-category-actions').click();
 
                 // Click on sort by id (scroll into view first as it may be below fold)
                 await page.locator('[data-testid="command-sort-id"]').scrollIntoViewIfNeeded();
@@ -1072,6 +1078,7 @@ test.describe('Keyboard Shortcuts', () => {
 
                 // Focus first row
                 await page.keyboard.press('ArrowDown');
+                await expect(page.locator('table tbody tr').first()).toHaveAttribute('data-focused', 'true');
 
                 // Press Cmd+Delete (Mac) or Ctrl+Delete (Win/Linux)
                 await whodb.typeCmdShortcut('Delete');
@@ -1089,6 +1096,7 @@ test.describe('Keyboard Shortcuts', () => {
 
                 // Focus first row
                 await page.keyboard.press('ArrowDown');
+                await expect(page.locator('table tbody tr').first()).toHaveAttribute('data-focused', 'true');
 
                 // Press Cmd+Backspace (Mac) or Ctrl+Backspace (Win/Linux)
                 await whodb.typeCmdShortcut('Backspace');

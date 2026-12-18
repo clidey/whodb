@@ -28,7 +28,7 @@ import (
 	"strings"
 	"time"
 
-	mapset "github.com/deckarep/golang-set/v2"
+	mapset "github.com/deckarep/golang-set/v3"
 	"github.com/dromara/carbon/v2"
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
@@ -88,7 +88,7 @@ func (p *GormPlugin) GetPrimaryKeyColumns(db *gorm.DB, schema string, tableName 
 
 	if err != nil {
 		// Primary keys might not exist, which is ok - return empty array
-		log.Debug(fmt.Sprintf("No primary keys found for table %s.%s: %v", schema, tableName, err))
+		log.WithError(err).Debug("No primary keys found for table")
 		return primaryKeys, nil
 	}
 	defer func() { _ = rows.Close() }()

@@ -37,13 +37,13 @@ func profileAllowsTool(profile, name string) bool {
 		return profile == "data"
 	}
 	name = strings.TrimPrefix(name, "platform_")
-	if slices.Contains(strings.Fields("status hosts orgs projects workspace_resolve workflow_recipe resolve_resource setup_status capabilities my_grants project_access confirm pending write_safety prepare_safe_write write_plan"), name) {
+	if slices.Contains(strings.Fields("status hosts orgs projects workspace_resolve session_use session_clear workflow_recipe resolve_resource setup_status capabilities my_grants project_access confirm pending write_plan"), name) {
 		return true
 	}
 	var names string
 	switch profile {
 	case "data":
-		names = "transform_run transform_runs transform_wait script_packages script_package_search script_package action sources source_types source_fields source_objects source_columns source_rows source_constraints source_content source_workflow datasets dataset dataset_preview ontologies ontology ontology_describe ontology_rows ontology_query ontology_aggregate ontology_stats ontology_follow_link ontology_record_capabilities data_model_summary analysis_artifact analysis_artifact_page read_workflow"
+		names = "transform_run transform_runs transform_wait script_packages script_package_search script_package action sources source_types source_fields source_objects source_columns source_rows source_constraints source_content datasets dataset dataset_rows ontologies ontology ontology_describe ontology_rows ontology_query ontology_aggregate ontology_stats ontology_follow_link ontology_record_capabilities data_model_summary analysis_artifact analysis_artifact_page"
 	case "functions":
 		names = "edge_runners edge_run edge_runs edge_schedules functions function function_runs function_wait runtime_readiness ai_providers secrets ontologies ontology_describe create update delete action restore object_versions"
 	case "workspace":

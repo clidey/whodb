@@ -81,9 +81,10 @@ func ValidatePlatformPolicy(p *PlatformPolicy) error {
 
 type platformPolicyKey struct{}
 type platformPolicyRequest struct {
-	policy *PlatformPolicy
-	write  bool
-	tool   string
+	namedOnly bool
+	policy    *PlatformPolicy
+	write     bool
+	tool      string
 }
 
 func platformPolicyFromContext(ctx context.Context) platformPolicyRequest {
@@ -147,20 +148,20 @@ func checkPlatformPolicy(ctx context.Context, host, org, project string) error {
 	return nil
 }
 
-func platformPolicyMiddleware(p *PlatformPolicy) mcp.Middleware {
-	writes := map[string]bool{}
-	for _, tool := range platformToolDefinitions() {
-		writes[tool.Name] = tool.Annotations == nil || !tool.Annotations.ReadOnlyHint
-	}
+type platformCatalogKey struct{}
+
+func platformPolicyMiddleware(options *SecurityOptions) mcp.Middleware {
+	catalog := platformGuideTools(options)
 	return func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
 			write := false
 			name := ""
 			if call, ok := req.(*mcp.CallToolRequest); ok {
 				name = call.Params.Name
-				write = writes[name]
+				write = PlatformToolCallRequiresWrite(name, call.Params.Arguments, call.Params.RequestState)
 			}
-			return next(context.WithValue(ctx, platformPolicyKey{}, platformPolicyRequest{policy: p, write: write, tool: name}), method, req)
+			ctx = context.WithValue(ctx, platformCatalogKey{}, catalog)
+			return next(context.WithValue(ctx, platformPolicyKey{}, platformPolicyRequest{namedOnly: options.namedOnly, policy: options.PlatformPolicy, write: write, tool: name}), method, req)
 		}
 	}
 }
@@ -173,6 +174,9 @@ func ValidatePlatformTools(enabled, disabled []string) error {
 	}
 	for _, list := range [][]string{enabled, disabled} {
 		for _, name := range list {
+			if name == "whodb_platform_bundle_diff" {
+				return fmt.Errorf("retired tool %q: replace it with whodb_platform_bundle_import_plan in the same allowlist or denylist", name)
+			}
 			if !known[name] {
 				return fmt.Errorf("unknown platform tool %q; use full whodb_platform_* names", name)
 			}

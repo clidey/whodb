@@ -68,7 +68,7 @@ func Check(currentVersion string) *Result {
 	if currentCache, err := readCache(cachePath); err == nil {
 		cached = currentCache
 		if time.Since(cached.LastCheck) < cacheTTL {
-			return compareVersions(currentVersion, cached.LatestVersion)
+			return nil
 		}
 	}
 

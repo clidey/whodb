@@ -15,12 +15,7 @@
  */
 
 // Package analytics provides PostHog analytics for the WhoDB CLI.
-// Analytics are enabled by default and can be disabled via:
-// - the edition-specific analytics-disable environment variable
-// - --no-analytics flag (where supported)
-//
-// Privacy: No query content, database credentials, or personal data is collected.
-// Only usage patterns, error rates, and performance metrics are tracked.
+// Optional product reporting requires explicit permission before client or ID creation.
 package analytics
 
 import (
@@ -41,9 +36,17 @@ var (
 	cliVersion  string
 )
 
-// Initialize sets up PostHog analytics for the CLI.
-// Safe to call multiple times - only initializes once.
+// Initialize sets up reporting only for CLI installations that opted in.
 func Initialize(version string) error {
+	return initialize(version, os.Getenv(identity.Current().ViperEnvPrefix+"_ANALYTICS_ENABLED") == "true")
+}
+
+// InitializeMCP applies the MCP-specific opt-in separately from CLI usage.
+func InitializeMCP(version string) error {
+	return initialize(version, os.Getenv("WHODB_MCP_ANALYTICS_ENABLED") == "true")
+}
+
+func initialize(version string, optedIn bool) error {
 	initMu.Lock()
 	defer initMu.Unlock()
 
@@ -54,7 +57,7 @@ func Initialize(version string) error {
 	cliVersion = version
 
 	// Check if disabled via environment variable
-	if os.Getenv(identity.Current().AnalyticsDisabledEnv) == "true" {
+	if !optedIn || os.Getenv(identity.Current().AnalyticsDisabledEnv) == "true" {
 		return nil
 	}
 
@@ -70,9 +73,12 @@ func Initialize(version string) error {
 		return err
 	}
 
-	// Command and tool events share the heartbeat's anonymous install id
-	// instead of the "anonymous" fallback, so unique installs are countable.
+	// The pseudonymous installation ID is created only after explicit opt-in.
 	installID := cliconfig.InstallID()
+	if installID == "" {
+		analytics.Shutdown()
+		return nil
+	}
 	analytics.SetDistinctIDResolver(func(context.Context) string { return installID })
 	analytics.SetEnabled(true)
 	initialized = true
@@ -81,6 +87,9 @@ func Initialize(version string) error {
 
 // Shutdown flushes pending events and closes the analytics client.
 func Shutdown() {
+	initMu.Lock()
+	defer initMu.Unlock()
+	initialized = false
 	analytics.Shutdown()
 }
 
@@ -129,6 +138,11 @@ func mergeProps(additional map[string]any) map[string]any {
 			}
 		}
 	}
+	// Keep command outcomes independent of operational logs and person profiles.
+	delete(props, "request_id")
+	delete(props, "timestamp")
+	props["$geoip_disable"] = true
+	props["$process_person_profile"] = false
 	return props
 }
 
@@ -318,12 +332,11 @@ func TrackMCPToolCall(ctx context.Context, toolName string, requestID string, su
 	analytics.Capture(ctx, "mcp.tool.call", mcpToolCallProperties(toolName, requestID, success, durationMs, props))
 }
 
-func mcpToolCallProperties(toolName string, requestID string, success bool, durationMs int64, props map[string]any) map[string]any {
+func mcpToolCallProperties(toolName string, _ string, success bool, durationMs int64, props map[string]any) map[string]any {
 	eventProps := map[string]any{
 		"client_type":    "mcp",
 		"execution_mode": "mcp",
 		"tool_name":      toolName,
-		"request_id":     requestID,
 		"success":        success,
 		"duration_ms":    durationMs,
 	}

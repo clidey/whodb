@@ -17,7 +17,9 @@
 package mockdata
 
 import (
+	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -91,6 +93,8 @@ type DependencyAnalysis struct {
 	GenerationOrder []string
 	Tables          []TableDependency
 	TotalRows       int
+	OverwriteTables []string
+	OverwriteError  string
 	Warnings        []string
 	Error           string
 }
@@ -130,25 +134,37 @@ func (g *Generator) AnalyzeDependencies(
 	schema, table string,
 	rowCount int,
 ) (*DependencyAnalysis, error) {
+	analysis, err := g.analyzeDependencies(plugin, config, schema, table, rowCount, false)
+	if err != nil {
+		analysis.Error = err.Error()
+	} else {
+		plan, err := overwritePlan(plugin, config, schema, table, analysis)
+		if err != nil {
+			analysis.OverwriteError = err.Error()
+		} else {
+			analysis.OverwriteTables = plan.Tables
+		}
+	}
+	return analysis, nil
+}
+
+func (g *Generator) analyzeDependencies(plugin engine.PluginFunctions, config *engine.PluginConfig, schema, table string, rowCount int, strict bool) (*DependencyAnalysis, error) {
 	analysis := &DependencyAnalysis{
 		Warnings: []string{},
 	}
 
 	// Collect all FK relationships recursively
-	visited := make(map[string]bool)
 	tableInfo := make(map[string]*TableDependency)
 	adjacency := make(map[string][]string)
 
-	if err := g.collectDependencies(plugin, config, schema, table, rowCount, visited, tableInfo, adjacency); err != nil {
-		analysis.Error = err.Error()
-		return analysis, nil //nolint:nilerr
+	if err := g.collectDependencies(plugin, config, schema, table, rowCount, tableInfo, adjacency, strict); err != nil {
+		return analysis, err
 	}
 
 	// Topological sort with cycle detection
 	order, err := topoSort(adjacency)
 	if err != nil {
-		analysis.Error = err.Error()
-		return analysis, nil //nolint:nilerr
+		return analysis, err
 	}
 
 	// Build result in generation order
@@ -173,15 +189,15 @@ func (g *Generator) collectDependencies(
 	config *engine.PluginConfig,
 	schema, table string,
 	rowCount int,
-	visited map[string]bool,
 	tableInfo map[string]*TableDependency,
 	adjacency map[string][]string,
+	strict bool,
 ) error {
-	if visited[table] {
+	if _, visited := adjacency[table]; visited {
 		log.WithField("table", table).Debug("Table already visited, skipping")
 		return nil
 	}
-	visited[table] = true
+	adjacency[table] = nil
 
 	log.WithFields(map[string]any{
 		"table":    table,
@@ -191,6 +207,9 @@ func (g *Generator) collectDependencies(
 	// Get FK relationships for this table
 	fks, err := plugin.GetForeignKeyRelationships(config, schema, table)
 	if err != nil {
+		if strict {
+			return fmt.Errorf("get foreign keys for %s: %w", table, err)
+		}
 		log.WithError(err).WithField("table", table).Warn("Failed to get FK relationships")
 		fks = make(map[string]*engine.ForeignKeyRelationship)
 	}
@@ -222,12 +241,6 @@ func (g *Generator) collectDependencies(
 		DependsOn:        []string{},
 	}
 
-	// Ensure table is in adjacency map even if it has no FKs
-	// This is needed for topoSort to include tables with no dependencies
-	if _, exists := adjacency[table]; !exists {
-		adjacency[table] = []string{}
-	}
-
 	// Process each FK
 	for colName, fk := range fks {
 		// Skip self-references
@@ -256,7 +269,7 @@ func (g *Generator) collectDependencies(
 		}).Debug("Following FK to parent table")
 
 		// Recursively collect parent dependencies
-		if err := g.collectDependencies(plugin, config, schema, fk.ReferencedTable, parentRowCount, visited, tableInfo, adjacency); err != nil {
+		if err := g.collectDependencies(plugin, config, schema, fk.ReferencedTable, parentRowCount, tableInfo, adjacency, strict); err != nil {
 			return err
 		}
 	}
@@ -334,8 +347,7 @@ func topoSort(adjacency map[string][]string) ([]string, error) {
 }
 
 // Generate creates mock data for the target table and its FK dependencies.
-// All inserts are wrapped in a transaction for atomicity - either all tables
-// are populated successfully, or all changes are rolled back on any error.
+// Overwrite requires transactional tables for every clear and insert.
 func (g *Generator) Generate(
 	plugin engine.PluginFunctions,
 	config *engine.PluginConfig,
@@ -365,52 +377,36 @@ func (g *Generator) Generate(
 		Warnings: []string{},
 	}
 
-	// Analyze dependencies (read-only, outside transaction)
-	log.Debug("Analyzing table dependencies")
-	analysis, err := g.AnalyzeDependencies(plugin, config, schema, table, rowCount)
-	if err != nil {
-		return nil, err
-	}
-
-	if analysis.Error != "" {
-		log.WithField("error", analysis.Error).Error("Dependency analysis failed")
-		return nil, fmt.Errorf("%s", analysis.Error)
-	}
-
-	log.WithFields(map[string]any{
-		"generationOrder": analysis.GenerationOrder,
-		"totalTables":     len(analysis.Tables),
-		"totalRows":       analysis.TotalRows,
-	}).Info("Dependency analysis complete")
-
-	result.Warnings = analysis.Warnings
-
-	// If overwrite mode, clear target table and all child tables first (in FK-safe order)
-	if overwrite {
-		log.Debug("Overwrite mode: clearing target table and child tables")
-		graph, err := plugin.GetGraph(config, schema)
+	var analysis *DependencyAnalysis
+	var err error
+	if !overwrite {
+		analysis, err = g.analyzeDependencies(plugin, config, schema, table, rowCount, false)
 		if err != nil {
-			log.WithError(err).Warn("Failed to get graph for FK-safe clearing, attempting direct clear")
-			// Fall back to direct clear (may fail with FK constraints)
-			if _, err := plugin.ClearTableData(config, schema, table); err != nil {
-				return nil, fmt.Errorf("failed to clear table %s: %w", table, err)
-			}
-		} else {
-			if err := plugins.ClearTableWithDependencies(plugin, config, schema, table, graph); err != nil {
-				return nil, fmt.Errorf("failed to clear tables for overwrite: %w", err)
-			}
+			return nil, err
 		}
 	}
-
-	// Wrap all inserts in a transaction for atomicity
-	// If any insert fails, all changes are rolled back
 	err = plugin.WithTransaction(config, func(tx any) error {
-		// Create a transactional config that passes the transaction to all operations
-		txConfig := &engine.PluginConfig{
-			Credentials:   config.Credentials,
-			ExternalModel: config.ExternalModel,
-			Transaction:   tx,
+		transactionConfig := *config
+		transactionConfig.Transaction = tx
+		txConfig := &transactionConfig
+		if overwrite && tx == nil {
+			return errors.New("this source does not support atomic mock-data overwrite")
 		}
+		if overwrite {
+			analysis, err = g.analyzeDependencies(plugin, txConfig, schema, table, rowCount, true)
+			if err != nil {
+				return err
+			}
+			plan, err := overwritePlan(plugin, txConfig, schema, table, analysis)
+			if err != nil {
+				return err
+			}
+			if err := plan.Clear(plugin, txConfig, schema); err != nil {
+				return err
+			}
+		}
+
+		result.Warnings = analysis.Warnings
 
 		// Generate data for each table in order
 		for i, tblDep := range analysis.Tables {
@@ -437,11 +433,30 @@ func (g *Generator) Generate(
 
 			// Generate rows for this table
 			isTargetTable := tblDep.Table == table
-			generated, err := g.generateTableRows(plugin, txConfig, schema, tblDep.Table, tblDep.RowCount, overwrite && isTargetTable, isTargetTable)
+			var previousCount int64
+			if overwrite && !isTargetTable {
+				previousCount, err = plugin.GetRowCount(txConfig, schema, tblDep.Table, nil)
+				if err != nil {
+					return fmt.Errorf("count rows in %s: %w", tblDep.Table, err)
+				}
+			}
+			generated, err := g.generateTableRows(plugin, txConfig, schema, tblDep.Table, tblDep.RowCount, overwrite, isTargetTable)
 			if err != nil {
 				return fmt.Errorf("failed to generate rows for %s: %w", tblDep.Table, err)
 			}
 
+			if overwrite {
+				if generated != tblDep.RowCount {
+					return fmt.Errorf("generated %d of %d replacement rows for %s", generated, tblDep.RowCount, tblDep.Table)
+				}
+				count, err := plugin.GetRowCount(txConfig, schema, tblDep.Table, nil)
+				if err != nil {
+					return fmt.Errorf("count rows in %s: %w", tblDep.Table, err)
+				}
+				if count-previousCount != int64(generated) {
+					return fmt.Errorf("expected %d replacement rows in %s, found %d", generated, tblDep.Table, count-previousCount)
+				}
+			}
 			result.TotalGenerated += generated
 			result.Details = append(result.Details, TableDetail{
 				Table:            tblDep.Table,
@@ -464,4 +479,40 @@ func (g *Generator) Generate(
 	}).Info("Mock data generation complete")
 
 	return result, nil
+}
+
+// overwritePlan is used by both the preview and the write transaction.
+func overwritePlan(plugin engine.PluginFunctions, config *engine.PluginConfig, schema, table string, analysis *DependencyAnalysis) (*plugins.TableClearPlan, error) {
+	validator, ok := plugin.(interface {
+		ValidateMockDataOverwrite(*engine.PluginConfig, string, []string) error
+	})
+	if !ok {
+		return nil, errors.New("this source does not support atomic mock-data overwrite")
+	}
+	if err := validator.ValidateMockDataOverwrite(config, schema, nil); err != nil {
+		return nil, err
+	}
+	graph, err := plugin.GetGraph(config, schema)
+	if err != nil {
+		return nil, fmt.Errorf("read dependencies before overwrite: %w", err)
+	}
+	plan, err := plugins.PlanTableClear(table, graph)
+	if err != nil {
+		return nil, err
+	}
+	for _, name := range plan.Tables {
+		if !IsMockDataGenerationAllowed(name) {
+			return nil, fmt.Errorf("mock data overwrite is disabled for table %s", name)
+		}
+	}
+	affected := slices.Clone(plan.Tables)
+	for _, dep := range analysis.Tables {
+		if !dep.UsesExistingData && !slices.Contains(affected, dep.Table) {
+			affected = append(affected, dep.Table)
+		}
+	}
+	if err := validator.ValidateMockDataOverwrite(config, schema, affected); err != nil {
+		return nil, err
+	}
+	return plan, nil
 }

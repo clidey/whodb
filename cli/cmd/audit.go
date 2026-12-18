@@ -135,7 +135,10 @@ Checks performed:
 			if len(conns) == 0 {
 				return fmt.Errorf("provide --type and --database, or --connection:\n  whodb audit --type sqlite3 --database ./app.db\n  whodb audit --connection mydb")
 			}
-			conn = &conns[0]
+			conn, err = selectConnection(cmd, conns)
+			if err != nil {
+				return err
+			}
 			out.Info("Using connection: %s", conn.Name)
 		}
 

@@ -104,8 +104,15 @@ var runbooksRunCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
+		target := runbooksConnection
+		if args[0] == "connection-doctor" && !runbooksDryRun {
+			target, err = doctorTarget(cmd, target)
+			if err != nil {
+				return err
+			}
+		}
 		result, err := runbooks.Run(context.Background(), args[0], runbooks.Options{
-			Connection: runbooksConnection,
+			Connection: target,
 			Schema:     runbooksSchema,
 			From:       runbooksFrom,
 			To:         runbooksTo,

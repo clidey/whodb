@@ -126,55 +126,55 @@ type PlatformGenericWriteOutput struct {
 func registerPlatformGenericWriteTool(server *mcp.Server, tool *mcp.Tool, secOpts *SecurityOptions) bool {
 	switch tool.Name {
 	case "whodb_platform_restore":
-		addPlatformTool(server, tool, func(ctx context.Context, req *mcp.CallToolRequest, input PlatformRestoreInput) (*mcp.CallToolResult, any, error) {
+		addPlatformOperation(server, tool, secOpts, func(ctx context.Context, req *mcp.CallToolRequest, input PlatformRestoreInput) (*mcp.CallToolResult, any, error) {
 			return handlePlatformGenericWrite(ctx, "platform_restore", PlatformGenericWriteInput{Resource: input.Resource, Action: "restore", ID: input.ID}, "action", secOpts.ConfirmWrites)
 		})
 	case "whodb_platform_create":
-		addPlatformTool(server, tool, func(ctx context.Context, req *mcp.CallToolRequest, input PlatformGenericWriteInput) (*mcp.CallToolResult, any, error) {
+		addPlatformOperation(server, tool, secOpts, func(ctx context.Context, req *mcp.CallToolRequest, input PlatformGenericWriteInput) (*mcp.CallToolResult, any, error) {
 			return handlePlatformGenericWrite(ctx, "platform_create", input, "create", secOpts.ConfirmWrites)
 		})
 	case "whodb_platform_update":
-		addPlatformTool(server, tool, func(ctx context.Context, req *mcp.CallToolRequest, input PlatformGenericWriteInput) (*mcp.CallToolResult, any, error) {
+		addPlatformOperation(server, tool, secOpts, func(ctx context.Context, req *mcp.CallToolRequest, input PlatformGenericWriteInput) (*mcp.CallToolResult, any, error) {
 			return handlePlatformGenericWrite(ctx, "platform_update", input, "update", secOpts.ConfirmWrites)
 		})
 	case "whodb_platform_delete":
-		addPlatformTool(server, tool, func(ctx context.Context, req *mcp.CallToolRequest, input PlatformGenericWriteInput) (*mcp.CallToolResult, any, error) {
+		addPlatformOperation(server, tool, secOpts, func(ctx context.Context, req *mcp.CallToolRequest, input PlatformGenericWriteInput) (*mcp.CallToolResult, any, error) {
 			return handlePlatformGenericWrite(ctx, "platform_delete", input, "delete", secOpts.ConfirmWrites)
 		})
 	case "whodb_platform_action":
-		addPlatformTool(server, tool, func(ctx context.Context, req *mcp.CallToolRequest, input PlatformGenericWriteInput) (*mcp.CallToolResult, any, error) {
+		addPlatformOperation(server, tool, secOpts, func(ctx context.Context, req *mcp.CallToolRequest, input PlatformGenericWriteInput) (*mcp.CallToolResult, any, error) {
 			return handlePlatformGenericWrite(ctx, "platform_action", input, "action", secOpts.ConfirmWrites)
 		})
 	case "whodb_platform_create_dataset":
-		addPlatformTool(server, tool, func(ctx context.Context, req *mcp.CallToolRequest, input PlatformCreateDatasetInput) (*mcp.CallToolResult, any, error) {
+		addPlatformOperation(server, tool, secOpts, func(ctx context.Context, req *mcp.CallToolRequest, input PlatformCreateDatasetInput) (*mcp.CallToolResult, any, error) {
 			return handlePlatformCreateDataset(ctx, input, secOpts.ConfirmWrites)
 		})
 	case "whodb_platform_promote_file_to_dataset":
-		addPlatformTool(server, tool, func(ctx context.Context, req *mcp.CallToolRequest, input PlatformPromoteFileToDatasetInput) (*mcp.CallToolResult, any, error) {
+		addPlatformOperation(server, tool, secOpts, func(ctx context.Context, req *mcp.CallToolRequest, input PlatformPromoteFileToDatasetInput) (*mcp.CallToolResult, any, error) {
 			return handlePlatformPromoteFileToDataset(ctx, input, secOpts.ConfirmWrites)
 		})
 	case "whodb_platform_add_ontology_record":
-		addPlatformTool(server, tool, func(ctx context.Context, req *mcp.CallToolRequest, input PlatformOntologyRecordInput) (*mcp.CallToolResult, any, error) {
+		addPlatformOperation(server, tool, secOpts, func(ctx context.Context, req *mcp.CallToolRequest, input PlatformOntologyRecordInput) (*mcp.CallToolResult, any, error) {
 			return handlePlatformOntologyRecordWrite(ctx, "whodb_platform_add_ontology_record", input, "add_record", secOpts.ConfirmWrites)
 		})
 	case "whodb_platform_update_ontology_record":
-		addPlatformTool(server, tool, func(ctx context.Context, req *mcp.CallToolRequest, input PlatformOntologyRecordInput) (*mcp.CallToolResult, any, error) {
+		addPlatformOperation(server, tool, secOpts, func(ctx context.Context, req *mcp.CallToolRequest, input PlatformOntologyRecordInput) (*mcp.CallToolResult, any, error) {
 			return handlePlatformOntologyRecordWrite(ctx, "whodb_platform_update_ontology_record", input, "update_record", secOpts.ConfirmWrites)
 		})
 	case "whodb_platform_delete_ontology_record":
-		addPlatformTool(server, tool, func(ctx context.Context, req *mcp.CallToolRequest, input PlatformOntologyRecordInput) (*mcp.CallToolResult, any, error) {
+		addPlatformOperation(server, tool, secOpts, func(ctx context.Context, req *mcp.CallToolRequest, input PlatformOntologyRecordInput) (*mcp.CallToolResult, any, error) {
 			return handlePlatformOntologyRecordWrite(ctx, "whodb_platform_delete_ontology_record", input, "delete_record", secOpts.ConfirmWrites)
 		})
 	case "whodb_platform_add_ontology_records":
-		addPlatformTool(server, tool, func(ctx context.Context, req *mcp.CallToolRequest, input PlatformOntologyRecordsInput) (*mcp.CallToolResult, any, error) {
+		addPlatformOperation(server, tool, secOpts, func(ctx context.Context, req *mcp.CallToolRequest, input PlatformOntologyRecordsInput) (*mcp.CallToolResult, any, error) {
 			return handlePlatformOntologyRecordsWrite(ctx, input, secOpts.ConfirmWrites)
 		})
 	case "whodb_platform_create_ontology_fast_lookup":
-		addPlatformTool(server, tool, func(ctx context.Context, req *mcp.CallToolRequest, input PlatformOntologyFastLookupInput) (*mcp.CallToolResult, any, error) {
+		addPlatformOperation(server, tool, secOpts, func(ctx context.Context, req *mcp.CallToolRequest, input PlatformOntologyFastLookupInput) (*mcp.CallToolResult, any, error) {
 			return handlePlatformCreateOntologyFastLookup(ctx, input, secOpts.ConfirmWrites)
 		})
 	case "whodb_platform_delete_ontology_fast_lookup":
-		addPlatformTool(server, tool, func(ctx context.Context, req *mcp.CallToolRequest, input PlatformEntityWriteInput) (*mcp.CallToolResult, any, error) {
+		addPlatformOperation(server, tool, secOpts, func(ctx context.Context, req *mcp.CallToolRequest, input PlatformEntityWriteInput) (*mcp.CallToolResult, any, error) {
 			return handlePlatformTypedGenericWrite(ctx, "whodb_platform_delete_ontology_fast_lookup", PlatformGenericWriteInput{Resource: "ontology_fast_lookup", ID: input.ID}, "delete", secOpts.ConfirmWrites)
 		})
 	default:
@@ -788,7 +788,7 @@ func platformGenericConfirmationOutput(ctx context.Context, requestID, token str
 		ConfirmationAction:   mutation,
 		ConfirmationPreview:  preview,
 		ConfirmationExpiry:   expiresAt.UTC().Format(time.RFC3339),
-		Warning:              platformConfirmationWarning(ctx, preview),
+		Warning:              platformConfirmationWarning(ctx, token, preview),
 		RequestID:            requestID,
 	}
 }
@@ -829,7 +829,7 @@ Supported resources: secret, ai_provider, ontology, ontology_fast_lookup, ontolo
 This is destructive. Pass id for normal resources. For source_object, pass payload_json with sourceId, ref, and values.
 Default mode returns a confirmation token; explain exactly what will be deleted and do not call whodb_platform_confirm until the user approves the preview. Permission checks are enforced by the hosted platform.`
 
-const descPlatformAction = `Run a hosted platform resource action through the selected project.
+const descPlatformAction = `Compatibility entry point for hosted platform actions. Use the individually named tool for the operation when advertised.
 
 Supported actions include transform run/cancel_run, file upload/rename/move/promote_to_dataset/restore/purge, folder rename/move/restore/purge, function deploy/redeploy/execute/start_run/generate_test_input, function_run cancel, ontology add_records/execute_behavior/share/unshare/reembed/purge_data, dataset purge_data, project restore/purge, app restore/purge/generate/cancel_generation/file operations, object restore/purge/version restore, package installation and add_changelog/add_media/review, and organization administration including service accounts (create_service_account, create_service_account_key, revoke_service_account_key, delete_service_account) and teams. Read whodb://platform/schema for every action and its payload shape.
 Some actions create, move, deploy, or otherwise mutate hosted resources. Pass id and payload_json as required by the action. For file/upload, payload_json requires file_path and may include folderId.

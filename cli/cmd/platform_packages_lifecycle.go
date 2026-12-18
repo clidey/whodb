@@ -22,12 +22,9 @@ var (
 )
 
 var packagesGetCmd = &cobra.Command{Use: "get <package>", Short: "Inspect an organization package release", Args: cobra.ExactArgs(1), RunE: runPlatformPackageGet}
-var packagesPreviewCreateCmd = &cobra.Command{Use: "preview-create", Short: "Validate and preview a package manifest", RunE: runPlatformPackageCreatePreview}
 var packagesCreateCmd = &cobra.Command{Use: "create", Short: "Create an immutable package release from a manifest", RunE: runPlatformPackageCreate}
-var packagesPreviewInstallCmd = &cobra.Command{Use: "preview-install <package>", Short: "Validate package requirements and installation conflicts", Args: cobra.ExactArgs(1), RunE: runPlatformPackageInstallPreview}
 var packagesInstallCmd = &cobra.Command{Use: "install <package>", Short: "Install a package into the selected project", Args: cobra.ExactArgs(1), RunE: runPlatformPackageInstall}
 var packagesImportCmd = &cobra.Command{Use: "import <package>", Short: "Import a package as customer-owned objects", Args: cobra.ExactArgs(1), RunE: runPlatformPackageImport}
-var packagesPreviewSharedCmd = &cobra.Command{Use: "preview-shared <share-token>", Short: "Validate a shared package installation", Args: cobra.ExactArgs(1), RunE: runPlatformSharedPackagePreview}
 var packagesInstallSharedCmd = &cobra.Command{Use: "install-shared <share-token>", Short: "Install a cross-organization shared package", Args: cobra.ExactArgs(1), RunE: runPlatformSharedPackageInstall}
 var packagesImportSharedCmd = &cobra.Command{Use: "import-shared <share-token>", Short: "Import a cross-organization shared package", Args: cobra.ExactArgs(1), RunE: runPlatformSharedPackageImport}
 var packagesDeployCmd = &cobra.Command{Use: "deploy", Short: "Install one multi-project package deployment manifest", RunE: runPlatformPackageDeploy}
@@ -38,11 +35,14 @@ var packagesDeleteCmd = &cobra.Command{Use: "delete <package>", Short: "Remove a
 var packagesRevokeShareCmd = &cobra.Command{Use: "revoke-share <share>", Short: "Revoke a package share", Args: cobra.ExactArgs(1), RunE: runPlatformPackageRevokeShare}
 
 func registerPlatformPackageLifecycleCommands() {
-	for _, command := range []*cobra.Command{packagesPreviewCreateCmd, packagesCreateCmd, packagesDeployCmd, packagesDeployReleaseCmd} {
+	for _, c := range []*cobra.Command{packagesCreateCmd, packagesInstallCmd, packagesInstallSharedCmd} {
+		c.Flags().Bool("dry-run", false, "preview without applying changes")
+	}
+	for _, command := range []*cobra.Command{packagesCreateCmd, packagesDeployCmd, packagesDeployReleaseCmd} {
 		command.Flags().StringVar(&packageInputFile, "file", "", "JSON manifest file")
 		_ = command.MarkFlagRequired("file")
 	}
-	for _, command := range []*cobra.Command{packagesPreviewInstallCmd, packagesInstallCmd, packagesImportCmd, packagesPreviewSharedCmd, packagesInstallSharedCmd, packagesImportSharedCmd} {
+	for _, command := range []*cobra.Command{packagesInstallCmd, packagesImportCmd, packagesInstallSharedCmd, packagesImportSharedCmd} {
 		command.Flags().StringArrayVar(&packageBindings, "binding", nil, "requirement-key=target-id; repeatable")
 		command.Flags().StringVar(&packageSourceProjectID, "source-project", "", "source project scope for a multi-project package")
 	}
@@ -52,7 +52,7 @@ func registerPlatformPackageLifecycleCommands() {
 	packagesShareCmd.Flags().StringVar(&packageSourceProjectID, "source-project", "", "source project represented by this share (defaults to selected project)")
 	packagesUninstallCmd.Flags().BoolVar(&packageDeleteObjects, "delete-objects", false, "delete package-owned objects; customer data remains protected by the server")
 	packagesUpdateCmd.Flags().StringVar(&packageRollbackID, "package-id", "", "specific package release id to apply, including an older rollback release")
-	packagesCmd.AddCommand(packagesGetCmd, packagesPreviewCreateCmd, packagesCreateCmd, packagesPreviewInstallCmd, packagesInstallCmd, packagesImportCmd, packagesPreviewSharedCmd, packagesInstallSharedCmd, packagesImportSharedCmd, packagesDeployCmd, packagesDeployReleaseCmd, packagesShareCmd, packagesUninstallCmd, packagesDeleteCmd, packagesRevokeShareCmd)
+	packagesCmd.AddCommand(packagesGetCmd, packagesCreateCmd, packagesInstallCmd, packagesImportCmd, packagesInstallSharedCmd, packagesImportSharedCmd, packagesDeployCmd, packagesDeployReleaseCmd, packagesShareCmd, packagesUninstallCmd, packagesDeleteCmd, packagesRevokeShareCmd)
 }
 
 func packageLifecycleSession(ctx context.Context) (*platformSession, string, string, error) {
@@ -117,7 +117,10 @@ func runPackageManifestQuery(cmd *cobra.Command, operation, envelope string) err
 	return writePackageResult(cmd, envelope, data)
 }
 
-func runPlatformPackageCreate(cmd *cobra.Command, _ []string) error {
+func runPlatformPackageCreate(cmd *cobra.Command, args []string) error {
+	if dryRun, _ := cmd.Flags().GetBool("dry-run"); dryRun {
+		return runPlatformPackageCreatePreview(cmd, args)
+	}
 	input, err := readPackageManifest(packageInputFile)
 	if err != nil {
 		return err
@@ -158,6 +161,9 @@ func runPlatformPackageInstallPreview(cmd *cobra.Command, args []string) error {
 }
 
 func runPlatformPackageInstall(cmd *cobra.Command, args []string) error {
+	if dryRun, _ := cmd.Flags().GetBool("dry-run"); dryRun {
+		return runPlatformPackageInstallPreview(cmd, args)
+	}
 	ctx := context.Background()
 	_, _, projectID, err := packageLifecycleSession(ctx)
 	if err != nil {
@@ -217,6 +223,9 @@ func runPlatformSharedPackagePreview(cmd *cobra.Command, args []string) error {
 }
 
 func runPlatformSharedPackageInstall(cmd *cobra.Command, args []string) error {
+	if dryRun, _ := cmd.Flags().GetBool("dry-run"); dryRun {
+		return runPlatformSharedPackagePreview(cmd, args)
+	}
 	ctx := context.Background()
 	_, _, projectID, err := packageLifecycleSession(ctx)
 	if err != nil {

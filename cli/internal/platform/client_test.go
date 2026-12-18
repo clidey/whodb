@@ -966,6 +966,29 @@ func TestGraphQLRequestReportsOversizedResponses(t *testing.T) {
 	}
 }
 
+func TestTransformsAcceptsResponseAboveGeneralLimit(t *testing.T) {
+	graph := `{"nodes":[],"edges":[],"description":"` + strings.Repeat("x", 2<<20) + `"}`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"data": map[string][]Transform{
+				"ProjectTransforms": {{ID: "transform-1", GraphJSON: graph}, {ID: "transform-2", GraphJSON: graph}},
+			},
+		})
+	}))
+	defer server.Close()
+	client, err := NewClient(server.URL, "token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	transforms, err := client.Transforms(context.Background(), "project-1")
+	if err != nil {
+		t.Fatalf("Transforms() error = %v", err)
+	}
+	if len(transforms) != 2 || transforms[0].GraphJSON != graph || transforms[1].GraphJSON != graph {
+		t.Fatal("Transforms() did not return both complete definitions")
+	}
+}
+
 func TestGraphQLRequestNamesOperationOnDecodeFailure(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -1015,5 +1038,41 @@ func TestGraphQLRequestLetsContextDeadlineOutliveClientTimeout(t *testing.T) {
 	defer cancelShort()
 	if err := client.graphQL(short, "query CLIPlatformMe { Me { id } }", nil, &target); err == nil {
 		t.Fatal("expected a short context deadline to cut the request")
+	}
+}
+
+func TestAppFileHashesFallsBackWhenServerRejectsHashWith422(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		_, _ = w.Write([]byte(`{"errors":[{"message":"Cannot query field \"hash\" on type \"AppFile\".","extensions":{"code":"GRAPHQL_VALIDATION_FAILED"}}],"data":null}`))
+	}))
+	defer server.Close()
+
+	client, err := NewClient(server.URL, "token")
+	if err != nil {
+		t.Fatalf("NewClient() error = %v", err)
+	}
+	files, ok, err := client.AppFileHashes(context.Background(), "project-1", "app-1")
+	if err != nil || ok || files != nil {
+		t.Fatalf("AppFileHashes() = %v, %v, %v; want nil, false, nil", files, ok, err)
+	}
+}
+
+func TestGraphQLKeepsOtherClientErrorsAsHTTPErrors(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"errors":[{"message":"bad","extensions":{"code":"BAD_USER_INPUT"}}]}`))
+	}))
+	defer server.Close()
+
+	client, err := NewClient(server.URL, "token")
+	if err != nil {
+		t.Fatalf("NewClient() error = %v", err)
+	}
+	_, _, err = client.AppFileHashes(context.Background(), "project-1", "app-1")
+	var httpErr PlatformHTTPError
+	if !errors.As(err, &httpErr) || httpErr.StatusCode != http.StatusBadRequest {
+		t.Fatalf("AppFileHashes() error = %v, want PlatformHTTPError 400", err)
 	}
 }

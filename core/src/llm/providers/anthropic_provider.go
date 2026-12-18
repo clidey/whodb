@@ -89,7 +89,7 @@ func (p *AnthropicProvider) GetSupportedModels(config *ProviderConfig) ([]string
 
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(resp.Body)
-		log.Errorf("Anthropic models endpoint returned non-OK status: %d, body: %s", resp.StatusCode, string(body))
+		log.Errorf("Anthropic models endpoint returned non-OK status: %d", resp.StatusCode)
 		return nil, fmt.Errorf("failed to fetch models: %s", string(body))
 	}
 

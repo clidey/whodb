@@ -297,13 +297,13 @@ var functionsRunsCancelCmd = withExample(typedResourceWriteCommand("cancel <run-
 	return map[string]any{}, nil
 }), `  whodb functions runs cancel 7c1f...`)
 
-var transformsCancelRunCmd = withExample(typedResourceWriteCommand("cancel-run <transform>", "Cancel the running hosted WhoDB transform run", "action", "transform", "cancel_run", func(*cobra.Command) (map[string]any, error) {
+var transformsCancelRunCmd = withExample(typedResourceWriteCommand("cancel <transform>", "Cancel the running hosted WhoDB transform run", "action", "transform", "cancel_run", func(*cobra.Command) (map[string]any, error) {
 	payload := map[string]any{}
 	if strings.TrimSpace(transformCancelRunID) != "" {
 		payload["runId"] = strings.TrimSpace(transformCancelRunID)
 	}
 	return payload, nil
-}), `  whodb transforms cancel-run nightly-rollup`)
+}), `  whodb transforms runs cancel nightly-rollup`)
 
 var projectsRestoreCmd = platformProjectLifecycleCommand("restore <project-id>", "Restore a soft-deleted hosted WhoDB project", "RestoreProject", "action:restore:project")
 var projectsPurgeCmd = platformProjectLifecycleCommand("purge <project-id>", "Permanently delete a soft-deleted hosted WhoDB project", "PurgeProject", "action:purge:project")
@@ -557,7 +557,7 @@ func registerPlatformGapCommands() {
 	ontologiesCmd.AddCommand(ontologyQueryCmd, ontologyAggregateCmd, ontologyStatsCmd, ontologyExplainCmd, ontologySimilarCmd)
 	ontologyRecordsCmd.AddCommand(ontologyRecordsAddManyCmd)
 	functionsRunsCmd.AddCommand(functionsRunsCancelCmd)
-	transformsCmd.AddCommand(transformsCancelRunCmd)
+	transformRunsCmd.AddCommand(transformsCancelRunCmd)
 	projectsCmd.AddCommand(projectsRestoreCmd, projectsPurgeCmd)
 	serviceAccountKeysCmd.AddCommand(serviceAccountKeysCreateCmd, serviceAccountKeysRevokeCmd)
 	serviceAccountsCmd.AddCommand(serviceAccountsListCmd, serviceAccountsCreateCmd, serviceAccountsDeleteCmd, serviceAccountKeysCmd)

@@ -49,27 +49,27 @@ var accessLogger *logrus.Logger
 var accessLogFile *os.File
 
 // ConditionalEntry wraps logrus.Entry to downgrade unsupported-operation errors
-// from Error to Debug level. All other methods are promoted from *logrus.Entry.
+// from Error to Debug level. It sanitizes errors before formatting messages.
 type ConditionalEntry struct {
 	*logrus.Entry
 }
 
-func Debugf(format string, args ...any) { logger.Debugf(format, args...) }
-func Debug(args ...any)                 { logger.Debug(args...) }
-func Infof(format string, args ...any)  { logger.Infof(format, args...) }
-func Info(args ...any)                  { logger.Info(args...) }
-func Warnf(format string, args ...any)  { logger.Warnf(format, args...) }
-func Warn(args ...any)                  { logger.Warn(args...) }
-func Errorf(format string, args ...any) { logger.Errorf(format, args...) }
-func Error(args ...any)                 { logger.Error(args...) }
-func Fatalf(format string, args ...any) { logger.Fatalf(format, args...) }
-func Fatal(args ...any)                 { logger.Fatal(args...) }
+func Debugf(format string, args ...any) { logger.Debugf(format, safeFormatArgs(format, args)...) }
+func Debug(args ...any)                 { logger.Debug(safeArgs(args)...) }
+func Infof(format string, args ...any)  { logger.Infof(format, safeFormatArgs(format, args)...) }
+func Info(args ...any)                  { logger.Info(safeArgs(args)...) }
+func Warnf(format string, args ...any)  { logger.Warnf(format, safeFormatArgs(format, args)...) }
+func Warn(args ...any)                  { logger.Warn(safeArgs(args)...) }
+func Errorf(format string, args ...any) { logger.Errorf(format, safeFormatArgs(format, args)...) }
+func Error(args ...any)                 { logger.Error(safeArgs(args)...) }
+func Fatalf(format string, args ...any) { logger.Fatalf(format, safeFormatArgs(format, args)...) }
+func Fatal(args ...any)                 { logger.Fatal(safeArgs(args)...) }
 
 // Alwaysf logs a formatted message at Info level regardless of the configured log level.
 func Alwaysf(format string, args ...any) {
 	prev := logger.GetLevel()
 	logger.SetLevel(logrus.InfoLevel)
-	logger.Infof(format, args...)
+	logger.Infof(format, safeFormatArgs(format, args)...)
 	logger.SetLevel(prev)
 }
 
@@ -77,7 +77,7 @@ func Alwaysf(format string, args ...any) {
 func Always(args ...any) {
 	prev := logger.GetLevel()
 	logger.SetLevel(logrus.InfoLevel)
-	logger.Info(args...)
+	logger.Info(safeArgs(args)...)
 	logger.SetLevel(prev)
 }
 
@@ -96,22 +96,46 @@ func WithFields(fields Fields) *ConditionalEntry {
 	return &ConditionalEntry{Entry: logger.WithFields(logrus.Fields(fields))}
 }
 
+// Debug keeps unstructured errors out of attached diagnostics.
+func (e *ConditionalEntry) Debug(args ...any) { e.Entry.Debug(safeArgs(args)...) }
+
+// Debugf keeps unstructured errors out of attached diagnostics.
+func (e *ConditionalEntry) Debugf(format string, args ...any) {
+	e.Entry.Debugf(format, safeFormatArgs(format, args)...)
+}
+
+// Info logs a diagnostic with safe error arguments.
+func (e *ConditionalEntry) Info(args ...any) { e.Entry.Info(safeArgs(args)...) }
+
+// Infof logs a formatted diagnostic with safe error arguments.
+func (e *ConditionalEntry) Infof(format string, args ...any) {
+	e.Entry.Infof(format, safeFormatArgs(format, args)...)
+}
+
+// Warn logs a warning with safe error arguments.
+func (e *ConditionalEntry) Warn(args ...any) { e.Entry.Warn(safeArgs(args)...) }
+
+// Warnf logs a formatted warning with safe error arguments.
+func (e *ConditionalEntry) Warnf(format string, args ...any) {
+	e.Entry.Warnf(format, safeFormatArgs(format, args)...)
+}
+
 // Error downgrades to Debug when the attached error is errors.ErrUnsupported.
 func (e *ConditionalEntry) Error(args ...any) {
 	if isUnsupportedOperation(e.Data["error"]) {
-		e.Debug(args...)
+		e.Entry.Debug(safeArgs(args)...)
 		return
 	}
-	e.Entry.Error(args...)
+	e.Entry.Error(safeArgs(args)...)
 }
 
 // Errorf downgrades to Debug when the attached error is errors.ErrUnsupported.
 func (e *ConditionalEntry) Errorf(format string, args ...any) {
 	if isUnsupportedOperation(e.Data["error"]) {
-		e.Debug(args...)
+		e.Debugf(format, args...)
 		return
 	}
-	e.Entry.Errorf(format, args...)
+	e.Entry.Errorf(format, safeFormatArgs(format, args)...)
 }
 
 // WithField returns a ConditionalEntry that preserves the Error override.
@@ -170,6 +194,7 @@ func init() {
 	logger.SetLevel(toLogrusLevel(env.LogLevel))
 	configureFormatter()
 	logger.AddHook(&serviceHook{})
+	logger.AddHook(&privacyHook{})
 
 	if logFilePath := ResolveLogPath(env.LogFile, env.DefaultLogFile); logFilePath != "" {
 		logFile = OpenLogFile(logFilePath)
@@ -179,6 +204,7 @@ func init() {
 	if accessLogPath := ResolveLogPath(env.AccessLogFile, env.DefaultAccessLogFile); accessLogPath != "" {
 		accessLogFile = OpenLogFile(accessLogPath)
 		accessLogger = logrus.New()
+		accessLogger.AddHook(&privacyHook{})
 		accessLogger.SetOutput(accessLogFile)
 		accessLogger.SetFormatter(&logrus.TextFormatter{
 			TimestampFormat: ISO8601Format,
@@ -275,17 +301,16 @@ func CloseLogFile() {
 }
 
 // LogAccess writes an HTTP access log entry to the dedicated access log file.
+// The last two parameters are ignored for compatibility. Pass a route template.
 // This is a no-op unless WHODB_ACCESS_LOG_FILE is set.
-func LogAccess(method, path string, status int, duration time.Duration, host, remoteAddr string) {
+func LogAccess(method, path string, status int, duration time.Duration, _, _ string) {
 	if accessLogger == nil {
 		return
 	}
 	accessLogger.WithFields(logrus.Fields{
-		"method":      method,
-		"path":        path,
-		"status":      status,
-		"duration":    duration,
-		"host":        host,
-		"remote_addr": remoteAddr,
+		"method":   method,
+		"path":     path,
+		"status":   status,
+		"duration": duration,
 	}).Info("access")
 }

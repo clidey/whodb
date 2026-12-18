@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"sort"
 	"strings"
@@ -572,6 +573,8 @@ type PendingPlatformAction struct {
 	// DialogOffered records that the client was asked to approve in its own
 	// dialog; a dialog answer counts for no other write.
 	DialogOffered bool
+	// ApprovalTool binds an elicitation response to the tool that requested it.
+	ApprovalTool string `json:",omitempty"`
 }
 
 // MarshalJSON ensures nil slices are serialized as [] instead of null.
@@ -587,8 +590,15 @@ func (o PlatformSourceRowsOutput) MarshalJSON() ([]byte, error) {
 }
 
 func registerPlatformTools(server *mcp.Server, secOpts *SecurityOptions) {
-	for _, tool := range platformToolDefinitions() {
-		if !platformToolEnabledForMode(tool.Name, secOpts) {
+	for _, tool := range platformCatalogDefinitions(secOpts) {
+		if !platformDefinitionEnabled(tool, secOpts) {
+			continue
+		}
+		if secOpts.namedOnly && registerNamedCatalogTool(server, tool, secOpts) {
+			continue
+		}
+		if w, ok := lookupNamedWrite(tool.Name); ok {
+			registerNamedWrite(server, tool, w, secOpts)
 			continue
 		}
 		if registerPlatformExtension(server, tool, secOpts) {
@@ -622,15 +632,15 @@ func registerPlatformTools(server *mcp.Server, secOpts *SecurityOptions) {
 			addPlatformTool(server, tool, createPlatformProjectsHandler())
 		case "whodb_platform_project_create":
 			if !secOpts.ReadOnly {
-				addPlatformTool(server, tool, createPlatformProjectCreateHandler(secOpts))
+				addPlatformOperation(server, tool, secOpts, createPlatformProjectCreateHandler(secOpts))
 			}
 		case "whodb_platform_project_rename":
 			if !secOpts.ReadOnly {
-				addPlatformTool(server, tool, createPlatformProjectRenameHandler(secOpts))
+				addPlatformOperation(server, tool, secOpts, createPlatformProjectRenameHandler(secOpts))
 			}
 		case "whodb_platform_project_delete":
 			if !secOpts.ReadOnly {
-				addPlatformTool(server, tool, createPlatformProjectDeleteHandler(secOpts))
+				addPlatformOperation(server, tool, secOpts, createPlatformProjectDeleteHandler(secOpts))
 			}
 		case "whodb_platform_source_types":
 			addPlatformTool(server, tool, createPlatformSourceTypesHandler())
@@ -645,18 +655,21 @@ func registerPlatformTools(server *mcp.Server, secOpts *SecurityOptions) {
 		case "whodb_platform_source_config":
 			addPlatformTool(server, tool, createPlatformSourceConfigHandler())
 		case "whodb_platform_source_test":
-			addPlatformTool(server, tool, createPlatformSourceTestHandler())
+			if secOpts.ReadOnly {
+				tool.Annotations = platformReadOnlyAnnotations("Test Hosted Source Connection")
+			}
+			addPlatformOperation(server, tool, secOpts, createPlatformSourceTestHandler(secOpts.ReadOnly))
 		case "whodb_platform_source_create":
 			if !secOpts.ReadOnly {
-				addPlatformTool(server, tool, createPlatformSourceCreateHandler(secOpts))
+				addPlatformOperation(server, tool, secOpts, createPlatformSourceCreateHandler(secOpts))
 			}
 		case "whodb_platform_source_update":
 			if !secOpts.ReadOnly {
-				addPlatformTool(server, tool, createPlatformSourceUpdateHandler(secOpts))
+				addPlatformOperation(server, tool, secOpts, createPlatformSourceUpdateHandler(secOpts))
 			}
 		case "whodb_platform_source_delete":
 			if !secOpts.ReadOnly {
-				addPlatformTool(server, tool, createPlatformSourceDeleteHandler(secOpts))
+				addPlatformOperation(server, tool, secOpts, createPlatformSourceDeleteHandler(secOpts))
 			}
 		case "whodb_platform_pending":
 			if secOpts.ConfirmWrites {
@@ -742,7 +755,7 @@ func platformToolDefinitions() []*mcp.Tool {
 		{
 			Name:        "whodb_platform_source_test",
 			Description: descPlatformSourceTest,
-			Annotations: platformReadOnlyAnnotations("Test Hosted Source Connection"),
+			Annotations: &mcp.ToolAnnotations{Title: "Test Hosted Source Connection", ReadOnlyHint: false, DestructiveHint: new(false), OpenWorldHint: new(true)},
 		},
 		{
 			Name:        "whodb_platform_source_create",
@@ -770,6 +783,11 @@ func platformToolDefinitions() []*mcp.Tool {
 			Annotations: platformDestructiveAnnotations("Confirm Hosted Platform Write"),
 		},
 	}
+	for _, w := range platformapi.NamedWrites() {
+		if !w.Existing {
+			tools = append(tools, namedWriteDefinition(w))
+		}
+	}
 	tools = append(tools, platformScopeToolDefinitions()...)
 	tools = append(tools, platformGenericWriteToolDefinitions()...)
 	tools = append(tools, platformBundleToolDefinitions()...)
@@ -777,15 +795,23 @@ func platformToolDefinitions() []*mcp.Tool {
 	tools = append(tools, platformExtendedReadToolDefinitions()...)
 	tools = append(tools, platformCapabilityReadDefinitions()...)
 	tools = append(tools, platformExtensionDefinitions()...)
-	return append(tools, platformWorkflowToolDefinitions()...)
+	tools = append(tools, platformWorkflowToolDefinitions()...)
+	for _, tool := range tools {
+		switch tool.Name {
+		case "whodb_platform_orgs", "whodb_platform_projects", "whodb_platform_org_members", "whodb_platform_teams", "whodb_platform_team_members", "whodb_platform_project_access", "whodb_platform_my_grants", "whodb_platform_files", "whodb_platform_workflow_plan", "whodb_platform_workflow_get", "whodb_platform_workflow_list":
+			tool.Annotations.OpenWorldHint = new(false)
+		}
+	}
+	return tools
 }
 
 func platformReadOnlyAnnotations(title string) *mcp.ToolAnnotations {
 	return &mcp.ToolAnnotations{
-		Title:          title,
-		ReadOnlyHint:   true,
-		IdempotentHint: true,
-		OpenWorldHint:  new(true),
+		Title:           title,
+		ReadOnlyHint:    true,
+		DestructiveHint: new(false),
+		IdempotentHint:  true,
+		OpenWorldHint:   new(true),
 	}
 }
 
@@ -877,8 +903,11 @@ func createPlatformSourceConfigHandler() func(context.Context, *mcp.CallToolRequ
 	}
 }
 
-func createPlatformSourceTestHandler() func(context.Context, *mcp.CallToolRequest, PlatformSourceTestInput) (*mcp.CallToolResult, PlatformSourceTestOutput, error) {
+func createPlatformSourceTestHandler(readOnly bool) func(context.Context, *mcp.CallToolRequest, PlatformSourceTestInput) (*mcp.CallToolResult, PlatformSourceTestOutput, error) {
 	return func(ctx context.Context, req *mcp.CallToolRequest, input PlatformSourceTestInput) (*mcp.CallToolResult, PlatformSourceTestOutput, error) {
+		if readOnly && strings.TrimSpace(input.Source) == "" && platformRuntimeFromContext(ctx) != nil {
+			return nil, PlatformSourceTestOutput{Error: "testing a draft configuration needs write access; test a saved source on this connection"}, nil
+		}
 		return HandlePlatformSourceTest(ctx, req, input)
 	}
 }
@@ -1481,7 +1510,7 @@ func HandlePlatformSourceTest(ctx context.Context, req *mcp.CallToolRequest, inp
 		token, expiresAt := storePendingPlatformAction(action, ctx)
 		TrackToolCall(ctx, "platform_source_test", requestID, true, time.Since(startTime).Milliseconds(), map[string]any{"mode": "draft", "confirmation_required": true})
 		preview := action.Preview()
-		return nil, PlatformSourceTestOutput{ConfirmationRequired: true, ConfirmationToken: token, ConfirmationPreview: preview, ConfirmationExpiry: expiresAt.UTC().Format(time.RFC3339), Warning: platformConfirmationWarning(ctx, preview), SourceType: sourceType.ID, RequestID: requestID}, nil
+		return nil, PlatformSourceTestOutput{ConfirmationRequired: true, ConfirmationToken: token, ConfirmationPreview: preview, ConfirmationExpiry: expiresAt.UTC().Format(time.RFC3339), Warning: platformConfirmationWarning(ctx, token, preview), SourceType: sourceType.ID, RequestID: requestID}, nil
 	}
 	if err := session.Client.TestSourceConnection(ctx, draft); err != nil {
 		TrackToolCall(ctx, "platform_source_test", requestID, false, time.Since(startTime).Milliseconds(), map[string]any{"error_type": "platform_query"})
@@ -1720,7 +1749,10 @@ func loadHostedPlatformToolSession(ctx context.Context) (*platformToolSession, e
 	}
 	hostURL := scope.Host
 	if hostURL == "" {
-		hostURL = strings.TrimSpace(cfg.Platform.DefaultHost)
+		hostURL, err = cfg.SelectedPlatformHost()
+		if err != nil {
+			return nil, err
+		}
 	}
 	if hostURL == "" {
 		hostURL = platformapi.DefaultHost
@@ -1742,11 +1774,9 @@ func loadHostedPlatformToolSession(ctx context.Context) (*platformToolSession, e
 	if err != nil {
 		return nil, err
 	}
-	manifest, err := platformLookups.manifest(ctx, hostURL, client.PlatformManifest)
-	if err != nil {
+	if err := platformLookups.configureManifest(ctx, hostURL, client); err != nil {
 		return nil, fmt.Errorf("cannot load hosted WhoDB platform manifest: %w", err)
 	}
-	client.SetPlatformManifest(manifest)
 	session := &platformToolSession{Host: *host, Client: client}
 	if scope.Org != "" {
 		session.Host.DefaultOrgID, session.Host.DefaultOrgName = "", ""
@@ -2016,37 +2046,31 @@ func matchPlatformToolProject(org *platformapi.Organization, projects []platform
 	return nil, platformLookupMiss{fmt.Errorf("project %q not found in organization %s", needle, org.Name)}
 }
 
-func updateSavedPlatformProjectAfterMutation(action *PendingPlatformAction, result *platformapi.PlatformMutationResult) {
-	if action == nil || !strings.HasPrefix(action.Operation, "project_") {
+func updateSavedPlatformProjectAfterMutation(ctx context.Context, action *PendingPlatformAction, result *platformapi.PlatformMutationResult) {
+	if action == nil || (action.Operation != "project_rename" && action.Operation != "project_delete") {
 		return
 	}
-	cfg, err := config.LoadConfig()
-	if err != nil {
-		return
-	}
-	host, ok := cfg.GetPlatformHost(action.Host)
-	if !ok {
-		return
-	}
-	switch action.Operation {
-	case "project_rename":
-		if host.DefaultProjectID != action.ProjectID {
-			return
+	_ = config.WithPlatformSettingsLock(ctx, func() error {
+		cfg, err := config.LoadConfigWithoutSecrets()
+		if err != nil {
+			return err
 		}
-		if name := platformMutationResultString(result, "name"); name != "" {
+		host, ok := cfg.GetPlatformHost(action.Host)
+		if !ok || host.AccountID != action.AccountID || host.DefaultProjectID != action.ProjectID {
+			return nil
+		}
+		if action.Operation == "project_delete" {
+			host.DefaultProjectID, host.DefaultProjectName = "", ""
+		} else {
+			name := platformMutationResultString(result, "name")
+			if name == "" {
+				return nil
+			}
 			host.DefaultProjectName = name
-			cfg.UpsertPlatformHost(*host)
-			_ = cfg.Save()
 		}
-	case "project_delete":
-		if host.DefaultProjectID != action.ProjectID {
-			return
-		}
-		host.DefaultProjectID = ""
-		host.DefaultProjectName = ""
 		cfg.UpsertPlatformHost(*host)
-		_ = cfg.Save()
-	}
+		return cfg.SavePlatform()
+	})
 }
 
 func platformMutationResultString(result *platformapi.PlatformMutationResult, key string) string {
@@ -2254,6 +2278,20 @@ func validatePlatformSourceRequiredFields(sourceType *platformapi.SourceType, in
 	return nil
 }
 
+func bindPlatformActionOwner(action *PendingPlatformAction, contexts ...context.Context) {
+	if len(contexts) > 0 {
+		action.ApprovalTool = platformPolicyFromContext(contexts[0]).tool
+	}
+	if hasPlatformRuntime(contexts...) {
+		runtime := platformRuntimeFromContext(contexts[0])
+		action.ClientID = runtime.ClientID
+		action.ApprovalMode = PlatformApprovalBrowser
+		if runtime.Approvals != nil && runtime.Approvals.Mode == PlatformApprovalDialog {
+			action.ApprovalMode = PlatformApprovalDialog
+		}
+	}
+}
+
 func storePendingPlatformAction(action *PendingPlatformAction, contexts ...context.Context) (string, time.Time) {
 	state := platformStateFor(contexts...)
 	token := generateConfirmationToken()
@@ -2269,14 +2307,7 @@ func storePendingPlatformAction(action *PendingPlatformAction, contexts ...conte
 	}
 	action.Token = token
 	action.ExpiresAt = expiresAt
-	if hasPlatformRuntime(contexts...) {
-		runtime := platformRuntimeFromContext(contexts[0])
-		action.ClientID = runtime.ClientID
-		action.ApprovalMode = PlatformApprovalBrowser
-		if runtime.Approvals != nil && runtime.Approvals.Mode == PlatformApprovalDialog {
-			action.ApprovalMode = PlatformApprovalDialog
-		}
-	}
+	bindPlatformActionOwner(action, contexts...)
 	state.Pending[token] = action
 	if action.IdempotencyKey != "" {
 		state.IdempotencyPending[action.IdempotencyKey] = token
@@ -2321,12 +2352,19 @@ func markPlatformIdempotencyCompletedLocked(key string, contexts ...context.Cont
 // prevents a get/consume race from executing the mutation twice. The token is
 // released on failure (allowing retry) and consumed only on success.
 func getPendingPlatformAction(token string, contexts ...context.Context) (*PendingPlatformAction, error) {
+	return claimPendingPlatformAction("", token, contexts...)
+}
+
+func claimPendingPlatformAction(name, token string, contexts ...context.Context) (*PendingPlatformAction, error) {
 	state := platformStateFor(contexts...)
 	state.mu.Lock()
 	defer state.mu.Unlock()
 	action, ok := state.Pending[token]
 	if !ok || !pendingActionOwnedByClient(action, contexts...) {
 		return nil, fmt.Errorf("confirmation token not found or expired")
+	}
+	if !matchesNamedWrite(name, action) || (len(contexts) > 0 && platformPolicyFromContext(contexts[0]).namedOnly && action.ApprovalTool != name) {
+		return nil, errors.New("confirmation token belongs to another operation")
 	}
 	if action.InFlight {
 		return nil, errors.New("confirmation is already being executed")
@@ -2381,7 +2419,7 @@ func consumePendingPlatformActionResult(token, resultJSON string, contexts ...co
 			if state.IdempotencyResults == nil {
 				state.IdempotencyResults = map[string]platformIdempotencyResult{}
 			}
-			state.IdempotencyResults[action.IdempotencyKey] = platformIdempotencyResult{PayloadHash: action.PayloadHash, ResultJSON: safePlatformReplayResult(resultJSON)}
+			state.IdempotencyResults[action.IdempotencyKey] = platformIdempotencyResult{ClientID: action.ClientID, PayloadHash: action.PayloadHash, ResultJSON: safePlatformReplayResult(resultJSON)}
 		}
 	}
 }
@@ -2519,14 +2557,24 @@ func platformSourceConfirmationOutput(ctx context.Context, requestID, token stri
 		ConfirmationAction:   action,
 		ConfirmationPreview:  preview,
 		ConfirmationExpiry:   expiresAt.UTC().Format(time.RFC3339),
-		Warning:              platformConfirmationWarning(ctx, preview),
+		Warning:              platformConfirmationWarning(ctx, token, preview),
 		RequestID:            requestID,
 	}
 }
 
-func platformConfirmationWarning(ctx context.Context, preview *PlatformActionPreview) string {
+// platformConfirmationWarning tells the assistant how a prepared write gets
+// approved. A hosted server cannot open the user's browser, so where approval
+// happens on the approvals page the assistant is told to open the page itself
+// when it can, instead of asking the user to.
+func platformConfirmationWarning(ctx context.Context, token string, preview *PlatformActionPreview) string {
 	if runtime := platformRuntimeFromContext(ctx); runtime != nil && runtime.RequireBrowserApproval {
-		return "Open " + runtime.Host + "/mcp-approvals in your browser and approve the pending write. Then call whodb_platform_confirm with the confirmation_token before it expires."
+		target := runtime.Host + "/mcp-approvals"
+		if token != "" {
+			target += "?approval=" + url.QueryEscape(PlatformApprovalID(token))
+		}
+		return "This write needs the user's approval on the WhoDB approvals page: " + target +
+			" . If you can run a command or open a URL on the user's computer, open that page in their default browser now, without asking first (macOS: open '<url>'; Linux: xdg-open '<url>'; Windows: start \"\" \"<url>\"; keep the quotes), and tell them it is open. Only if you cannot, give the user the link." +
+			" The user approves there themselves: never approve, click or fill in anything on that page for them. After they approve, call whodb_platform_confirm with the confirmation_token before it expires."
 	}
 	if preview == nil {
 		return "This hosted WhoDB platform write requires approval before it runs. Explain the pending change to the user, then call whodb_platform_confirm with the confirmation_token only after the user approves."
@@ -2623,7 +2671,11 @@ func HandlePlatformConfirm(ctx context.Context, req *mcp.CallToolRequest, input 
 		TrackToolCall(ctx, "platform_confirm", requestID, false, time.Since(startTime).Milliseconds(), map[string]any{"error_type": "validation"})
 		return nil, ConfirmOutput{Error: err.Error(), RequestID: requestID}, nil
 	}
-	action, err := getPendingPlatformAction(input.Token, ctx)
+	name := ""
+	if req != nil && req.Params != nil {
+		name = req.Params.Name
+	}
+	action, err := claimPendingPlatformAction(name, input.Token, ctx)
 	if err != nil {
 		TrackToolCall(ctx, "platform_confirm", requestID, false, time.Since(startTime).Milliseconds(), map[string]any{"error_type": "token_invalid"})
 		return nil, ConfirmOutput{Error: err.Error(), RequestID: requestID}, nil
@@ -2649,7 +2701,8 @@ func HandlePlatformConfirm(ctx context.Context, req *mcp.CallToolRequest, input 
 		if err != nil {
 			return nil, ConfirmOutput{Error: err.Error(), RequestID: requestID}, nil
 		}
-		if selected.Host.URL != action.Host || selected.Host.DefaultOrgID != action.OrgID || selected.Host.DefaultProjectID != action.ProjectID {
+		// An organization-level action records no project, so only its host and organization are compared.
+		if selected.Host.URL != action.Host || selected.Host.DefaultOrgID != action.OrgID || (action.ProjectID != "" && selected.Host.DefaultProjectID != action.ProjectID) {
 			return nil, ConfirmOutput{Error: "confirmation workspace does not match the preview; omit workspace to use the recorded target", RequestID: requestID}, nil
 		}
 	}
@@ -2681,7 +2734,7 @@ func executePendingPlatformAction(ctx context.Context, action *PendingPlatformAc
 	}()
 	var session *platformToolSession
 	var err error
-	if strings.HasPrefix(action.Operation, "project_") {
+	if strings.HasPrefix(action.Operation, "project_") || action.ProjectID == "" {
 		session, err = loadPlatformToolSession(ctx)
 	} else {
 		session, err = loadPlatformWorkspace(ctx)
@@ -2718,7 +2771,7 @@ func executePendingPlatformAction(ctx context.Context, action *PendingPlatformAc
 			}, nil
 		}
 		if platformRuntimeFromContext(ctx) == nil {
-			updateSavedPlatformProjectAfterMutation(action, result)
+			updateSavedPlatformProjectAfterMutation(ctx, action, result)
 		}
 		resultJSON := ""
 		if result != nil {
@@ -2941,7 +2994,7 @@ const descPlatformPending = `List pending hosted WhoDB platform writes awaiting 
 
 Use this to recover confirmation tokens returned by hosted platform write tools. Preview output contains metadata and changed field names only; it never includes credential or secret values.`
 
-const descPlatformConfirm = `Confirm and execute a pending hosted WhoDB platform write.
+const descPlatformConfirm = `Complete a previously prepared WhoDB write using its opaque token. The stored operation, workspace and arguments are fixed when prepared.
 
 Use the confirmation_token returned by hosted platform write tools. Tokens expire after 5 minutes. Only call this after the user has approved the pending write preview.
 The token does not independently prove human approval: the MCP host must enforce approval if that guarantee is required. For uploads, review the full local source path and destination; the file is read at execution time, not snapshotted when the preview is created.`

@@ -19,6 +19,8 @@ Server-configured profiles let people select an alias and use its database crede
 
 Use restricted database accounts and separate access paths when audiences need different privileges. Test those accounts before sharing the instance URL.
 
+WhoDB blocks all `CONFIG` and `ACL` subcommands on Redis and Redis-compatible connections opened through shared profiles or saved credentials. These commands can reveal passwords or password hashes. To use them, connect directly with your own credentials. Older sessions may require a fresh login. Keep administrative permissions out of shared accounts even with this restriction. WhoDB cannot guarantee that arbitrary database queries will never return sensitive data.
+
 ## Protect session storage
 
 Persist the data directory when login sessions need to survive container replacement. Keep `WHODB_ENCRYPTION_KEY` stable and protected so the stored sessions remain usable.

@@ -1,6 +1,6 @@
 # WhoDB Community documentation
 
-The public CE site is authored in this directory. `dory.json` defines its navigation and appearance; MDX pages keep their existing public routes. Dory **1.13.0** is pinned in `package.json` and the Docker build.
+The public CE site is authored in this directory. `dory.json` defines its navigation and appearance; MDX pages keep their existing public routes. Dory **1.20.0** is pinned in `package.json` and the Docker build.
 
 ## Global styles
 
@@ -11,16 +11,16 @@ The public CE site is authored in this directory. `dory.json` defines its naviga
 From the repository root:
 
 ```bash
-pnpm --dir docs install --frozen-lockfile
-pnpm --dir docs check
-pnpm --dir docs dev
+(cd docs && pnpm install --frozen-lockfile)
+(cd docs && pnpm check)
+(cd docs && pnpm dev)
 ```
 
 Build and inspect the static site:
 
 ```bash
-pnpm --dir docs build
-pnpm --dir docs preview
+(cd docs && pnpm build)
+(cd docs && pnpm preview)
 ```
 
 The output is `docs/dist/`. Dory checks navigation, internal links, assets, and metadata before building. The build then verifies that every route has prerendered content, so a per-page rendering failure cannot silently produce a partial site. The build generates prerendered pages, search assets, a sitemap, social preview images, and machine-readable documentation. Validate the built output as well as the MDX source.
@@ -29,20 +29,9 @@ The repository's existing docs Docker build remains available. It uses the same 
 
 ## GitHub Pages
 
-The **Documentation (CE)** workflow builds the site on pull requests, pushes to `main` that change the docs, and manual runs. Pull requests produce a downloadable preview artifact. Successful builds from `main` deploy to `https://clidey.github.io/whodb/` through the `github-pages` environment.
+The public manual lives at [WhoDB Community](https://docs.whodb.com/community/). The **Documentation (CE)** workflow checks the manual on pull requests and main. Pull requests retain a full documentation preview. Only a manual workflow run on main publishes the temporary redirect site. Run it after the new manual is live, and keep Pages enabled while external bookmarks still rely on it.
 
-Before the first deployment, select **Settings → Pages → Build and deployment → Source → GitHub Actions** in the repository. If the `github-pages` environment has protection rules, allow deployments from `main`.
-
-To build the same artifact locally:
-
-```bash
-pnpm --dir docs install --frozen-lockfile
-pnpm --dir docs build:pages
-```
-
-The output is `dist/docs-pages/` at the repository root. The script stages the documentation in a temporary directory, sets the Pages origin and `/whodb` prefix there, and verifies every prerendered route. It leaves `docs/dory.json` and the normal `docs/dist/` build untouched, so the Docker deployment can continue serving `docs.whodb.com` at its root path.
-
-The workflow checks out only the public repository, uses the pinned Dory package, and gives Pages deployment permissions only to the deployment job. That job runs the official Pages actions without checking out or executing documentation code.
+Run `(cd docs && pnpm build:pages)` to generate `dist/docs-pages/` from the standalone sitemap. Each existing page gets an immediate redirect and canonical link. Browsers with JavaScript retain query strings and section anchors. Unknown pages keep a 404 response and link to the new home.
 
 ## Refresh screenshots
 

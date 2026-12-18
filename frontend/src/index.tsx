@@ -24,7 +24,7 @@ import {reduxStore, reduxStorePersistor} from './store';
 import {App} from './app';
 import {BrowserRouter, HashRouter} from "react-router-dom";
 import {PersistGate} from 'redux-persist/integration/react';
-import {initPosthog} from "./config/posthog";
+import {initializeAnalytics} from "./config/posthog";
 import {ThemeProvider} from '@clidey/ux'
 import {isDesktopApp} from './utils/external-links';
 import {PosthogConsentBanner} from './components/analytics/posthog-consent-banner';
@@ -65,7 +65,7 @@ const root = ReactDOM.createRoot(
 // Telemetry initialization must not replace the component tree or reset an open form.
 const AppWithProviders = () => {
     useEffect(() => {
-        void initPosthog().catch(() => undefined);
+        initializeAnalytics();
     }, []);
 
     return (

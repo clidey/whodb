@@ -339,17 +339,24 @@ test.describe('Settings', () => {
                 await whodb.gotoSettingsTab('privacy');
             });
 
-            test('can toggle telemetry off and persists to localStorage', async ({ whodb, page }) => {
-                // Scope to the active privacy tab so other tabs' switches aren't matched.
-                const telemetryButton = '[data-slot="tabs-content"][data-state="active"] button[role="switch"]';
+            test('reading installation instructions leaves both browser choices unchanged', async ({ page }) => {
+                const details = page.getByTestId('installation-reporting-details');
+                await expect(details).toBeVisible();
+                const choices = () => page.locator('#settings-metrics, #settings-diagnostics')
+                    .evaluateAll(switches => switches.map(item => item.getAttribute('aria-checked')));
+                const before = await choices();
+                expect(before).toHaveLength(2);
+                await expect(details.locator('code')).toBeHidden();
+                await details.locator('summary').click();
+                await expect(details.locator('code')).toHaveText('WHODB_HEARTBEAT_ENABLED=true');
+                await expect(details.locator('code')).toBeVisible();
+                expect(await choices()).toEqual(before);
+            });
 
-                // Check if telemetry toggle exists (CE only - not available in EE)
-                const toggleCount = await page.locator(telemetryButton).count();
-                if (toggleCount === 0) {
-                    // Telemetry toggle not present - skip test
-                    test.skip();
-                    return;
-                }
+            test('can toggle telemetry off and persists to localStorage', async ({ whodb, page }) => {
+                const telemetryButton = '#settings-metrics';
+                await expect(page.locator(telemetryButton)).toBeEnabled();
+                await expect(page.locator('#settings-diagnostics')).toBeEnabled();
 
                 // First ensure telemetry is ON so we can test turning it OFF
                 const initialState = await page.locator(telemetryButton).first().getAttribute('data-state');
@@ -363,7 +370,7 @@ test.describe('Settings', () => {
 
                 // Verify telemetry is now enabled (before state)
                 const consentBefore = await page.evaluate(() => localStorage.getItem('whodb.analytics.consent'));
-                expect(consentBefore).toEqual('granted');
+                expect(JSON.parse(consentBefore)).toMatchObject({version: 2, purpose: 'product'});
                 await assertPersistedSetting(page, 'metricsEnabled', true);
 
                 // Toggle telemetry OFF

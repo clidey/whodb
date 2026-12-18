@@ -5,7 +5,7 @@ description: "Understand automatic reads, confirmation tokens, read-only mode, a
 
 # MCP query permissions
 
-Choose an MCP query mode before giving an assistant access to a database. The mode determines whether a query can run automatically, needs confirmation, or is rejected. The database account still needs appropriate permissions for the task.
+Enable the database module in `whodb mcp setup`, then choose its query mode. The mode determines whether a query can run automatically, needs confirmation, or is rejected. The database account still needs appropriate permissions for the task.
 
 For an assistant that only needs to inspect a schema and answer read questions, start with read-only mode. Use the default confirmation mode when you want to review proposed writes individually.
 
@@ -13,10 +13,10 @@ For an assistant that only needs to inspect a schema and answer read questions, 
 
 | Command | Query behavior |
 | --- | --- |
-| `whodb mcp serve` | Accepted reads use protected execution; other queries require confirmation |
-| `whodb mcp serve --read-only` | Rejects writes and queries outside the accepted read subset |
+| `whodb mcp serve --write-mode confirm` | Accepted reads use protected execution; other queries require confirmation |
+| `whodb mcp serve --write-mode read-only` | Rejects writes and queries outside the accepted read subset |
 | `whodb mcp serve --safe-mode` | Adds strict validation to read-only execution |
-| `whodb mcp serve --allow-write` | Allows writes without the default confirmation flow |
+| `whodb mcp serve --write-mode allow` | Allows writes without the default confirmation flow |
 
 Review `whodb mcp serve --help` before changing a mode. Destructive operations have additional controls, including `--allow-drop`. Do not enable a broader mode just to make an unexplained rejection disappear.
 

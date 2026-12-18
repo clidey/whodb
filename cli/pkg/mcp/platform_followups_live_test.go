@@ -86,6 +86,11 @@ func TestPlatformFollowups_RealStack(t *testing.T) {
 	}
 	transform := liveMustGenericWriteID(t, ctx, "platform_create", "create", PlatformGenericWriteInput{Resource: "transform", Payload: map[string]any{"name": fmt.Sprint("history-", time.Now().UnixNano()), "description": "lookup regression", "graphJson": `{"nodes":[],"edges":[]}`, "scheduleCron": "", "triggerMode": "manual"}})
 	defer liveBestEffortGenericDelete(ctx, "transform", transform)
+	newRun := liveMustGenericWriteID(t, ctx, "platform_action", "action", PlatformGenericWriteInput{Resource: "transform", Action: "run", ID: transform})
+	current := call("transform_run", map[string]any{"transform_id": transform, "id": newRun})
+	if current["data"].(map[string]any)["id"] != newRun {
+		t.Fatalf("immediate lookup returned the wrong run: %#v", current)
+	}
 	cfg, err := pgx.ParseConfig(liveEnvOrDefault("WHODB_CAPABILITY_TEST_DSN", "postgres://postgres:whodb@localhost:15431/whodb_platform?sslmode=disable"))
 	if err != nil {
 		t.Fatal(err)
@@ -125,7 +130,7 @@ func TestPlatformFollowups_RealStack(t *testing.T) {
 	if err := os.WriteFile(file, []byte("return input\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	for _, args := range [][]string{{"transforms", "get-run", transform, oldRun}, {"scripts", "packages", "--language", "python"}, {"scripts", "search", "--language", "python", "--query", "pandas"}, {"scripts", "package", "python", "pandas"}, {"scripts", "run", "--file", file, "--sample-data", sample, "--yes"}, {"usage", "subscription"}, {"usage", "plan-features", "free"}, {"usage", "preview-plan", "free", "monthly"}} {
+	for _, args := range [][]string{{"transforms", "runs", "get", transform, oldRun}, {"scripts", "packages", "--language", "python"}, {"scripts", "search", "--language", "python", "--query", "pandas"}, {"scripts", "package", "python", "pandas"}, {"scripts", "run", "--file", file, "--sample-data", sample, "--yes"}, {"usage", "subscription"}, {"usage", "plan-features", "free"}, {"usage", "preview-plan", "free", "monthly"}} {
 		command := exec.CommandContext(ctx, binary, append(args, "--host", host, "--org", "acme", "--project", "default", "--format", "json")...)
 		command.Env = os.Environ()
 		var stderr bytes.Buffer

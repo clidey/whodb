@@ -2,9 +2,11 @@ package mcp
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -187,11 +189,23 @@ func platformStateFor(contexts ...context.Context) *PlatformState {
 // with the embedding application's version and without local database,
 // configuration or browser-capture tools.
 func NewPlatformServer(readOnly bool, applicationVersion string) *mcp.Server {
-	server := mcp.NewServer(&mcp.Implementation{Name: "whodb", Version: applicationVersion}, &mcp.ServerOptions{
-		Instructions: mcpUsageInstructions + "\n\n" + platformInstructions + "\nThis server uses your OAuth identity. Supply workspace {org, project} on workspace calls. Local login settings, local paths and browser capture are unavailable. Writes require preview and confirmation.",
-	})
-	options := &SecurityOptions{ReadOnly: readOnly, ConfirmWrites: true, SecurityLevel: SecurityLevelStandard, MaxRows: 100, QueryTimeout: 30 * time.Second,
-		ToolEnablement: &ToolEnablement{DisabledTools: []string{"whodb_platform_app_screenshot"}}}
+	return newPlatformServer(readOnly, applicationVersion, false)
+}
+
+// NewNamedPlatformServer exposes individual operations with same-tool approval
+// for clients that do not support generic dispatch or saved workflows.
+func NewNamedPlatformServer(applicationVersion string) *mcp.Server {
+	return newPlatformServer(false, applicationVersion, true)
+}
+
+func newPlatformServer(readOnly bool, applicationVersion string, namedOnly bool) *mcp.Server {
+	instructions := "This hosted connection uses the authenticated account on this host. Supply workspace {org, project} on each workspace call. Discover the catalog with tools/list and whodb://platform/schema. Read grants and writes depend on your authorization. Review the exact preview before confirming. Check pagination and completeness before drawing conclusions."
+	if namedOnly {
+		instructions = "Use tools/list to find individual WhoDB operations. Pass workspace {org, project} on each workspace call. Check pagination before drawing conclusions. Review each change separately. After WhoDB approval, finish a pending change with the same tool, workspace and confirmation_token. Verify the result before starting dependent changes."
+	}
+	server := mcp.NewServer(&mcp.Implementation{Name: "whodb", Version: applicationVersion}, &mcp.ServerOptions{Instructions: instructions})
+	options := &SecurityOptions{hosted: true, namedOnly: namedOnly, ReadOnly: readOnly, ConfirmWrites: true, SecurityLevel: SecurityLevelStandard, MaxRows: 100, QueryTimeout: 30 * time.Second,
+		ToolEnablement: &ToolEnablement{DisabledTools: []string{"whodb_platform_app_screenshot", "whodb_platform_session_use", "whodb_platform_session_clear"}}}
 	server.AddReceivingMiddleware(toolErrorMiddleware)
 	registerPlatformSurface(server, options)
 	return server
@@ -200,15 +214,31 @@ func NewPlatformServer(readOnly bool, applicationVersion string) *mcp.Server {
 // PlatformToolRequiresWrite reports whether a platform tool needs write scope.
 // Unknown names fail closed so newly added tools cannot bypass hosted scope checks.
 func PlatformToolRequiresWrite(name string) bool {
-	if name == "whodb_platform_pending" || name == "whodb_platform_confirm" {
+	return !platformReadTools()[name]
+}
+
+var platformReadTools = sync.OnceValue(func() map[string]bool {
+	reads := map[string]bool{}
+	for _, tool := range platformToolDefinitions() {
+		reads[tool.Name] = tool.Annotations != nil && tool.Annotations.ReadOnlyHint
+	}
+	delete(reads, "whodb_platform_pending")
+	return reads
+})
+
+// PlatformToolCallRequiresWrite accounts for saved-source probes and approval
+// responses. Missing or malformed arguments never authorize a draft probe.
+func PlatformToolCallRequiresWrite(name string, arguments json.RawMessage, requestState string) bool {
+	if requestState != "" {
 		return true
 	}
-	for _, tool := range platformToolDefinitions() {
-		if tool.Name == name {
-			return tool.Annotations == nil || !tool.Annotations.ReadOnlyHint
-		}
+	if name != "whodb_platform_source_test" {
+		return PlatformToolRequiresWrite(name)
 	}
-	return true
+	var input struct {
+		Source string `json:"source"`
+	}
+	return json.Unmarshal(arguments, &input) != nil || strings.TrimSpace(input.Source) == ""
 }
 
 // PlatformToolRequiresState reports whether a tool reads or changes durable MCP
@@ -249,11 +279,9 @@ func (runtime *PlatformRuntime) loadSession(ctx context.Context) (*platformToolS
 		return nil, err
 	}
 	client.SetHTTPClient(&http.Client{Transport: runtime.Transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }})
-	manifest, err := platformLookups.manifest(ctx, runtime.Host, client.PlatformManifest)
-	if err != nil {
+	if err := platformLookups.configureManifest(ctx, runtime.Host, client); err != nil {
 		return nil, err
 	}
-	client.SetPlatformManifest(manifest)
 	session := &platformToolSession{Host: config.PlatformHost{URL: runtime.Host, AccountID: runtime.UserID, Email: runtime.Email}, Client: &embeddedPlatformClient{Client: client, runtime: runtime}}
 	if scope.Org != "" {
 		org, err := resolvePlatformToolOrg(ctx, session, scope.Org)
@@ -317,8 +345,12 @@ func embeddedPlatformSetupStatus(ctx context.Context, requestID string) Platform
 }
 
 func registerPlatformSurface(server *mcp.Server, options *SecurityOptions) {
-	server.AddReceivingMiddleware(platformPolicyMiddleware(options.PlatformPolicy))
+	server.AddReceivingMiddleware(platformPolicyMiddleware(options))
 	registerPlatformTools(server, options)
+	// The full manifest, recipes and prompts describe generic dispatch.
+	if options.namedOnly {
+		return
+	}
 	registerPlatformPrompts(server)
 	registerPlatformResources(server, options)
 }

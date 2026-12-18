@@ -31,7 +31,6 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/options/windows"
 
 	"github.com/clidey/whodb/core/src/analytics"
-	"github.com/clidey/whodb/core/src/common/datadir"
 	"github.com/clidey/whodb/core/src/env"
 	"github.com/clidey/whodb/core/src/log"
 	"github.com/clidey/whodb/core/src/router"
@@ -47,6 +46,8 @@ type RunConfig struct {
 	Assets           embed.FS
 	Schema           graphql.ExecutableSchema
 	InitializeEngine func()
+	// StartHeartbeat is supplied only by Community Edition entry points.
+	StartHeartbeat func()
 }
 
 // RunApp starts the Wails application with the given configuration.
@@ -55,24 +56,19 @@ func RunApp(config RunConfig) error {
 	os.Setenv("WHODB_DESKTOP", "true")
 	os.Setenv("WHODB_DISABLE_UPDATE_CHECK", "true")
 	settingsCfg := settings.Get()
-	if err := analytics.Initialize(analytics.Config{
+	if err := analytics.InitializeRuntime(analytics.Config{
 		APIKey:      env.PosthogAPIKey,
 		Host:        env.PosthogHost,
 		Environment: env.ApplicationEnvironment,
 		AppVersion:  env.ApplicationVersion,
 		Edition:     config.Edition,
 		Source:      "desktop",
-	}); err != nil {
+	}, settingsCfg.MetricsEnabled, config.StartHeartbeat); err != nil {
 		log.WithError(err).Warn("Analytics: PostHog initialization failed, metrics disabled")
 	} else {
 		defer analytics.Shutdown()
 	}
 	analytics.SetEnabled(settingsCfg.MetricsEnabled)
-	analytics.StartHeartbeat(datadir.Options{
-		AppName:           "whodb",
-		EnterpriseEdition: config.Edition == "ee",
-		Development:       env.IsDevelopment,
-	})
 
 	config.InitializeEngine()
 	log.Debugf("Running WhoDB Desktop %s Edition", strings.ToUpper(config.Edition))

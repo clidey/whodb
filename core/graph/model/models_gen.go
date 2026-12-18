@@ -272,6 +272,8 @@ type ImportSQLInput struct {
 }
 
 type MockDataDependencyAnalysis struct {
+	OverwriteTables []string             `json:"OverwriteTables"`
+	OverwriteError  *string              `json:"OverwriteError,omitempty"`
 	GenerationOrder []string             `json:"GenerationOrder"`
 	Tables          []*MockDataTableInfo `json:"Tables"`
 	TotalRows       int                  `json:"TotalRows"`

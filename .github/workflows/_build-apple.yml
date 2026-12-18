@@ -39,7 +39,7 @@ jobs:
             enabled: ${{ contains(inputs.platforms, 'darwin-universal') }}
     steps:
       - name: Harden Runner
-        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: block
           allowed-endpoints: >
@@ -54,7 +54,6 @@ jobs:
             api.github.com:443
             apple-relay.cloudflare.com:443
             apple-relay.fastly-edge.com:443
-            app.posthog.com:443
             apps-mzstatic-cdn.itunes-apple.com.akadns.net:443
             apps.mzstatic.com:443
             appstoreconnect.apple.com:443
@@ -131,8 +130,6 @@ jobs:
             swscan.apple.com:443
             timestamp.apple.com:80
             updates.cdn-apple.com:443
-            us.i.posthog.com:443
-            us.posthog.com:443
             valid.apple.com:443
             weather-edge.apple.com:443
             www.apple.com:443

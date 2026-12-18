@@ -131,10 +131,15 @@ test.describe('UI Elements', () => {
         test('shows a no-results state in the command palette', async ({ whodb, page }, testInfo) => {
             test.skip(testInfo.project.metadata.uiFeatures?.sourceCommandPalette === false, 'This UI supplies its own command palette');
             await whodb.typeCmdShortcut('k');
-            await page.locator('[data-testid="command-palette-input"]').fill('zzz-no-such-table-zzz');
-            // Navigation stays available while searching; the empty state covers tables and sort commands.
-            await expect(page.locator('[data-testid="command-palette-empty"]')).toBeVisible();
-            await expect(page.locator('[data-testid="command-nav-chat"]')).toBeAttached();
+            const search = page.getByTestId('command-palette-input');
+            const emptyState = page.getByTestId('command-palette-empty');
+            const chat = page.getByTestId('command-nav-chat');
+            await search.fill('zzz-no-such-table-zzz');
+            await expect(emptyState).toBeVisible();
+            await expect(chat).toHaveCount(0);
+            await search.fill('chat');
+            await expect(chat).toBeVisible();
+            await expect(emptyState).toBeHidden();
             await page.keyboard.press('Escape');
         });
 

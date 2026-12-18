@@ -15,7 +15,6 @@
  */
 
 import {reduxStore} from '../store';
-import {getAnalyticsDistinctId} from '../config/posthog';
 import {isSecretCredentialKey} from './credential-secrets';
 
 /**
@@ -63,7 +62,6 @@ export const registerAsyncAuthExtraHeadersProvider = (fn: () => Promise<Record<s
     asyncExtraHeadersProvider = fn;
 };
 
-const analyticsHeaderName = 'X-WhoDB-Analytics-Id';
 const csrfCookieName = 'whodb_csrf';
 /** Request header carrying the CSRF token, spelled as Go canonicalizes it so client and server match. */
 export const CSRF_HEADER_NAME = 'X-Csrf-Token';
@@ -185,11 +183,6 @@ export function getAuthorizationHeader(): string | null {
  */
 export function addAuthHeader(headers: HeadersInit = {}): HeadersInit {
     const authHeader = getAuthorizationHeader();
-    const id = getAnalyticsDistinctId()
-    headers = {
-        ...headers,
-        [analyticsHeaderName]: id ?? ""
-    }
     if (extraHeadersProvider) {
         // Headers set explicitly on a request take precedence over extension defaults.
         headers = {
@@ -215,11 +208,6 @@ export function addAuthHeader(headers: HeadersInit = {}): HeadersInit {
  */
 export async function addAuthHeaderAsync(headers: HeadersInit = {}): Promise<HeadersInit> {
     const authHeader = getAuthorizationHeader();
-    const id = getAnalyticsDistinctId()
-    headers = {
-        ...headers,
-        [analyticsHeaderName]: id ?? ""
-    }
     // Headers set explicitly on a request take precedence over extension defaults.
     if (asyncExtraHeadersProvider) {
         headers = {

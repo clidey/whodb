@@ -32,16 +32,20 @@ export type AnalyticsRuntimeContext = {
 
 const SENSITIVE_PROPERTY_PATTERN = /(api[_-]?key|credential|email|host|hostname|name|password|path|prompt|query|secret|sql|text|token|url|username|value)/i;
 
-const safePropertyValue = (value: unknown): SafeAnalyticsPropertyValue | undefined => {
+const safePropertyValue = (key: string, value: unknown): SafeAnalyticsPropertyValue | undefined => {
     if (value == null) {
         return null;
     }
     if (typeof value === 'string') {
         const trimmed = value.trim();
-        if (!trimmed) {
+        if (key === 'error_frame') {
+            return /^[\w-]{1,64}\.[cm]?js:\d{1,8}:\d{1,8}$/.test(trimmed) ? trimmed : undefined;
+        }
+        // Keep bounded categories and buckets. Do not truncate paths or free text into categories.
+        if (!/^[a-z0-9_-]{1,48}\+?$/i.test(trimmed) || /[a-f0-9]{12}|[a-z0-9]{32}/i.test(trimmed)) {
             return undefined;
         }
-        return trimmed.length > 96 ? trimmed.slice(0, 96) : trimmed;
+        return trimmed;
     }
     if (typeof value === 'number') {
         return Number.isFinite(value) ? value : undefined;
@@ -53,6 +57,7 @@ const safePropertyValue = (value: unknown): SafeAnalyticsPropertyValue | undefin
 };
 
 const isSafePropertyKey = (key: string) => {
+    if (!/^[a-z][a-z0-9_]{0,47}$/.test(key)) return false;
     if (SENSITIVE_PROPERTY_PATTERN.test(key)) {
         return key.endsWith('_present') || key.endsWith('_bucket') || key.endsWith('_count') || key.endsWith('_type');
     }
@@ -102,7 +107,7 @@ export const sanitizeAnalyticsProperties = (
         if (!isSafePropertyKey(key)) {
             continue;
         }
-        const safeValue = safePropertyValue(value);
+        const safeValue = safePropertyValue(key, value);
         if (safeValue !== undefined) {
             base[key] = safeValue;
         }
@@ -133,7 +138,7 @@ export const sanitizeAnalyticsIdentityProperties = (
         if (!isSafePropertyKey(key)) {
             continue;
         }
-        const safeValue = safePropertyValue(value);
+        const safeValue = safePropertyValue(key, value);
         if (safeValue !== undefined) {
             safe[key] = safeValue;
         }

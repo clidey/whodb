@@ -17,21 +17,155 @@
 package analytics
 
 import (
+	"compress/gzip"
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 
-	"github.com/posthog/posthog-go"
+	"github.com/posthog/posthog-go/v2"
+
+	"github.com/clidey/whodb/core/src/env"
 )
+
+func TestRuntimePauseSurvivesSettingsChanges(t *testing.T) {
+	isolateHeartbeatConfig(t)
+	t.Cleanup(resetAnalyticsState)
+	t.Setenv("CI", "")
+	t.Setenv(HeartbeatDisabledEnv, "")
+	for _, permission := range []string{"", "true"} {
+		t.Setenv(HeartbeatEnabledEnv, permission)
+		started := false
+		callback := PrepareHeartbeat()
+		if callback != nil {
+			callback = func() { started = true }
+		}
+		if err := InitializeRuntime(Config{APIKey: "test-key", Host: env.PosthogHost, Edition: "ce"}, false, callback); err != nil {
+			t.Fatal(err)
+		}
+		SetEnabled(true)
+		if Enabled() || Configured() != (permission == "true") || started != Configured() {
+			t.Fatal("runtime pause bypassed or unexpected SDK initialization")
+		}
+		Shutdown()
+	}
+}
+
+func TestRuntimeHeartbeatOnlyAvailableToCommunityEdition(t *testing.T) {
+	t.Cleanup(resetAnalyticsState)
+	t.Setenv("CI", "")
+	t.Setenv(HeartbeatDisabledEnv, "")
+	t.Setenv(HeartbeatEnabledEnv, "true")
+	for _, source := range []string{"backend", "desktop"} {
+		for _, edition := range []string{"other", ""} {
+			for _, allowProduct := range []bool{false, true} {
+				config := Config{APIKey: "test-key", Host: env.PosthogHost, Edition: edition, Source: source,
+					ProductConsent: func(context.Context) bool { return true }}
+				err := InitializeRuntime(config, allowProduct, func() { t.Fatal("unexpected heartbeat startup") })
+				if err != nil || Configured() != allowProduct {
+					t.Fatalf("edition %q source %q: product reporting must be independent of heartbeat: %v", edition, source, err)
+				}
+				Shutdown()
+			}
+		}
+	}
+}
+
+func TestOperatorPermissionAloneCannotEnableRuntime(t *testing.T) {
+	t.Cleanup(resetAnalyticsState)
+	t.Setenv(HeartbeatEnabledEnv, "")
+	if err := InitializeRuntime(Config{APIKey: "test-key", Host: env.PosthogHost}, true, nil); err != nil {
+		t.Fatal(err)
+	}
+	SetEnabled(true)
+	if Configured() || Enabled() {
+		t.Fatal("missing request consent provider must prevent runtime startup")
+	}
+}
+
+func TestRequestPermissionPrecedesIdentityAndCapture(t *testing.T) {
+	t.Cleanup(resetAnalyticsState)
+	client := &fakePosthogClient{}
+	storeClient(client)
+	enabled.Store(true)
+	permitted := false
+	cfg = Config{ProductConsent: func(context.Context) bool { return permitted }}
+	SetDistinctIDResolver(func(context.Context) string {
+		if !permitted {
+			t.Error("identity resolved without permission")
+		}
+		return "synthetic"
+	})
+	ctx := context.Background()
+	emit := func() {
+		Capture(ctx, "feature.used", nil)
+		CaptureWithDistinctID(ctx, "test", "feature.used", nil)
+		IdentifyWithDistinctID(ctx, "test", nil)
+		IdentifyGroup(ctx, GroupIdentity{Type: "project", Key: "test"})
+		CaptureError(ctx, "example", errors.New("example"), nil)
+	}
+	emit()
+	if len(client.messages) != 0 {
+		t.Fatal("unverified request emitted telemetry")
+	}
+	permitted = true
+	emit()
+	permitted = false
+	emit()
+	if len(client.messages) != 5 {
+		t.Fatalf("expected only permitted events, got %d", len(client.messages))
+	}
+}
+
+func TestOnlyTelemetryRelayOrLocalReceiver(t *testing.T) {
+	t.Cleanup(resetAnalyticsState)
+	if env.PosthogHost != "https://z.clidey.com" {
+		t.Fatal("unexpected telemetry relay")
+	}
+	for _, host := range []string{"", "http://127.0.0.1:8000", "https://vendor.invalid", "http://z.clidey.com", env.PosthogHost + ".invalid"} {
+		if err := Initialize(Config{APIKey: "test-key", Host: host}); err == nil || Configured() {
+			t.Fatalf("accepted invalid endpoint %q", host)
+		}
+	}
+}
+
+func TestRelayDoesNotFollowRedirects(t *testing.T) {
+	var requests, deliveries atomic.Int32
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		deliveries.Add(1)
+	}))
+	defer other.Close()
+	relay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		http.Redirect(w, r, other.URL+r.URL.Path, http.StatusTemporaryRedirect)
+	}))
+	defer relay.Close()
+	client := http.Client{Transport: relayTransport{origin: relay.URL}}
+	resp, err := client.Post(relay.URL+"/i/v1/analytics/events", "application/json", strings.NewReader("{}"))
+	if err == nil {
+		resp.Body.Close()
+		t.Fatal("redirect unexpectedly succeeded")
+	}
+	if requests.Load() != 1 || deliveries.Load() != 0 {
+		t.Fatal("a redirected request left the relay")
+	}
+}
 
 type fakePosthogClient struct {
 	messages []posthog.Message
 }
 
 func (f *fakePosthogClient) Enqueue(message posthog.Message) error {
+	f.messages = append(f.messages, message)
+	return nil
+}
+
+func (f *fakePosthogClient) EnqueueAI(message posthog.Message) error {
 	f.messages = append(f.messages, message)
 	return nil
 }
@@ -364,14 +498,57 @@ func TestIdentifyGroupEnqueuesGroupIdentify(t *testing.T) {
 	}
 }
 
+// The real client requires a per-event acknowledgement even on HTTP 200.
+func acknowledgeBatch(t *testing.T, w http.ResponseWriter, r *http.Request) []byte {
+	t.Helper()
+	var body io.Reader = r.Body
+	if r.Header.Get("Content-Encoding") == "gzip" {
+		z, err := gzip.NewReader(r.Body)
+		if err != nil {
+			t.Error(err)
+			return nil
+		}
+		defer z.Close()
+		body = z
+	}
+	data, err := io.ReadAll(body)
+	if err != nil {
+		t.Error(err)
+		return nil
+	}
+	var envelope struct {
+		Batch []struct {
+			UUID string `json:"uuid"`
+		} `json:"batch"`
+	}
+	if err := json.Unmarshal(data, &envelope); err != nil || len(envelope.Batch) == 0 {
+		t.Errorf("invalid event batch: %v", err)
+		return nil
+	}
+	results := map[string]map[string]string{}
+	for _, event := range envelope.Batch {
+		if event.UUID == "" {
+			t.Error("missing event UUID")
+		}
+		results[event.UUID] = map[string]string{"result": "ok"}
+	}
+	if err := json.NewEncoder(w).Encode(map[string]any{"results": results}); err != nil {
+		t.Error(err)
+	}
+	return data
+}
+
 func TestInitializeAfterShutdownUsesNewConfig(t *testing.T) {
 	t.Cleanup(resetAnalyticsState)
 
 	captureServer := func() (*httptest.Server, *atomic.Int32) {
 		var batches atomic.Int32
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodPost || r.URL.Path != "/i/v1/analytics/events" {
+				t.Errorf("unexpected SDK destination %s %s", r.Method, r.URL.Path)
+			}
 			batches.Add(1)
-			w.WriteHeader(http.StatusOK)
+			acknowledgeBatch(t, w, r)
 		}))
 		t.Cleanup(server.Close)
 		return server, &batches
@@ -381,7 +558,7 @@ func TestInitializeAfterShutdownUsesNewConfig(t *testing.T) {
 
 	initialize := func(host, edition string) {
 		t.Helper()
-		if err := Initialize(Config{APIKey: "test-key", Host: host, Edition: edition, SuppressClientLogs: true}); err != nil {
+		if err := Initialize(Config{APIKey: "test-key", Environment: "test", Host: host, Edition: edition, SuppressClientLogs: true}); err != nil {
 			t.Fatal(err)
 		}
 	}

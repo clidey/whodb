@@ -277,7 +277,8 @@ func (p *DuckDBPlugin) AddRowReturningID(config *engine.PluginConfig, schema str
 	return plugins.WithConnection(config, p.DB, func(db *gorm.DB) (int64, error) {
 		var lastID int64
 
-		err := db.Transaction(func(tx *gorm.DB) error {
+		// Mock data generation already owns a transaction. DuckDB rejects nested savepoints.
+		err := db.Session(&gorm.Session{DisableNestedTransaction: true}).Transaction(func(tx *gorm.DB) error {
 			// Fetch column types for proper conversion
 			columnTypeInfos, err := p.GetColumnTypes(tx, schema, storageUnit)
 			if err != nil {
@@ -459,8 +460,11 @@ func plural(v int64) string {
 }
 
 // NewDuckDBPlugin creates a new DuckDB plugin instance.
+const atomicOverwriteTableQuery = `SELECT COUNT(*) FROM information_schema.tables WHERE table_catalog = current_database() AND table_schema = ? AND table_name = ? AND table_type = 'BASE TABLE'`
+
 func NewDuckDBPlugin() *engine.Plugin {
 	plugin := &DuckDBPlugin{}
+	plugin.AtomicOverwriteTableQuery = atomicOverwriteTableQuery
 	plugin.ConfigureIdentifierQuoting(sqlident.DoubleQuote)
 	plugin.Type = engine.DatabaseType_DuckDB
 	plugin.PluginFunctions = plugin

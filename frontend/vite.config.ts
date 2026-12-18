@@ -149,6 +149,7 @@ export default defineConfig(async ({command}) => {
       chunkSizeWarningLimit: 1000,
     },
     define: {
+      'import.meta.env.VITE_POSTHOG_ENABLED': JSON.stringify(process.env.VITE_POSTHOG_ENABLED === 'true' ? 'true' : 'false'),
       'process.env.NODE_ENV': JSON.stringify(process.env.NODE_ENV),
       '__APP_VERSION__': JSON.stringify(process.env.VITE_APP_VERSION || 'development'),
       '__WHODB_EDITION__': JSON.stringify('ce'),

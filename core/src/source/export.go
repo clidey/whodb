@@ -21,7 +21,7 @@ import (
 	"sort"
 	"strings"
 
-	mapset "github.com/deckarep/golang-set/v2"
+	mapset "github.com/deckarep/golang-set/v3"
 )
 
 // CellKind says what an exported column holds. The zero value is free text.

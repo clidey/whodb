@@ -20,7 +20,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"fmt"
 	"strconv"
 	"strings"
 	"sync"
@@ -109,11 +108,6 @@ func closeGormDB(db *gorm.DB) {
 	}
 }
 
-// connIdentifier returns a short identifier for logging (type:host:db)
-func connIdentifier(config *engine.PluginConfig) string {
-	return fmt.Sprintf("%s:%s:%s", config.Credentials.Type, config.Credentials.Hostname, config.Credentials.Database)
-}
-
 // shortKey returns a short digest of the cache key for logging.
 func shortKey(key string) string {
 	sum := sha256.Sum256([]byte(key))
@@ -186,10 +180,9 @@ func connectionCacheEntryCountLocked() int {
 
 // RemoveConnection removes a specific connection from cache and closes it (call on logout).
 func RemoveConnection(config *engine.PluginConfig) {
-	connID := connIdentifier(config)
 	key := getConnectionCacheKey(config)
 	secret := getConnectionCacheSecret(config)
-	l := log.WithFields(map[string]any{"conn_id": connID, "cache_key": shortKey(key)})
+	l := log.WithFields(map[string]any{"engine": config.Credentials.Type, "cache_digest": shortKey(key)})
 	l.Debug("RemoveConnection called")
 
 	connectionCacheMu.Lock()
@@ -231,10 +224,9 @@ func CloseAllConnections(_ context.Context) {
 // getOrCreateConnection retrieves a cached connection or creates a new one.
 // Connection creation happens WITHOUT holding the lock to avoid blocking other operations.
 func getOrCreateConnection(config *engine.PluginConfig, createDB DBCreationFunc) (*gorm.DB, error) {
-	connID := connIdentifier(config)
 	key := getConnectionCacheKey(config)
 	secret := getConnectionCacheSecret(config)
-	l := log.WithFields(map[string]any{"conn_id": connID, "cache_key": shortKey(key)})
+	l := log.WithFields(map[string]any{"engine": config.Credentials.Type, "cache_digest": shortKey(key)})
 
 	// First, check cache (with lock)
 	connectionCacheMu.Lock()
@@ -253,7 +245,7 @@ func getOrCreateConnection(config *engine.PluginConfig, createDB DBCreationFunc)
 	createStart := time.Now()
 	db, err := createDB(config)
 	if err != nil {
-		l.WithFields(map[string]any{"duration_ms": time.Since(createStart).Milliseconds(), "error": err.Error()}).Warn("Failed to create connection")
+		l.WithFields(map[string]any{"duration_ms": time.Since(createStart).Milliseconds(), "error": err}).Warn("Failed to create connection")
 		return nil, err
 	}
 	l.WithField("duration_ms", time.Since(createStart).Milliseconds()).Debug("Connection created successfully")
@@ -309,6 +301,6 @@ func evictOldestConnection(excludeKey string, excludeSecret string) {
 		if cached != nil {
 			closeGormDB(cached.db)
 		}
-		log.WithField("cache_key", shortKey(oldestKey)).Debug("Evicted oldest connection to stay under limit")
+		log.WithField("cache_digest", shortKey(oldestKey)).Debug("Evicted oldest connection to stay under limit")
 	}
 }

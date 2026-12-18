@@ -1,5 +1,7 @@
 query AnalyzeMockDataDependencies($ref: SourceObjectRefInput!, $rowCount: Int!, $fkDensityRatio: Int) {
   AnalyzeMockDataDependencies(ref: $ref, rowCount: $rowCount, fkDensityRatio: $fkDensityRatio) {
+    OverwriteTables
+    OverwriteError
     GenerationOrder
     Tables {
       Table

@@ -125,12 +125,10 @@ func effectiveMCPSettings(cmd *cobra.Command) (config.MCPSettings, error) {
 		}
 		settings.PlatformPolicy = (*config.MCPPlatformPolicy)(policy)
 	}
-	if mcpSafeMode || (cmd.Flags().Changed("read-only") && mcpReadOnly) {
+	if cmd.Flags().Changed("write-mode") {
+		settings.WriteMode, _ = cmd.Flags().GetString("write-mode")
+	} else if mcpSafeMode {
 		settings.WriteMode = "read-only"
-	} else if cmd.Flags().Changed("allow-write") && mcpAllowWrite {
-		settings.WriteMode = "allow"
-	} else if cmd.Flags().Changed("confirm-writes") && mcpConfirmWrites {
-		settings.WriteMode = "confirm"
 	}
 	if !settings.HasModule("database") {
 		for _, flag := range []string{"default-connection", "allowed-connections", "allow-drop", "allow-multi-statement"} {
@@ -150,7 +148,7 @@ func effectiveMCPSettings(cmd *cobra.Command) (config.MCPSettings, error) {
 			}
 			platform := strings.HasPrefix(tool, "whodb_platform_")
 			if (platform && !settings.HasModule("platform")) || (!platform && !settings.HasModule("database")) {
-				return settings, fmt.Errorf("tool %q belongs to a disabled module; configure modules with whodb setup (database module requires --database or saved setup)", tool)
+				return settings, fmt.Errorf("tool %q belongs to a disabled module; configure modules with whodb mcp setup (database module requires --database or saved setup)", tool)
 			}
 		}
 	}

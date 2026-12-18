@@ -158,7 +158,7 @@ var loginCmd = &cobra.Command{
 		quiet := platformQuiet || format == output.FormatJSON
 		out := newCommandOutput(cmd, format, quiet)
 
-		cfg, err := config.LoadConfig()
+		cfg, err := config.LoadConfigWithoutSecrets()
 		if err != nil {
 			return fmt.Errorf("cannot load config: %w", err)
 		}
@@ -178,11 +178,6 @@ var loginCmd = &cobra.Command{
 			}
 			if !approved {
 				return fmt.Errorf("login cancelled")
-			}
-			for _, existing := range existingHosts {
-				if _, err := replacePlatformLogin(ctx, cfg, existing.URL, existing.AccountID); err != nil {
-					return fmt.Errorf("cannot replace existing hosted WhoDB login for %s: %w\n%s", existing.URL, err, localLogoutHint(existing.URL))
-				}
 			}
 		}
 		if !quiet && !platformNoBrowser {
@@ -227,6 +222,10 @@ var loginCmd = &cobra.Command{
 			AccountID: user.ID,
 			Email:     user.Email,
 		}
+		if existing, ok := cfg.GetPlatformHost(hostEntry.URL); ok && existing.AccountID == user.ID {
+			hostEntry.DefaultOrgID, hostEntry.DefaultOrgName = existing.DefaultOrgID, existing.DefaultOrgName
+			hostEntry.DefaultProjectID, hostEntry.DefaultProjectName = existing.DefaultProjectID, existing.DefaultProjectName
+		}
 		if manifest != nil {
 			if err := storePlatformManifest(&hostEntry, manifest); err != nil {
 				return err
@@ -237,15 +236,25 @@ var loginCmd = &cobra.Command{
 			return err
 		}
 		client.SetWorkspaceContext(hostEntry.DefaultOrgID, hostEntry.DefaultProjectID)
-		cfg.UpsertPlatformHost(hostEntry)
-		cfg.SetDefaultPlatformHost(hostEntry.URL)
-		if err := cfg.SavePlatformRefreshToken(client.Host(), user.ID, tokens.RefreshToken); err != nil {
-			return err
+		activate, _ := cmd.Flags().GetBool("activate")
+		if !cmd.Flags().Changed("activate") {
+			activate = true
+			if interactiveInput(cmd) && !quiet && len(savedHostRows(cfg)) > 0 && cfg.Platform.DefaultHost != hostEntry.URL {
+				fmt.Fprintf(cmd.ErrOrStderr(), "Switch to %s? [y/N] ", hostEntry.URL)
+				answer, err := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
+				if err != nil {
+					return err
+				}
+				activate = isAffirmativeConfirmation(answer)
+			}
 		}
-		if err := cfg.Save(); err != nil {
+		if err := savePlatformLogin(ctx, cfg, hostEntry, tokens.RefreshToken, activate); err != nil {
 			return err
 		}
 
+		if saved, ok := cfg.GetPlatformHost(host); ok {
+			hostEntry = *saved
+		}
 		data := loginOutput{
 			Host:               client.Host(),
 			ID:                 user.ID,
@@ -262,6 +271,11 @@ var loginCmd = &cobra.Command{
 			return writeAutomationEnvelope(cmd, "login", data)
 		}
 		out.Success("Signed in to %s as %s", client.Host(), user.Email)
+		if cfg.Platform.DefaultHost == "" {
+			out.Info("No active host. Select one with whodb use.")
+		} else {
+			out.Info("Saved default host: %s", cfg.Platform.DefaultHost)
+		}
 		for _, message := range selection.Messages {
 			out.Info(message)
 		}
@@ -275,6 +289,7 @@ var loginCmd = &cobra.Command{
 
 var logoutCmd = &cobra.Command{
 	Use:           "logout",
+	Args:          cobra.NoArgs,
 	Short:         "Sign out of hosted WhoDB",
 	SilenceUsage:  true,
 	SilenceErrors: true,
@@ -287,32 +302,58 @@ var logoutCmd = &cobra.Command{
 		quiet := platformQuiet || format == output.FormatJSON
 		out := newCommandOutput(cmd, format, quiet)
 
-		cfg, err := config.LoadConfig()
+		cfg, err := config.LoadConfigWithoutSecrets()
 		if err != nil {
 			return fmt.Errorf("cannot load config: %w", err)
 		}
-		host, err := resolvePlatformHost(cfg, platformHost)
+		requested := platformHost
+		if format != output.FormatJSON && format != output.FormatAuto && format != output.FormatTable && format != output.FormatPlain {
+			return fmt.Errorf("logout supports auto, table, plain and json")
+		}
+		if requested == "" {
+			if len(savedHostRows(cfg)) == 0 {
+				if format == output.FormatJSON {
+					return writeAutomationEnvelope(cmd, "logout", map[string]string{"status": "already_signed_out"})
+				}
+				out.Success("Already signed out.")
+				return nil
+			}
+			requested, err = pickLogoutHost(cmd, cfg)
+			if err != nil {
+				return err
+			}
+		}
+		host, err := platform.NormalizeHost(requested)
 		if err != nil {
 			return err
 		}
-		entry, ok := cfg.GetPlatformHost(host)
+		_, ok := cfg.GetPlatformHost(host)
 		if !ok {
 			return fmt.Errorf("not logged in to %s", host)
 		}
 		var status string
-		if platformLogoutLocal {
-			if err := clearPlatformLogin(cfg, host, entry.AccountID); err != nil {
-				return err
-			}
-			status = "local_only"
-		} else {
-			status, err = revokePlatformLogin(ctx, cfg, host, entry.AccountID)
-		}
+		err = withSavedHost(ctx, cfg, host, func(latest *config.Config, current *config.PlatformHost) error {
+			return latest.WithPlatformRefreshLock(ctx, host, current.AccountID, func() error {
+				if platformLogoutLocal {
+					status = "local_only"
+					return clearPlatformLogin(latest, host, current.AccountID)
+				}
+				var revokeErr error
+				status, revokeErr = revokePlatformLogin(ctx, latest, host, current.AccountID)
+				return revokeErr
+			})
+		})
 		if err != nil {
 			return fmt.Errorf("%w\n%s", err, localLogoutHint(host))
 		}
 		if format == output.FormatJSON {
 			return writeAutomationEnvelope(cmd, "logout", map[string]string{"host": host, "status": status})
+		}
+		for _, r := range savedHostRows(cfg) {
+			out.Info("Still signed in: %s", r.label())
+		}
+		if cfg.Platform.DefaultHost == "" && len(savedHostRows(cfg)) > 0 {
+			out.Info("Choose an active host with whodb use.")
 		}
 		if status == "local_only" {
 			out.Success("Removed local credentials for %s; hosted session was not revoked", host)
@@ -345,12 +386,6 @@ var whoamiCmd = &cobra.Command{
 		user, err := session.Client.Me(ctx)
 		if err != nil {
 			return err
-		}
-		if !session.Automation {
-			updatePlatformHostUser(session.Config, &session.Host, user)
-			if err := session.Config.Save(); err != nil {
-				return err
-			}
 		}
 
 		data := whoamiOutput{
@@ -398,7 +433,7 @@ var manifestCmd = &cobra.Command{
 
 		manifest := manifestFromCache(session.Host.Manifest)
 		if manifestRefresh || manifest == nil {
-			manifest, err = refreshPlatformManifest(ctx, session.Config, &session.Host, session.Client)
+			manifest, err = refreshPlatformManifest(ctx, &session.Host, session.Client)
 			if err != nil {
 				return err
 			}
@@ -434,6 +469,22 @@ var statusCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
+		all, _ := cmd.Flags().GetBool("all")
+		if all {
+			cfg, err := config.LoadConfigWithoutSecrets()
+			if err != nil {
+				return err
+			}
+			rows := savedHostRows(cfg)
+			if format == output.FormatJSON {
+				return writeCommandJSON(cmd, rows)
+			}
+			table := [][]any{}
+			for _, r := range rows {
+				table = append(table, []any{r.Host, r.Account, r.Org, r.Project, r.Active})
+			}
+			return newCommandOutput(cmd, format, platformQuiet).WriteQueryResult(tableResult([]string{"host", "account", "org", "project", "saved_default"}, table))
+		}
 		session, err := loadPlatformSession(ctx, platformHost)
 		if err != nil {
 			return err
@@ -449,7 +500,6 @@ var statusCmd = &cobra.Command{
 			}
 			return newCommandOutput(cmd, format, platformQuiet).WriteQueryResult(tableResult([]string{"host", "authentication", "account_id", "org_id", "project_id"}, [][]any{{session.Host.URL, "api_key", user.ID, session.Host.DefaultOrgID, session.Host.DefaultProjectID}}))
 		}
-		updatePlatformHostUser(session.Config, &session.Host, user)
 
 		orgs, err := session.Client.Organizations(ctx)
 		if err != nil {
@@ -469,10 +519,6 @@ var statusCmd = &cobra.Command{
 		}
 		manifest := manifestFromCache(session.Host.Manifest)
 		data := platformStatusFor(session.Host, user, selection.Orgs, projects, manifest)
-		session.Config.UpsertPlatformHost(session.Host)
-		if err := session.Config.Save(); err != nil {
-			return err
-		}
 		if format == output.FormatJSON {
 			return writeCommandJSON(cmd, data)
 		}
@@ -686,11 +732,16 @@ var projectsRenameCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		if session.Host.DefaultProjectID == project.ID {
-			session.Host.DefaultProjectName = strings.TrimSpace(projectName)
-			session.Config.UpsertPlatformHost(session.Host)
-			if err := session.Config.Save(); err != nil {
-				return err
+		if !session.Automation {
+			err := withSavedHost(ctx, session.Config, session.Host.URL, func(latest *config.Config, saved *config.PlatformHost) error {
+				if saved == nil || saved.DefaultProjectID != project.ID {
+					return nil
+				}
+				saved.DefaultProjectName = strings.TrimSpace(projectName)
+				return latest.SavePlatform()
+			})
+			if err != nil {
+				return fmt.Errorf("project changed on the server, but updating the saved selection failed: %w", err)
 			}
 		}
 		if format == output.FormatJSON {
@@ -740,12 +791,16 @@ var projectsDeleteCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		if session.Host.DefaultProjectID == project.ID {
-			session.Host.DefaultProjectID = ""
-			session.Host.DefaultProjectName = ""
-			session.Config.UpsertPlatformHost(session.Host)
-			if err := session.Config.Save(); err != nil {
-				return err
+		if !session.Automation {
+			err := withSavedHost(ctx, session.Config, session.Host.URL, func(latest *config.Config, saved *config.PlatformHost) error {
+				if saved == nil || saved.DefaultProjectID != project.ID {
+					return nil
+				}
+				saved.DefaultProjectID, saved.DefaultProjectName = "", ""
+				return latest.SavePlatform()
+			})
+			if err != nil {
+				return fmt.Errorf("project changed on the server, but updating the saved selection failed: %w", err)
 			}
 		}
 		if format == output.FormatJSON {
@@ -1213,25 +1268,82 @@ var sourcesRowsCmd = &cobra.Command{
 
 var useCmd = &cobra.Command{
 	Use:           "use",
-	Short:         "Select the default hosted WhoDB organization and project",
+	Short:         "Switch saved host or select its organization and project",
 	SilenceUsage:  true,
 	SilenceErrors: true,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		if strings.TrimSpace(useOrg) == "" || strings.TrimSpace(useProject) == "" {
-			return fmt.Errorf("--org and --project are required")
+		if err := personalSettingsOnly(cmd); err != nil {
+			return err
 		}
-		ctx := context.Background()
 		format, err := output.ParseFormat(platformFormat)
 		if err != nil {
 			return err
 		}
+		requested := platformHost
+		if (useOrg == "") != (useProject == "") {
+			return fmt.Errorf("provide --org and --project together")
+		}
+		if useOrg == "" {
+			cfg, err := config.LoadConfigWithoutSecrets()
+			if err != nil {
+				return err
+			}
+			if requested == "" {
+				requested, err = pickHost(cmd, cfg, "Select a saved host")
+				if err != nil {
+					return err
+				}
+			}
+			requested, err = platform.NormalizeHost(requested)
+			if err != nil {
+				return err
+			}
+			entry, ok := cfg.GetPlatformHost(requested)
+			if !ok || entry.AccountID == "" {
+				return fmt.Errorf("not signed in to %s", requested)
+			}
+			if platformHost != "" || (entry.DefaultOrgID != "" && entry.DefaultProjectID != "") || !interactiveInput(cmd) {
+				if err := withSavedHost(cmd.Context(), cfg, requested, func(latest *config.Config, host *config.PlatformHost) error {
+					latest.SetDefaultPlatformHost(requested)
+					entry = host
+					return latest.SavePlatform()
+				}); err != nil {
+					return err
+				}
+				if format == output.FormatJSON {
+					return writeAutomationEnvelope(cmd, "use", map[string]string{"host": requested, "org": entry.DefaultOrgName, "project": entry.DefaultProjectName, "orgId": entry.DefaultOrgID, "projectId": entry.DefaultProjectID})
+				}
+				if !platformQuiet {
+					fmt.Fprintln(cmd.ErrOrStderr(), "Selected", requested)
+					showShellOverrides(cmd)
+				}
+				return nil
+			}
+		}
+		ctx := context.Background()
 		quiet := platformQuiet || format == output.FormatJSON
 		out := newCommandOutput(cmd, format, quiet)
-		session, err := loadPlatformSession(ctx, platformHost)
+		session, err := loadScopedPlatformSession(ctx, requested, false)
 		if err != nil {
 			return err
 		}
-		org, err := resolveOrganization(ctx, session.Client, session.Host, useOrg)
+		orgValue, projectValue := useOrg, useProject
+		if orgValue == "" {
+			orgs, err := session.Client.Organizations(ctx)
+			if err != nil {
+				return err
+			}
+			labels := []string{}
+			for _, o := range orgs {
+				labels = append(labels, o.Name+" ("+o.ID+")")
+			}
+			i, err := pickTarget(cmd, "Select organization", "provide --org and --project", labels)
+			if err != nil {
+				return err
+			}
+			orgValue = orgs[i].ID
+		}
+		org, err := resolveOrganization(ctx, session.Client, session.Host, orgValue)
 		if err != nil {
 			return err
 		}
@@ -1239,18 +1351,27 @@ var useCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		project, err := resolveProject(projects, useProject, org.Name)
+		if projectValue == "" {
+			labels := []string{}
+			for _, p := range projects {
+				labels = append(labels, p.Name+" ("+p.ID+")")
+			}
+			i, err := pickTarget(cmd, "Select project", "provide --org and --project", labels)
+			if err != nil {
+				return err
+			}
+			projectValue = projects[i].ID
+		}
+		project, err := resolveProject(projects, projectValue, org.Name)
 		if err != nil {
 			return err
 		}
-		session.Host.DefaultOrgID = org.ID
-		session.Host.DefaultOrgName = org.Name
-		session.Host.DefaultProjectID = project.ID
-		session.Host.DefaultProjectName = project.Name
-		session.Client.SetWorkspaceContext(org.ID, project.ID)
-		session.Config.UpsertPlatformHost(session.Host)
-		session.Config.SetDefaultPlatformHost(session.Host.URL)
-		if err := session.Config.Save(); err != nil {
+		if err := withSavedHost(ctx, session.Config, session.Host.URL, func(latest *config.Config, host *config.PlatformHost) error {
+			host.DefaultOrgID, host.DefaultOrgName = org.ID, org.Name
+			host.DefaultProjectID, host.DefaultProjectName = project.ID, project.Name
+			latest.SetDefaultPlatformHost(host.URL)
+			return latest.SavePlatform()
+		}); err != nil {
 			return err
 		}
 		data := map[string]string{
@@ -1264,6 +1385,9 @@ var useCmd = &cobra.Command{
 			return writeAutomationEnvelope(cmd, "use", data)
 		}
 		out.Success("Using %s / %s on %s", org.Name, project.Name, session.Host.URL)
+		if !quiet {
+			showShellOverrides(cmd)
+		}
 		return nil
 	},
 }
@@ -1320,7 +1444,7 @@ var workspaceClearCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		cfg, err := config.LoadConfig()
+		cfg, err := config.LoadConfigWithoutSecrets()
 		if err != nil {
 			return fmt.Errorf("cannot load config: %w", err)
 		}
@@ -1332,12 +1456,11 @@ var workspaceClearCmd = &cobra.Command{
 		if !ok {
 			return fmt.Errorf("not signed in to %s", hostURL)
 		}
-		host.DefaultOrgID = ""
-		host.DefaultOrgName = ""
-		host.DefaultProjectID = ""
-		host.DefaultProjectName = ""
-		cfg.UpsertPlatformHost(*host)
-		if err := cfg.Save(); err != nil {
+		if err := withSavedHost(cmd.Context(), cfg, hostURL, func(latest *config.Config, host *config.PlatformHost) error {
+			host.DefaultOrgID, host.DefaultOrgName = "", ""
+			host.DefaultProjectID, host.DefaultProjectName = "", ""
+			return latest.SavePlatform()
+		}); err != nil {
 			return err
 		}
 		if format == output.FormatJSON {
@@ -1348,17 +1471,14 @@ var workspaceClearCmd = &cobra.Command{
 	},
 }
 
-var workspaceSwitchCmd = &cobra.Command{
-	Use:           "switch",
-	Short:         "Select the default hosted WhoDB organization and project",
-	SilenceUsage:  true,
-	SilenceErrors: true,
-	RunE: func(cmd *cobra.Command, args []string) error {
-		return useCmd.RunE(cmd, args)
-	},
-}
-
 func init() {
+	statusCmd.Flags().Bool("all", false, "list all saved accounts and workspaces offline")
+	for _, c := range []*cobra.Command{loginCmd, logoutCmd, workspaceClearCmd} {
+		c.PreRunE = func(cmd *cobra.Command, _ []string) error { return personalSettingsOnly(cmd) }
+	}
+	for _, c := range []*cobra.Command{useCmd, workspaceClearCmd, loginCmd, statusCmd, whoamiCmd} {
+		c.Args = cobra.NoArgs
+	}
 	rootCmd.AddCommand(loginCmd)
 	rootCmd.AddCommand(logoutCmd)
 	rootCmd.AddCommand(whoamiCmd)
@@ -1381,26 +1501,30 @@ func init() {
 	rootCmd.AddCommand(foldersCmd)
 	rootCmd.AddCommand(resourcesCmd)
 	rootCmd.AddCommand(newBackupsCommand())
-	rootCmd.AddCommand(backupProjectCmd)
-	rootCmd.AddCommand(restoreProjectCmd)
-	rootCmd.AddCommand(cloneProjectCmd)
 	rootCmd.AddCommand(serviceAccountsCmd)
 	rootCmd.AddCommand(useCmd)
 	rootCmd.AddCommand(workspaceCmd)
 
-	for _, command := range []*cobra.Command{loginCmd, logoutCmd, whoamiCmd, manifestCmd, statusCmd, capabilitiesCmd, orgsCmd, projectsCmd, sourcesCmd, secretsCmd, aiProvidersCmd, ontologiesCmd, datasetsCmd, lineageCmd, transformsCmd, functionsCmd, appsCmd, packagesCmd, filesCmd, foldersCmd, resourcesCmd, backupProjectCmd, restoreProjectCmd, cloneProjectCmd, serviceAccountsCmd, useCmd, workspaceCmd} {
-		command.PersistentFlags().StringVar(&platformHost, "host", "", "hosted WhoDB URL (default app.whodb.com)")
+	for _, command := range []*cobra.Command{loginCmd, logoutCmd, whoamiCmd, manifestCmd, statusCmd, capabilitiesCmd, orgsCmd, projectsCmd, sourcesCmd, secretsCmd, aiProvidersCmd, ontologiesCmd, datasetsCmd, lineageCmd, transformsCmd, functionsCmd, appsCmd, packagesCmd, filesCmd, foldersCmd, resourcesCmd, serviceAccountsCmd, useCmd, workspaceCmd} {
+		command.PersistentFlags().StringVar(&platformHost, "host", "", "hosted WhoDB URL (defaults to the shell or saved host)")
 		command.PersistentFlags().StringVarP(&platformFormat, "format", "f", "auto", "output format: auto, table, plain, json, ndjson, csv")
 		command.PersistentFlags().BoolVarP(&platformQuiet, "quiet", "q", false, "suppress informational messages")
-		command.RegisterFlagCompletionFunc("format", completeOutputFormats)
+		if command == logoutCmd {
+			command.PersistentFlags().Lookup("format").Usage = "output format: auto, table, plain, json"
+			command.RegisterFlagCompletionFunc("format", cobra.FixedCompletions([]string{"auto", "table", "plain", "json"}, cobra.ShellCompDirectiveNoFileComp))
+		} else {
+			command.RegisterFlagCompletionFunc("format", completeOutputFormats)
+		}
+		command.RegisterFlagCompletionFunc("host", completeSavedHosts)
 	}
 
 	loginCmd.Flags().BoolVar(&platformNoBrowser, "no-browser", false, "sign in with a device code without opening a browser")
+	loginCmd.Flags().Bool("activate", true, "make this the active host after signing in")
 	loginCmd.Flags().BoolVarP(&platformLoginYes, "yes", "y", false, "replace an existing hosted WhoDB login without prompting")
 	logoutCmd.Flags().BoolVar(&platformLogoutLocal, "local", false, "remove local hosted WhoDB credentials without revoking the hosted session")
 	manifestCmd.Flags().BoolVar(&manifestRefresh, "refresh", false, "fetch and cache the current hosted platform manifest")
 	orgsCmd.AddCommand(orgsListCmd)
-	projectsCmd.AddCommand(projectsListCmd, projectsCreateCmd, projectsRenameCmd, projectsDeleteCmd)
+	projectsCmd.AddCommand(projectsExportCmd, projectsImportCmd, projectsCloneCmd, projectsListCmd, projectsCreateCmd, projectsRenameCmd, projectsDeleteCmd)
 	projectsListCmd.Flags().StringVar(&projectsOrg, "org", "", "organization id, slug, or name (defaults to selected organization)")
 	for _, command := range []*cobra.Command{projectsCreateCmd, projectsRenameCmd, projectsDeleteCmd} {
 		command.Flags().StringVar(&projectsOrg, "org", "", "organization id, slug, or name (defaults to selected organization)")
@@ -1441,30 +1565,28 @@ func init() {
 	registerPlatformPackageCommands()
 	useCmd.Flags().StringVar(&useOrg, "org", "", "organization id, slug, or name")
 	useCmd.Flags().StringVar(&useProject, "project", "", "project id, slug, or name")
-	workspaceCmd.AddCommand(workspaceShowCmd, workspaceClearCmd, workspaceSwitchCmd)
-	workspaceSwitchCmd.Flags().StringVar(&useOrg, "org", "", "organization id, slug, or name")
-	workspaceSwitchCmd.Flags().StringVar(&useProject, "project", "", "project id, slug, or name")
-	for _, command := range []*cobra.Command{backupProjectCmd, restoreProjectCmd, cloneProjectCmd} {
+	workspaceCmd.AddCommand(workspaceShowCmd, workspaceClearCmd)
+	for _, command := range []*cobra.Command{projectsExportCmd, projectsImportCmd, projectsCloneCmd} {
 		command.Flags().StringVar(&platformResourceOrg, "org", "", "source organization id, slug, or name (defaults to selected organization)")
 		command.Flags().StringVar(&platformResourceProject, "project", "", "source project id, slug, or name (defaults to selected project)")
 	}
-	backupProjectCmd.Flags().StringVar(&platformExportOutPath, "out", "", "destination path; omitted writes JSON to stdout")
-	backupProjectCmd.Flags().BoolVar(&platformBundleIncludeFiles, "include-files", false, "include previewable uploaded file content in the bundle")
-	backupProjectCmd.Flags().IntVar(&platformBundleMaxFileBytes, "max-file-bytes", 1<<20, "maximum bytes to include per uploaded file when --include-files is set")
-	restoreProjectCmd.Flags().StringVar(&platformBundlePath, "file", "", "project bundle JSON file")
-	restoreProjectCmd.Flags().BoolVar(&platformImportDryRun, "dry-run", false, "show the import plan without writing")
-	restoreProjectCmd.Flags().StringVar(&platformBundlePrefix, "prefix", "", "prefix added to imported resource names")
-	restoreProjectCmd.Flags().BoolVar(&platformRenameConflicts, "rename-conflicts", false, "create unique names for resources that conflict with existing resources")
-	restoreProjectCmd.Flags().BoolVar(&platformOverwriteConflicts, "overwrite-conflicts", false, "update resources that conflict with existing resources")
-	restoreProjectCmd.Flags().BoolVarP(&platformWriteYes, "yes", "y", false, "run the restore without prompting")
-	cloneProjectCmd.Flags().StringVar(&platformBundleToOrg, "to-org", "", "target organization id, slug, or name (defaults to selected organization)")
-	cloneProjectCmd.Flags().StringVar(&platformBundleToProject, "to-project", "", "target project id, slug, or name")
-	cloneProjectCmd.Flags().StringVar(&platformBundlePrefix, "prefix", "", "prefix added to cloned resource names")
-	cloneProjectCmd.Flags().BoolVar(&platformRenameConflicts, "rename-conflicts", false, "create unique names for resources that conflict with existing resources")
-	cloneProjectCmd.Flags().BoolVar(&platformOverwriteConflicts, "overwrite-conflicts", false, "update resources that conflict with existing resources")
-	cloneProjectCmd.Flags().BoolVar(&platformBundleIncludeFiles, "include-files", false, "include previewable uploaded file content in the bundle")
-	cloneProjectCmd.Flags().IntVar(&platformBundleMaxFileBytes, "max-file-bytes", 1<<20, "maximum bytes to include per uploaded file when --include-files is set")
-	cloneProjectCmd.Flags().BoolVarP(&platformWriteYes, "yes", "y", false, "run the clone without first printing the plan")
+	projectsExportCmd.Flags().StringVar(&platformExportOutPath, "out", "", "destination path; omitted writes JSON to stdout")
+	projectsExportCmd.Flags().BoolVar(&platformBundleIncludeFiles, "include-files", false, "include previewable uploaded file content in the bundle")
+	projectsExportCmd.Flags().IntVar(&platformBundleMaxFileBytes, "max-file-bytes", 1<<20, "maximum bytes to include per uploaded file when --include-files is set")
+	projectsImportCmd.Flags().StringVar(&platformBundlePath, "file", "", "project bundle JSON file")
+	projectsImportCmd.Flags().BoolVar(&platformImportDryRun, "dry-run", false, "show the import plan without writing")
+	projectsImportCmd.Flags().StringVar(&platformBundlePrefix, "prefix", "", "prefix added to imported resource names")
+	projectsImportCmd.Flags().BoolVar(&platformRenameConflicts, "rename-conflicts", false, "create unique names for resources that conflict with existing resources")
+	projectsImportCmd.Flags().BoolVar(&platformOverwriteConflicts, "overwrite-conflicts", false, "update resources that conflict with existing resources")
+	projectsImportCmd.Flags().BoolVarP(&platformWriteYes, "yes", "y", false, "apply the bundle import plan")
+	projectsCloneCmd.Flags().StringVar(&platformBundleToOrg, "to-org", "", "target organization id, slug, or name (defaults to selected organization)")
+	projectsCloneCmd.Flags().StringVar(&platformBundleToProject, "to-project", "", "target project id, slug, or name")
+	projectsCloneCmd.Flags().StringVar(&platformBundlePrefix, "prefix", "", "prefix added to cloned resource names")
+	projectsCloneCmd.Flags().BoolVar(&platformRenameConflicts, "rename-conflicts", false, "create unique names for resources that conflict with existing resources")
+	projectsCloneCmd.Flags().BoolVar(&platformOverwriteConflicts, "overwrite-conflicts", false, "update resources that conflict with existing resources")
+	projectsCloneCmd.Flags().BoolVar(&platformBundleIncludeFiles, "include-files", false, "include previewable uploaded file content in the bundle")
+	projectsCloneCmd.Flags().IntVar(&platformBundleMaxFileBytes, "max-file-bytes", 1<<20, "maximum bytes to include per uploaded file when --include-files is set")
+	projectsCloneCmd.Flags().BoolVarP(&platformWriteYes, "yes", "y", false, "run the clone without first printing the plan")
 }
 
 func registerSourceInputFlags(command *cobra.Command, includeName bool, includeType bool) {
@@ -1485,6 +1607,10 @@ func registerSourceInputFlags(command *cobra.Command, includeName bool, includeT
 }
 
 func loadPlatformSession(ctx context.Context, hostFlag string) (*platformSession, error) {
+	return loadScopedPlatformSession(ctx, hostFlag, true)
+}
+
+func loadScopedPlatformSession(ctx context.Context, hostFlag string, shellWorkspace bool) (*platformSession, error) {
 	client, scope, err := platform.AutomationClient(hostFlag)
 	if err != nil {
 		return nil, err
@@ -1498,7 +1624,7 @@ func loadPlatformSession(ctx context.Context, hostFlag string) (*platformSession
 			URL: scope.Host, DefaultOrgID: scope.Org, DefaultProjectID: scope.Project,
 		}, Client: client}, nil
 	}
-	cfg, err := config.LoadConfig()
+	cfg, err := config.LoadConfigWithoutSecrets()
 	if err != nil {
 		return nil, fmt.Errorf("cannot load config: %w", err)
 	}
@@ -1518,21 +1644,20 @@ func loadPlatformSession(ctx context.Context, hostFlag string) (*platformSession
 	if err != nil {
 		return nil, err
 	}
-	attachPlatformManifestRefresher(cfg, entry, client)
+	entry.ReadManifestCache()
+	attachPlatformManifestRefresher(entry, client)
 	if manifest, verified := resolveCachedPlatformManifest(ctx, client, entry.Manifest); manifest != nil {
 		client.SetPlatformManifest(manifest)
 		if verified {
 			// Remember the check so the following commands skip the version query.
-			cfg.UpsertPlatformHost(*entry)
-			_ = cfg.Save()
+			_ = entry.WriteManifestCache()
 		}
 	} else if manifest := fetchPlatformManifest(ctx, client); manifest != nil {
 		client.SetPlatformManifest(manifest)
 		if err := storePlatformManifest(entry, manifest); err != nil {
 			return nil, err
 		}
-		cfg.UpsertPlatformHost(*entry)
-		if err := cfg.Save(); err != nil {
+		if err := entry.WriteManifestCache(); err != nil {
 			return nil, err
 		}
 	}
@@ -1541,6 +1666,9 @@ func loadPlatformSession(ctx context.Context, hostFlag string) (*platformSession
 		Config: cfg,
 		Host:   *entry,
 		Client: client,
+	}
+	if !shellWorkspace {
+		return session, nil
 	}
 	scope = platform.SessionScopeFromEnvironment()
 	if err := scope.Validate(); err != nil {
@@ -1560,13 +1688,13 @@ func loadPlatformSession(ctx context.Context, hostFlag string) (*platformSession
 	return session, nil
 }
 
-func attachPlatformManifestRefresher(cfg *config.Config, host *config.PlatformHost, client *platform.Client) {
+func attachPlatformManifestRefresher(host *config.PlatformHost, client *platform.Client) {
 	client.SetManifestRefresher(func(ctx context.Context, refreshedClient *platform.Client) (*platform.PlatformManifest, error) {
-		return refreshPlatformManifest(ctx, cfg, host, refreshedClient)
+		return refreshPlatformManifest(ctx, host, refreshedClient)
 	})
 }
 
-func refreshPlatformManifest(ctx context.Context, cfg *config.Config, host *config.PlatformHost, client *platform.Client) (*platform.PlatformManifest, error) {
+func refreshPlatformManifest(ctx context.Context, host *config.PlatformHost, client *platform.Client) (*platform.PlatformManifest, error) {
 	manifest, err := client.PlatformManifest(ctx)
 	if err != nil {
 		return nil, err
@@ -1579,8 +1707,7 @@ func refreshPlatformManifest(ctx context.Context, cfg *config.Config, host *conf
 	if host.AccountID == "" {
 		return manifest, nil
 	}
-	cfg.UpsertPlatformHost(*host)
-	if err := cfg.Save(); err != nil {
+	if err := host.WriteManifestCache(); err != nil {
 		return nil, err
 	}
 	return manifest, nil
@@ -1593,16 +1720,11 @@ func resolvePlatformHost(cfg *config.Config, hostFlag string) (string, error) {
 	if host := platform.SessionScopeFromEnvironment().Host; host != "" {
 		return platform.NormalizeHost(host)
 	}
-	if cfg != nil && strings.TrimSpace(cfg.Platform.DefaultHost) != "" {
-		return platform.NormalizeHost(cfg.Platform.DefaultHost)
+	host, err := cfg.SelectedPlatformHost()
+	if err != nil {
+		return "", err
 	}
-	return platform.NormalizeHost(platform.DefaultHost)
-}
-
-func updatePlatformHostUser(cfg *config.Config, host *config.PlatformHost, user *platform.User) {
-	host.AccountID = user.ID
-	host.Email = user.Email
-	cfg.UpsertPlatformHost(*host)
+	return platform.NormalizeHost(host)
 }
 
 func fetchPlatformManifest(ctx context.Context, client *platform.Client) *platform.PlatformManifest {
@@ -1896,7 +2018,7 @@ func confirmPlatformLoginReplacement(out io.Writer, existingHosts []config.Platf
 			fmt.Fprintf(out, "  - %s as %s\n", host.URL, account)
 		}
 	}
-	fmt.Fprint(out, "Continuing will log out the existing session before signing in. Proceed? [y/N]: ")
+	fmt.Fprint(out, "Replace the saved login after successful sign-in? [y/N]: ")
 
 	reader := bufio.NewReader(os.Stdin)
 	response, err := reader.ReadString('\n')
@@ -1940,26 +2062,19 @@ func revokePlatformLogin(ctx context.Context, cfg *config.Config, host, accountI
 	return "revoked", nil
 }
 
-func replacePlatformLogin(ctx context.Context, cfg *config.Config, host, accountID string) (string, error) {
-	status, err := revokePlatformLogin(ctx, cfg, host, accountID)
-	if err == nil {
-		return status, nil
-	}
-	if !config.IsKeyringNotFound(err) {
-		return "", err
-	}
-	if err := clearPlatformLogin(cfg, host, accountID); err != nil {
-		return "", err
-	}
-	return "local_only", nil
-}
-
 func clearPlatformLogin(cfg *config.Config, host, accountID string) error {
 	if err := cfg.DeletePlatformRefreshToken(host, accountID); err != nil {
 		return err
 	}
 	cfg.RemovePlatformHost(host)
-	return cfg.Save()
+	if err := cfg.SavePlatform(); err != nil {
+		return err
+	}
+	former := config.PlatformHost{URL: host, AccountID: accountID}
+	if err := former.RemoveManifestCache(); err != nil {
+		return fmt.Errorf("signed out, but removing cached host metadata failed: %w", err)
+	}
+	return nil
 }
 
 func localLogoutHint(host string) string {

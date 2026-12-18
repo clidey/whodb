@@ -16,7 +16,12 @@
 
 package redis
 
-import "testing"
+import (
+	"strings"
+	"testing"
+
+	"github.com/clidey/whodb/core/src/engine"
+)
 
 func TestTokenizeRedisCommand(t *testing.T) {
 	tests := []struct {
@@ -87,5 +92,31 @@ func TestFormatRedisRawResultCollections(t *testing.T) {
 	emptyResult := formatRedisRawResult("KEYS", []any{})
 	if len(emptyResult.Rows) != 0 || emptyResult.TotalCount != 0 {
 		t.Fatalf("expected empty row result, got %#v", emptyResult)
+	}
+}
+
+func TestRawExecuteProtectsCredentialsBeforeConnecting(t *testing.T) {
+	// An invalid database makes the connection path fail locally, without a network call.
+	for _, tc := range []struct {
+		command               string
+		allowSecrets, blocked bool
+	}{
+		{"CONFIG GET timeout", false, true},
+		{"  cOnFiG\tHELP", false, true},
+		{`"CONFIG" GET timeout`, false, true},
+		{"CONFIG GET timeout", true, false},
+		{"ACL LIST", false, true},
+		{"  aCl\tGETUSER default", false, true},
+		{`"ACL" WHOAMI`, false, true},
+		{"ACL WHOAMI", true, false},
+		{"GET ACL", false, false},
+		{"GET CONFIG", false, false},
+		{"PING", false, false},
+	} {
+		cfg := engine.NewPluginConfig(&engine.Credentials{Database: "invalid", AllowSecretAccess: tc.allowSecrets})
+		rows, err := (&RedisPlugin{}).RawExecute(cfg, tc.command)
+		if rows != nil || err == nil || strings.Contains(err.Error(), "requires a connection opened with your own credentials") != tc.blocked {
+			t.Errorf("command %q, allowSecrets=%t: unexpected result, error %v", tc.command, tc.allowSecrets, err)
+		}
 	}
 }

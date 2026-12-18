@@ -105,11 +105,47 @@ func recipeForGoal(goal string) PlatformWorkflowRecipeOutput {
 }
 
 // HandlePlatformWorkflowRecipe returns a deterministic recipe without contacting the hosted platform.
-func HandlePlatformWorkflowRecipe(_ context.Context, _ *mcp.CallToolRequest, input PlatformWorkflowRecipeInput) (*mcp.CallToolResult, PlatformWorkflowRecipeOutput, error) {
+func HandlePlatformWorkflowRecipe(ctx context.Context, _ *mcp.CallToolRequest, input PlatformWorkflowRecipeInput) (*mcp.CallToolResult, PlatformWorkflowRecipeOutput, error) {
 	if strings.TrimSpace(input.Goal) == "" {
 		return nil, PlatformWorkflowRecipeOutput{Warnings: []string{"goal is required"}}, nil
 	}
-	return nil, recipeForGoal(input.Goal), nil
+	recipe := recipeForGoal(input.Goal)
+	if catalog, ok := ctx.Value(platformCatalogKey{}).(map[string]platformToolGuideTool); ok {
+		recipe.ReadFirst = filterPlatformToolNames(recipe.ReadFirst, catalog)
+		recipe.VerifyWith = filterPlatformToolNames(recipe.VerifyWith, catalog)
+		steps := []PlatformRecipeStep{}
+		for _, step := range recipe.Steps {
+			step.ReadTools = filterPlatformToolNames(step.ReadTools, catalog)
+			requiredWrite := len(step.WriteTools) > 0
+			step.WriteTools = filterPlatformToolNames(step.WriteTools, catalog)
+			step.VerifyTools = filterPlatformToolNames(step.VerifyTools, catalog)
+			if requiredWrite && len(step.WriteTools) == 0 || len(step.ReadTools)+len(step.VerifyTools)+len(step.WriteTools) == 0 {
+				recipe.Warnings = append(recipe.Warnings, "The active catalog cannot perform the "+step.Name+" step.")
+				continue
+			}
+			if !guidanceInCatalog(step.Objective, catalog) {
+				step.Objective = "Use the available tools for this step."
+			}
+			notes := []string{}
+			for _, note := range step.Notes {
+				if guidanceInCatalog(note, catalog) {
+					notes = append(notes, note)
+				}
+			}
+			step.Notes = notes
+			step.Order = len(steps) + 1
+			steps = append(steps, step)
+		}
+		recipe.Steps = steps
+		if len(recipe.Warnings) > 0 {
+			recovery := "Inspect tool_profile, enabled_tools, disabled_tools and write_mode in whodb mcp setup, review changes and reconnect."
+			if hasPlatformRuntime(ctx) {
+				recovery = "Check the scopes granted to the hosted connection and reconnect after an authorized change. Local-only steps require a local MCP connection."
+			}
+			recipe.Warnings = append(recipe.Warnings, recovery)
+		}
+	}
+	return nil, recipe, nil
 }
 
 func platformWorkflowRecipeToolDefinition() *mcp.Tool {

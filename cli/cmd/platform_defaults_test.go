@@ -85,7 +85,7 @@ func TestPlatformLandingWithoutLogin(t *testing.T) {
 	if err := showPlatformLanding(rootCmd); err != nil {
 		t.Fatal(err)
 	}
-	for _, expected := range []string{"No saved login", "whodb login", "whodb --tui", "whodb setup"} {
+	for _, expected := range []string{"No saved login", "whodb login", "whodb --tui", "whodb mcp setup"} {
 		if !strings.Contains(output.String(), expected) {
 			t.Errorf("missing %q in %s", expected, output.String())
 		}

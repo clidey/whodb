@@ -335,6 +335,13 @@ func (a *App) MaximizeWindow() {
 	runtime.WindowToggleMaximise(a.ctx)
 }
 
+func (a *App) documentationURL() string {
+	if a.edition == "ee" {
+		return "https://docs.whodb.com/"
+	}
+	return "https://docs.whodb.com/community/"
+}
+
 // ShowAboutDialog shows an About dialog with app information
 func (a *App) ShowAboutDialog() {
 	version := "Community Edition"
@@ -354,10 +361,11 @@ All rights reserved.
 
 Website: https://whodb.com
 GitHub: https://github.com/clidey/whodb
-Documentation: https://docs.whodb.com`,
+Documentation: %s`,
 		version,
 		goruntime.GOOS,
-		goruntime.GOARCH)
+		goruntime.GOARCH,
+		a.documentationURL())
 
 	title := "About WhoDB Community"
 	if a.edition == "ee" {
@@ -432,7 +440,7 @@ func (a *App) SetupApplicationMenu() {
 	// Help Menu
 	helpMenu := appMenu.AddSubmenu("Help")
 	helpMenu.AddText("Documentation", nil, func(_ *menu.CallbackData) {
-		a.OpenURL("https://docs.whodb.com")
+		a.OpenURL(a.documentationURL())
 	})
 	helpMenu.AddText("Report Issue", nil, func(_ *menu.CallbackData) {
 		a.OpenURL("https://github.com/clidey/whodb/issues")

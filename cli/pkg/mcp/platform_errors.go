@@ -9,9 +9,11 @@ package mcp
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net"
 	"net/http"
+	"regexp"
 	"strings"
 
 	platformapi "github.com/clidey/whodb/cli/internal/platform"
@@ -186,4 +188,45 @@ func normalizePlatformErrorOutput(output map[string]any, message string) {
 	if output["recovery"] == nil {
 		output["recovery"] = platformRecoveryAdvice(code, message)
 	}
+}
+
+// A server's catalog also defines which recovery actions its callers can take.
+var platformToolMention = regexp.MustCompile(`\bwhodb_platform_[a-z0-9_]+`)
+
+func filterPlatformRecovery(ctx context.Context, output map[string]any) {
+	catalog, ok := ctx.Value(platformCatalogKey{}).(map[string]platformToolGuideTool)
+	if !ok {
+		return
+	}
+	var names []string
+	data, _ := json.Marshal(output["suggested_tools"])
+	if json.Unmarshal(data, &names) == nil && len(names) > 0 {
+		output["suggested_tools"] = filterPlatformToolNames(names, catalog)
+	}
+	var advice PlatformRecoveryAdvice
+	data, _ = json.Marshal(output["recovery"])
+	if json.Unmarshal(data, &advice) != nil {
+		return
+	}
+	steps := []string{}
+	for _, step := range advice.NextSteps {
+		if hasPlatformRuntime(ctx) && strings.Contains(step, "whodb login") {
+			steps = append(steps, "Reconnect this hosted MCP entry and complete the client's OAuth sign-in.")
+			continue
+		}
+		if guidanceInCatalog(step, catalog) {
+			steps = append(steps, step)
+		}
+	}
+	advice.NextSteps = steps
+	output["recovery"] = advice
+}
+
+func guidanceInCatalog(text string, catalog map[string]platformToolGuideTool) bool {
+	for _, name := range platformToolMention.FindAllString(text, -1) {
+		if _, ok := catalog[name]; !ok {
+			return false
+		}
+	}
+	return true
 }

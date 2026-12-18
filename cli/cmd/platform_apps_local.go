@@ -8,6 +8,8 @@ package cmd
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -448,27 +450,39 @@ func publishAppFolder(ctx context.Context, session *platformSession, projectID s
 		OntologyIDs: writeIDs, ReadOnlyOntologyIDs: readOnlyIDs, FunctionIDs: functionIDs,
 		BindingsChanged: true, DraftOnly: draftOnly, DryRun: dryRun,
 	}
-	remoteFiles := []platformAppFile{}
+	// remoteByPath holds each remote file's content hash: publishing compares
+	// hashes, so a large app is not downloaded to work out what changed.
+	remoteByPath := map[string]string{}
 	if target != nil {
 		plan.Action = "update"
 		plan.AppID = target.ID
 		plan.BindingsChanged = !sameStrings(target.OntologyIDs, writeIDs) || !sameStrings(target.ReadOnlyOntologyIDs, readOnlyIDs) || !sameStrings(target.FunctionIDs, functionIDs)
-		data, err := session.Client.PlatformQuery(ctx, "AppFiles", map[string]any{"projectId": projectID, "appId": target.ID})
+		hashes, ok, err := session.Client.AppFileHashes(ctx, projectID, target.ID)
 		if err != nil {
 			return nil, err
 		}
-		if err := remarshalPlatformData(data, &remoteFiles); err != nil {
-			return nil, fmt.Errorf("decode app files: %w", err)
+		if ok {
+			for _, file := range hashes {
+				remoteByPath[file.Path] = file.Hash
+			}
+		} else {
+			remoteFiles := []platformAppFile{}
+			data, err := session.Client.PlatformQuery(ctx, "AppFiles", map[string]any{"projectId": projectID, "appId": target.ID})
+			if err != nil {
+				return nil, err
+			}
+			if err := remarshalPlatformData(data, &remoteFiles); err != nil {
+				return nil, fmt.Errorf("decode app files: %w", err)
+			}
+			for _, file := range remoteFiles {
+				remoteByPath[file.Path] = appFileContentHash(file.Content)
+			}
 		}
-	}
-	remoteByPath := make(map[string]string, len(remoteFiles))
-	for _, file := range remoteFiles {
-		remoteByPath[file.Path] = file.Content
 	}
 	localByPath := make(map[string]string, len(workspace.Files))
 	for _, file := range workspace.Files {
 		localByPath[file.Path] = file.Content
-		if remoteByPath[file.Path] != file.Content {
+		if remote, ok := remoteByPath[file.Path]; !ok || remote != appFileContentHash(file.Content) {
 			plan.UpsertPaths = append(plan.UpsertPaths, file.Path)
 		}
 	}
@@ -592,4 +606,10 @@ func resolveAppFolderBindings(ctx context.Context, client *platform.Client, proj
 		}
 	}
 	return writeIDs, readOnlyIDs, functionIDs, nil
+}
+
+// appFileContentHash is the hex SHA-256 the platform reports for a file.
+func appFileContentHash(content string) string {
+	sum := sha256.Sum256([]byte(content))
+	return hex.EncodeToString(sum[:])
 }

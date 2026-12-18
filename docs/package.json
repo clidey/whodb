@@ -6,11 +6,11 @@
     "dev": "dory dev",
     "check": "dory check",
     "build": "dory check && dory build && node scripts/check-build.mjs",
-    "build:pages": "node scripts/build-pages.mjs",
+    "build:pages": "pnpm build && node scripts/build-pages.mjs",
     "preview": "dory preview"
   },
   "devDependencies": {
-    "@clidey/dory": "1.17.0"
+    "@clidey/dory": "1.20.0"
   },
-  "packageManager": "pnpm@12.22.0"
+  "packageManager": "pnpm@12.26.0"
 }

@@ -45,42 +45,11 @@ var rootCmd = &cobra.Command{
 	Use:           "whodb",
 	Short:         "WhoDB platform and database command-line interface",
 	SilenceErrors: true,
-	Long: `WhoDB CLI connects to WhoDB platform hosts and provides database-only MCP tools.
+	Long: `Sign in with whodb login. List your saved hosts with whodb status --all,
+switch with whodb use, and sign out with whodb logout.
 
-Run whodb for saved platform status and next steps. Use whodb --tui for the
-interactive database interface, or whodb mcp serve to connect an AI assistant.
-Run whodb setup to enable platform tools, database-only tools, or both.
-Agents can start guided configuration with whodb setup inspect.
-
-Database interface features:
-  - Split-pane TUI layouts (Single, Explore, Query, Full) — Ctrl+L to cycle
-  - 8 color themes (Default, Monokai, Dracula, Nord, etc.) — Ctrl+T to cycle
-  - Multi-database support (PostgreSQL, MySQL, SQLite, MongoDB, Redis, ClickHouse, etc.)
-  - SQL editor with context-aware autocomplete, formatting (Ctrl+F), multi-tab buffers
-  - External editor support (Ctrl+O opens $EDITOR)
-  - ER diagram visualization (Ctrl+K) plus scriptable graph output (erd)
-  - EXPLAIN query plan viewer (Ctrl+X) plus CLI explain output (explain)
-  - Data import/export (CSV, Excel) — Ctrl+G for import wizard
-  - FK-aware mock data generation (mock-data) with dependency analysis
-  - Schema diff between saved connections in the TUI (Ctrl+V) and CLI (diff)
-  - Cloud provider discovery commands (cloud) when provider support is enabled
-  - Connect/save flows from discovered cloud resources (connect --discovered, connections add --from-discovered)
-  - Backend-generated query suggestions (suggestions + editor empty state)
-  - AI chat with streaming responses (OpenAI, Anthropic, Ollama, LM Studio)
-  - SSH tunnel support for remote databases
-  - SSL mode + certificate file support in commands and the TUI
-  - Docker container auto-detection
-  - Query bookmarks in the TUI (Ctrl+B) and CLI (bookmarks), history (Ctrl+H), command log (Ctrl+D)
-  - Nested WHERE builder with AND/OR grouping
-  - Connection profiles in the TUI (Ctrl+P) and CLI (profiles) — bundle connection + theme + settings
-  - Workspace restore — resumes your last reconnectable TUI session on startup
-  - Data quality audit with configurable thresholds (Ctrl+U)
-  - Agent capability manifest (agent schema), connection diagnostics (doctor), and built-in runbooks
-  - Bundled assistant skills and MCP integration installation (skills)
-  - Read-only mode (Ctrl+Y)
-  - JSON cell viewer, fish-style history suggestions
-
-Press ? in any view for keyboard shortcuts.`,
+Run whodb for your current target, whodb --tui for the database terminal,
+or whodb mcp setup to connect an assistant. See whodb guide for TUI shortcuts.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		profileName := viper.GetString("profile")
 		if profileName != "" {
@@ -204,19 +173,40 @@ func persistWorkspace(model tea.Model) error {
 }
 
 func init() {
-	cobra.OnInitialize(initConfig, initColorMode, initAnalytics, initClientName)
+	cobra.OnInitialize(initConfig, initColorMode, initClientName)
+	rootCmd.PersistentPreRun = func(cmd *cobra.Command, _ []string) {
+		if cmd.Name() == "validate" && cmd.Parent() != nil && cmd.Parent().Name() == "setup" {
+			return
+		}
+		if cmd == appsSyncPlanCmd && !appSyncApply {
+			return
+		}
+		for _, name := range []string{"dry-run", "preview"} {
+			if f := cmd.Flags().Lookup(name); f != nil && f.Value.String() == "true" {
+				return
+			}
+		}
+		if cmd.Name() == "__complete" {
+			return
+		}
+		// MCP has its own opt-in and flags. Do not create a CLI identity first.
+		if cmd == mcpServeCmd {
+			return
+		}
+		initAnalytics(cmd)
+	}
 
 	// Disable Cobra's default completion command; we provide our own with install support
 	rootCmd.CompletionOptions.DisableDefaultCmd = true
 
 	rootCmd.Flags().BoolVar(&startTUI, "tui", false, "open the interactive database terminal UI")
-	rootCmd.PersistentFlags().String("profile", "", "load a named connection profile")
+	rootCmd.Flags().String("profile", "", "load a named connection profile")
 	rootCmd.PersistentFlags().Bool("debug", false, "enable debug mode")
 	rootCmd.PersistentFlags().Bool("no-color", false, "disable colored output")
-	rootCmd.PersistentFlags().Bool("no-analytics", false, "disable anonymous usage analytics")
+	rootCmd.PersistentFlags().Bool("no-analytics", false, "disable optional usage analytics")
 	rootCmd.PersistentFlags().Bool("no-update-check", false, "disable update check notifications")
 
-	viper.BindPFlag("profile", rootCmd.PersistentFlags().Lookup("profile"))
+	viper.BindPFlag("profile", rootCmd.Flags().Lookup("profile"))
 	viper.BindPFlag("debug", rootCmd.PersistentFlags().Lookup("debug"))
 	viper.BindPFlag("no-color", rootCmd.PersistentFlags().Lookup("no-color"))
 	viper.BindPFlag("no-analytics", rootCmd.PersistentFlags().Lookup("no-analytics"))
@@ -231,7 +221,7 @@ func initClientName() {
 	platformapi.SetClientName("whodb-cli/" + version.Version)
 }
 
-func initAnalytics() {
+func initAnalytics(cmd *cobra.Command) {
 	// Skip analytics if disabled via flag or env
 	if shouldSkipStartupSideEffects() || viper.GetBool("no-analytics") || os.Getenv(identity.Current().AnalyticsDisabledEnv) == "true" {
 		return
@@ -241,22 +231,25 @@ func initAnalytics() {
 	_ = analytics.Initialize(version.Version)
 
 	// Track CLI startup with the command being run
-	analytics.TrackCLIStartup(context.Background(), startupCommandName())
+	analytics.TrackCLIStartup(context.Background(), startupCommandName(cmd))
 }
 
 func shouldSkipStartupSideEffects() bool {
 	return isTrivialInvocation(os.Args[1:])
 }
 
-func startupCommandName() string {
-	command := firstNonFlagArg(os.Args[1:])
-	if command == "" {
-		if startTUI || viper.GetString("profile") != "" {
-			return "tui"
-		}
-		return "platform"
+// Use the registered command name. Positional arguments and flag values can contain user data.
+func startupCommandName(cmd *cobra.Command) string {
+	for cmd.Parent() != nil && cmd.Parent() != rootCmd {
+		cmd = cmd.Parent()
 	}
-	return command
+	if cmd != rootCmd {
+		return cmd.Name()
+	}
+	if startTUI || viper.GetString("profile") != "" {
+		return "tui"
+	}
+	return "platform"
 }
 
 func isTrivialInvocation(args []string) bool {

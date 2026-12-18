@@ -336,6 +336,8 @@ export type MockDataDependencyAnalysis = {
   __typename?: 'MockDataDependencyAnalysis';
   Error?: Maybe<Scalars['String']['output']>;
   GenerationOrder: Array<Scalars['String']['output']>;
+  OverwriteError?: Maybe<Scalars['String']['output']>;
+  OverwriteTables: Array<Scalars['String']['output']>;
   Tables: Array<MockDataTableInfo>;
   TotalRows: Scalars['Int']['output'];
   Warnings: Array<Scalars['String']['output']>;

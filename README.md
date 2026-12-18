@@ -31,7 +31,7 @@
 [![Snap](https://img.shields.io/badge/Snap-available-brightgreen)](https://snapcraft.io/whodb)
 [![CLI](https://img.shields.io/badge/CLI-available-brightgreen)](https://github.com/clidey/whodb/blob/main/cli/README.md)
 
-[Quick start](https://github.com/clidey/whodb/blob/main/README.md#quick-start) · [Documentation](https://clidey.github.io/whodb/) · [Live demo](https://demo.whodb.com/) · [Community](https://github.com/clidey/whodb/discussions)
+[Quick start](https://github.com/clidey/whodb/blob/main/README.md#quick-start) · [Documentation](https://docs.whodb.com/community/) · [Live demo](https://demo.whodb.com/) · [Community](https://github.com/clidey/whodb/discussions)
 
 </div>
 
@@ -52,6 +52,8 @@ docker run --rm -it -p 8080:8080 -v whodb-data:/data clidey/whodb
 ```
 
 Then open [http://localhost:8080](http://localhost:8080) and enter your database connection details. The `whodb-data` volume keeps your connections when the container is updated or replaced.
+
+Want to help us decide which versions and platforms to support? [Optional installation reports](docs/installation.mdx#optional-installation-reporting) share build and platform details with PostHog using a persistent random installation ID. They're off by default and independent of product analytics.
 
 Want to look around first? Try the [live demo](https://demo.whodb.com/) or watch the [video walkthrough](https://youtu.be/hnAQcYYzcLo).
 
@@ -108,7 +110,7 @@ docker run -it -p 8080:8080 \
 
 WhoDB generates the encryption key on first start and keeps it in `/data`. To keep the key out of that directory, set `WHODB_ENCRYPTION_KEY` to a value from `openssl rand -hex 32` and reuse it on every start; changing it invalidates existing connections. Connections expire after 7 days without use (`WHODB_SESSION_TTL`); for connections that are always available, use [connection profiles](https://github.com/clidey/whodb/blob/main/docs/installation.mdx#database-connection-profiles). If WhoDB is served through an HTTPS reverse proxy, also set `WHODB_SECURE=true` so browsers only send the session cookie over HTTPS.
 
-See the [documentation](https://clidey.github.io/whodb/) for Docker Compose, connection profiles, SSL, AI providers, and other configuration options.
+See the [documentation](https://docs.whodb.com/community/) for Docker Compose, connection profiles, SSL, AI providers, and other configuration options.
 
 ### Docker on older CPUs
 
@@ -156,7 +158,7 @@ Environment variables let deployment administrators declare providers when the s
 - `WHODB_LMSTUDIO_*` for LM Studio connection settings
 - `WHODB_AI_GENERIC_<ID>_*` for OpenAI-compatible providers
 
-See the [installation guide](https://clidey.github.io/whodb/installation#ai-providers) for the complete environment variable list and the [AI provider guide](https://clidey.github.io/whodb/ai/setup-providers) for setup examples.
+See the [installation guide](https://docs.whodb.com/community/installation#ai-providers) for the complete environment variable list and the [AI provider guide](https://docs.whodb.com/community/ai/setup-providers) for setup examples.
 
 ## WhoDB Community and WhoDB Platform
 
@@ -223,7 +225,7 @@ Bug reports, feature ideas, documentation improvements, and code contributions a
 
 ## Support
 
-- [Documentation](https://clidey.github.io/whodb/)
+- [Documentation](https://docs.whodb.com/community/)
 - [GitHub Issues](https://github.com/clidey/whodb/issues)
 - [support@clidey.com](mailto:support@clidey.com)
 

@@ -20,7 +20,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/postgresql/armpostgresqlflexibleservers"
+	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/postgresql/armpostgresqlflexibleservers/v6"
 
 	azureinfra "github.com/clidey/whodb/core/src/azure"
 	"github.com/clidey/whodb/core/src/engine"
@@ -37,13 +37,13 @@ func (p *Provider) discoverPostgreSQL(ctx context.Context) ([]providers.Discover
 
 	var pager interface {
 		More() bool
-		NextPage(ctx context.Context) (armpostgresqlflexibleservers.ServersClientListResponse, error)
+		NextPage(ctx context.Context) (armpostgresqlflexibleservers.ServersClientListBySubscriptionResponse, error)
 	}
 
 	if p.config.ResourceGroup != "" {
 		pager = toPostgresListPager(p.postgresClient.NewListByResourceGroupPager(p.config.ResourceGroup, nil))
 	} else {
-		pager = p.postgresClient.NewListPager(nil)
+		pager = p.postgresClient.NewListBySubscriptionPager(nil)
 	}
 
 	for pager.More() {
@@ -89,7 +89,7 @@ func (p *Provider) postgresServerToConnection(server *armpostgresqlflexibleserve
 			metadata["endpoint"] = *server.Properties.FullyQualifiedDomainName
 		}
 		if server.Properties.Version != nil {
-			metadata["version"] = string(*server.Properties.Version)
+			metadata["version"] = *server.Properties.Version
 		}
 		status = mapPostgresStatus(server.Properties.State)
 	} else {
@@ -145,12 +145,12 @@ func (w *postgresRGPagerWrapper) More() bool {
 	return w.pager.More()
 }
 
-func (w *postgresRGPagerWrapper) NextPage(ctx context.Context) (armpostgresqlflexibleservers.ServersClientListResponse, error) {
+func (w *postgresRGPagerWrapper) NextPage(ctx context.Context) (armpostgresqlflexibleservers.ServersClientListBySubscriptionResponse, error) {
 	resp, err := w.pager.NextPage(ctx)
 	if err != nil {
-		return armpostgresqlflexibleservers.ServersClientListResponse{}, err
+		return armpostgresqlflexibleservers.ServersClientListBySubscriptionResponse{}, err
 	}
-	return armpostgresqlflexibleservers.ServersClientListResponse(resp), nil
+	return armpostgresqlflexibleservers.ServersClientListBySubscriptionResponse(resp), nil
 }
 
 func toPostgresListPager(pager interface {
@@ -158,7 +158,7 @@ func toPostgresListPager(pager interface {
 	NextPage(ctx context.Context) (armpostgresqlflexibleservers.ServersClientListByResourceGroupResponse, error)
 }) interface {
 	More() bool
-	NextPage(ctx context.Context) (armpostgresqlflexibleservers.ServersClientListResponse, error)
+	NextPage(ctx context.Context) (armpostgresqlflexibleservers.ServersClientListBySubscriptionResponse, error)
 } {
 	return &postgresRGPagerWrapper{pager: pager}
 }

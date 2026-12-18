@@ -10,6 +10,7 @@ import (
 )
 
 type platformIdempotencyResult struct {
+	ClientID    string `json:",omitempty"`
 	PayloadHash string
 	ResultJSON  string
 }
@@ -17,6 +18,7 @@ type platformIdempotencyResult struct {
 // Reserve and compare under one lock so concurrent local calls cannot execute
 // the same key twice. Hosted checkpoints preserve the claim across restarts.
 func reservePlatformIdempotency(ctx context.Context, action *PendingPlatformAction, confirm bool, requestID string) (*PlatformGenericWriteOutput, error) {
+	bindPlatformActionOwner(action, ctx)
 	raw, err := json.Marshal(struct {
 		Mutation  string
 		Variables map[string]any
@@ -34,13 +36,13 @@ func reservePlatformIdempotency(ctx context.Context, action *PendingPlatformActi
 	}
 	if done, ok := state.IdempotencyDone[key]; ok && time.Since(done) < 30*24*time.Hour {
 		result := state.IdempotencyResults[key]
-		if result.PayloadHash != action.PayloadHash {
+		if result.ClientID != action.ClientID || result.PayloadHash != action.PayloadHash {
 			return conflict()
 		}
 		return &PlatformGenericWriteOutput{Status: "already_applied", IdempotencyReplayed: true, ResultJSON: result.ResultJSON, RequestID: requestID}, nil
 	}
 	if existing := state.Pending[state.IdempotencyPending[key]]; existing != nil && (existing.InFlight || time.Now().Before(existing.ExpiresAt)) {
-		if existing.PayloadHash != action.PayloadHash {
+		if existing.ClientID != action.ClientID || existing.PayloadHash != action.PayloadHash {
 			return conflict()
 		}
 		if existing.InFlight {

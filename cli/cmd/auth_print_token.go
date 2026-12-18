@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -38,6 +39,8 @@ var printTokenCmd = &cobra.Command{
 	Long: `Print a fresh access token for the hosted WhoDB platform, refreshed from
 the stored login when needed, plus the default workspace saved by "whodb use".
 
+This helper uses the saved host and workspace. Pass --host explicitly to select another saved login. Use --effective-scope to apply the host and workspace overrides in this shell.
+
 Intended for programmatic consumers (the WhoDB SDKs use it for local
 development credentials); the token is written to stdout.`,
 	Args:          cobra.NoArgs,
@@ -47,25 +50,40 @@ development credentials); the token is written to stdout.`,
 		if format := strings.ToLower(strings.TrimSpace(printTokenFormat)); format != "" && format != "json" {
 			return fmt.Errorf("unsupported --format %q: print-token only emits json", printTokenFormat)
 		}
-		cfg, err := config.LoadConfig()
+		cfg, err := config.LoadConfigWithoutSecrets()
 		if err != nil {
 			return fmt.Errorf("cannot load hosted WhoDB config: %w", err)
 		}
-		hostURL := strings.TrimSpace(platformHost)
-		if hostURL == "" {
-			hostURL = strings.TrimSpace(cfg.Platform.DefaultHost)
+		var host *config.PlatformHost
+		effective, _ := cmd.Flags().GetBool("effective-scope")
+		if effective {
+			if _, provided := os.LookupEnv(platformapi.APIKeyEnv); provided {
+				return fmt.Errorf("auth print-token requires a personal login; unset %s", platformapi.APIKeyEnv)
+			}
+			session, err := loadPlatformSession(cmd.Context(), platformHost)
+			if err != nil {
+				return err
+			}
+			host = &session.Host
+		} else {
+			selected := strings.TrimSpace(platformHost)
+			if selected == "" {
+				selected, err = cfg.SelectedPlatformHost()
+				if err != nil {
+					return err
+				}
+			}
+			url, err := platformapi.NormalizeHost(selected)
+			if err != nil {
+				return err
+			}
+			var ok bool
+			host, ok = cfg.GetPlatformHost(url)
+			if !ok || strings.TrimSpace(host.AccountID) == "" {
+				return fmt.Errorf("not logged in to %s — run: whodb login --host %s", url, url)
+			}
 		}
-		if hostURL == "" {
-			hostURL = platformapi.DefaultHost
-		}
-		hostURL, err = platformapi.NormalizeHost(hostURL)
-		if err != nil {
-			return err
-		}
-		host, ok := cfg.GetPlatformHost(hostURL)
-		if !ok || strings.TrimSpace(host.AccountID) == "" {
-			return fmt.Errorf("not logged in to %s — run: whodb login --host %s", hostURL, hostURL)
-		}
+		hostURL := host.URL
 		tokenSource := platformapi.NewOIDCTokenSource(hostURL, host.AccountID, cfg)
 		token, err := tokenSource.Token(cmd.Context())
 		if err != nil {
@@ -112,8 +130,10 @@ func jwtExpiry(token string) time.Time {
 var printTokenFormat string
 
 func init() {
-	printTokenCmd.Flags().StringVar(&platformHost, "host", "", "hosted WhoDB URL (default app.whodb.com)")
+	printTokenCmd.Flags().StringVar(&platformHost, "host", "", "saved WhoDB login URL (defaults to the saved host)")
 	printTokenCmd.Flags().StringVarP(&printTokenFormat, "format", "f", "json", "output format: json")
+	printTokenCmd.Flags().Bool("effective-scope", false, "apply shell host and workspace overrides to this personal login")
+	printTokenCmd.RegisterFlagCompletionFunc("host", completeSavedHosts)
 	authCmd.AddCommand(printTokenCmd)
 	rootCmd.AddCommand(authCmd)
 }

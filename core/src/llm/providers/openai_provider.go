@@ -114,7 +114,7 @@ func fetchOpenAICompatibleModelsFromURL(url string, apiKey string, providerName 
 
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(resp.Body)
-		log.Errorf("%s models endpoint returned non-OK status: %d, body: %s", providerName, resp.StatusCode, string(body))
+		log.Errorf("%s models endpoint returned non-OK status: %d", providerName, resp.StatusCode)
 		return nil, fmt.Errorf("failed to fetch models: %s", string(body))
 	}
 

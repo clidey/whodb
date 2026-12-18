@@ -94,7 +94,7 @@ func (p *GeminiProvider) GetSupportedModels(config *ProviderConfig) ([]string, e
 		if resp.StatusCode != http.StatusOK {
 			body, _ := io.ReadAll(resp.Body)
 			_ = resp.Body.Close()
-			log.Errorf("Gemini models endpoint returned non-OK status: %d, body: %s", resp.StatusCode, string(body))
+			log.Errorf("Gemini models endpoint returned non-OK status: %d", resp.StatusCode)
 			return nil, fmt.Errorf("failed to fetch models: %s", string(body))
 		}
 

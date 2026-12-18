@@ -128,9 +128,10 @@ func (m *Manager) sourceCredentials(conn *Connection, spec source.TypeSpec) (*so
 	}
 
 	return &source.Credentials{
-		SourceType: spec.ID,
-		Values:     values,
-		IsProfile:  conn.IsProfile,
+		SourceType:   spec.ID,
+		Values:       values,
+		IsProfile:    conn.IsProfile,
+		UserSupplied: conn.UserSupplied,
 	}, nil
 }
 

@@ -116,3 +116,75 @@ func clearTableRecursive(
 
 	return nil
 }
+
+// TableClearPlan lists all tables to delete from, children first, and the FK
+// columns to clear first where a cycle prevents a simple deletion order.
+type TableClearPlan struct {
+	Tables       []string
+	cycleColumns []struct{ table, column string }
+}
+
+// PlanTableClear resolves the complete clear before any rows are modified.
+func PlanTableClear(target string, graph []engine.GraphUnit) (*TableClearPlan, error) {
+	relations := make(map[string][]engine.GraphUnitRelationship, len(graph))
+	for _, unit := range graph {
+		relations[unit.Unit.Name] = unit.Relations
+	}
+	plan := new(TableClearPlan)
+	visiting := map[string]bool{}
+	done := map[string]bool{}
+	var visit func(string) error
+	visit = func(table string) error {
+		children, ok := relations[table]
+		if !ok {
+			return fmt.Errorf("missing dependency information for table %s", table)
+		}
+		visiting[table] = true
+		for _, rel := range children {
+			if visiting[rel.Name] {
+				if rel.SourceColumn == nil {
+					return fmt.Errorf("missing foreign key column for %s referencing %s", rel.Name, table)
+				}
+				plan.cycleColumns = append(plan.cycleColumns, struct{ table, column string }{rel.Name, *rel.SourceColumn})
+			} else if !done[rel.Name] {
+				if err := visit(rel.Name); err != nil {
+					return err
+				}
+			}
+		}
+		delete(visiting, table)
+		done[table] = true
+		plan.Tables = append(plan.Tables, table)
+		return nil
+	}
+	if err := visit(target); err != nil {
+		return nil, err
+	}
+	return plan, nil
+}
+
+// Clear executes the plan using the caller's transaction.
+func (p *TableClearPlan) Clear(plugin engine.PluginFunctions, config *engine.PluginConfig, schema string) error {
+	for _, fk := range p.cycleColumns {
+		if err := plugin.NullifyFKColumn(config, schema, fk.table, fk.column); err != nil {
+			return fmt.Errorf("clear foreign key %s.%s: %w", fk.table, fk.column, err)
+		}
+	}
+	for _, table := range p.Tables {
+		ok, err := plugin.ClearTableData(config, schema, table)
+		if err != nil {
+			return fmt.Errorf("clear table %s: %w", table, err)
+		}
+		if !ok {
+			return fmt.Errorf("table %s was not cleared", table)
+		}
+		remaining, err := plugin.GetRowCount(config, schema, table, nil)
+		if err != nil {
+			return fmt.Errorf("verify clear of %s: %w", table, err)
+		}
+		if remaining != 0 {
+			return fmt.Errorf("table %s still contains %d rows after clear", table, remaining)
+		}
+	}
+	return nil
+}

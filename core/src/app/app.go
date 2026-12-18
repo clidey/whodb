@@ -37,7 +37,6 @@ import (
 	"github.com/clidey/whodb/core/src/analytics"
 	"github.com/clidey/whodb/core/src/auditlog"
 	"github.com/clidey/whodb/core/src/auth"
-	"github.com/clidey/whodb/core/src/common/datadir"
 	"github.com/clidey/whodb/core/src/engine"
 	"github.com/clidey/whodb/core/src/env"
 	"github.com/clidey/whodb/core/src/log"
@@ -143,6 +142,8 @@ type AppConfig struct {
 	// Analytics fields attached to every PostHog event from this instance.
 	AnalyticsDeployment string
 	AnalyticsEdition    string
+	// StartHeartbeat is supplied only by Community Edition entry points.
+	StartHeartbeat func()
 
 	// OnShutdown runs, in order, once the termination signal is received and
 	// before the HTTP server starts draining. Hooks share the shutdown deadline
@@ -182,7 +183,7 @@ func Run(config AppConfig, staticFiles embed.FS) {
 
 	settingsCfg := settings.Get()
 
-	if err := analytics.Initialize(analytics.Config{
+	if err := analytics.InitializeRuntime(analytics.Config{
 		APIKey:      env.PosthogAPIKey,
 		Host:        env.PosthogHost,
 		Environment: env.ApplicationEnvironment,
@@ -190,15 +191,10 @@ func Run(config AppConfig, staticFiles embed.FS) {
 		Deployment:  config.AnalyticsDeployment,
 		Edition:     config.AnalyticsEdition,
 		Source:      "backend",
-	}); err == nil {
+	}, settingsCfg.MetricsEnabled, config.StartHeartbeat); err == nil {
 		defer analytics.Shutdown()
 	}
 	analytics.SetEnabled(settingsCfg.MetricsEnabled)
-	analytics.StartHeartbeat(datadir.Options{
-		AppName:           "whodb",
-		EnterpriseEdition: env.IsEnterpriseEdition,
-		Development:       env.IsDevelopment,
-	})
 
 	src.InitializeEngine()
 	if !env.IsEnterpriseEdition && mode == "server" {

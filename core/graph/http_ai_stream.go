@@ -51,7 +51,7 @@ func ceAIChatStreamHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	log.Debugf("AI Chat Stream: Request parsed - model=%s, ref=%+v, query=%s", req.ModelType, req.Ref, req.Input.Query)
+	log.Debugf("AI Chat Stream: Request parsed (query_bytes=%d)", len(req.Input.Query))
 
 	// Setup SSE
 	flusher := SetupSSEHeaders(w)
@@ -100,7 +100,7 @@ func ceAIChatStreamHandler(w http.ResponseWriter, r *http.Request) {
 
 	SendSSEProgress(w, flusher, "schema", "started")
 	// Build object details for the selected chat scope.
-	log.Debugf("AI Chat Stream: Building object details for ref=%+v", req.Ref)
+	log.Debug("AI Chat Stream: Building object details")
 	resolvedRef := sourceRefFromInput(req.Ref)
 	tableDetails, err := BuildObjectDetails(chatContext, auditScope, session, resolvedRef, spec.Contract.DefaultObjectKind)
 	if err != nil {

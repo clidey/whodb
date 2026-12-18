@@ -79,29 +79,39 @@ Built-in runbooks cover connection diagnostics, schema audits, and schema compar
 
 ## Connect an assistant with MCP
 
-Start the MCP server with the query mode needed for the task:
+Run the setup wizard to choose an assistant and its access.
 
-```bash
-# Review queries outside the automatically accepted read subset.
-whodb mcp serve
-
-# Limit the assistant to accepted reads.
-whodb mcp serve --read-only
-
-# Use read-only execution with strict validation.
-whodb mcp serve --safe-mode
+```sh
+whodb mcp setup
 ```
 
-Tools include connection and schema discovery, table and column inspection, query execution, confirmation, explain, relationships, schema diff, audits, and suggestions. Review [MCP permissions](/features/mcp-permissions) before allowing writes.
+| Access | Select in setup | First check in the assistant |
+| --- | --- | --- |
+| Saved WhoDB workspaces | Local → platform | Ask for signed-in hosts and available projects. |
+| Direct databases | Local → database | Ask for saved connections, then the schemas on a named connection. |
+| Both | Local → both | Select a workspace for platform tools and a connection name for SQL tools. |
+| A hosted WhoDB connector | Hosted → your instance’s enabled HTTPS MCP endpoint | Complete the assistant’s browser OAuth sign-in, then ask for accessible organizations and projects. |
 
-For HTTP transport, set an authentication token and keep the listener limited to the clients that need it:
+Local setup can register Codex or Claude Code after you review the command. Choose **existing** to change access for a local entry already registered. For a client that accepts `mcpServers` JSON, select manual to display its entry. A fresh local configuration enables the platform module and reviews writes. Local clients launch `whodb mcp serve` and pick up the saved modules and tool catalog when they reconnect. Hosted connections use the signed-in account on the connected host. They cannot read local files or saved database connections.
 
-```bash
-whodb mcp serve --transport=http --host=127.0.0.1 --port=3001 \
-  --auth-token "$WHODB_MCP_AUTH_TOKEN"
+Choose the **data**, **functions**, or **workspace** catalog for a focused task. **all** keeps every enabled tool available. Advanced settings restrict hosts, workspaces, connections or individual tools. Verify selected local targets independently of client registration.
+
+```sh
+whodb mcp setup inspect
+whodb mcp setup verify
 ```
 
-Set `WHODB_MCP_AUTH_TOKEN` to a secret before running that command. HTTP transport exposes `/mcp` and `/health`. Check the host, enabled tools, and allowed connections before exposing it beyond the local machine.
+Scripts can preview patches with `whodb mcp setup validate --file settings.json` and save an approved patch with `whodb mcp setup apply --file settings.json --yes`.
+
+To override saved write access for one launch, use `--write-mode confirm`, `--write-mode read-only`, or `--write-mode allow`. The `--safe-mode` preset combines read-only execution with strict SQL validation. See [MCP permissions](/features/mcp-permissions).
+
+To serve over local HTTP, set `WHODB_MCP_AUTH_TOKEN` and choose the listening address.
+
+```sh
+whodb mcp serve --transport=http --listen=127.0.0.1 --port=3001
+```
+
+The listener exposes `/mcp` and `/health` using the CLI’s saved settings. The MCP endpoint requires the configured bearer token.
 
 ## Install an assistant integration
 
@@ -116,3 +126,32 @@ whodb skills install --target cursor
 Use `whodb skills install --help` for supported targets. The command can install bundled skills and native MCP configuration for compatible assistants. Check the preview's file and backup paths so you know which assistant configuration will change.
 
 Next: [CI/CD workflows](/resources/integrations/ci-cd) · [Cloud discovery](/features/cloud-providers)
+
+Use the full `all` tool profile for multi-step write plans. Focused profiles keep the writes available for their task. The active write mode and the host still govern every operation.
+
+## Breaking changes for scripts and MCP clients
+
+Update saved client launch arguments and scripts before upgrading. Commands below follow `whodb`.
+
+| Previous spelling | Current spelling |
+| --- | --- |
+| `workspace switch` | `use` with the same host, org and project flags |
+| `logout URL` | `logout --host URL` |
+| `transforms runs NAME`, `edge runs ID` | `transforms runs list NAME`, `edge runs list ID` |
+| `transforms get-run`, `transforms cancel-run`, `edge run` | `transforms runs get`, `transforms runs cancel`, `edge runs get` with the same operands |
+| `export-project`, `backup-project`, `resources export` | `projects export` |
+| `import-project`, `restore-project`, `resources import` | `projects import` |
+| `resources diff` | `projects import --dry-run` |
+| `clone-project` | `projects clone` |
+| `packages preview-create` | `packages create --dry-run` |
+| `packages preview-install` | `packages install --dry-run` |
+| `packages preview-shared` | `packages install-shared --dry-run` |
+| `--preview` on those package commands | `--dry-run` |
+| `describe` under `secrets`, `ai-providers`, `ontologies`, or `folders` | `get` under the same command |
+| `setup` and its subcommands | `mcp setup` and the same subcommands |
+| `mcp serve --host ADDRESS` | `mcp serve --listen ADDRESS` |
+| `mcp serve --confirm-writes`, `--read-only`, or `--allow-write` | `mcp serve --write-mode confirm`, `--write-mode read-only`, or `--write-mode allow` |
+
+For example, list the three most recent runs of a transform named `get` with `whodb transforms runs list get --limit 3`. In a terminal, `whodb logout` lists saved accounts when several exist and asks for confirmation when one remains. Scripts select the account with `--host URL`.
+
+In MCP requests and saved tool restrictions, replace `whodb_platform_bundle_diff` with `whodb_platform_bundle_import_plan`. Keep the entry in the same allowlist or denylist and retain every other entry. The CLI rejects settings containing the retired name. Restart the client connection to refresh its tool catalog.

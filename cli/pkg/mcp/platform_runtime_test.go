@@ -30,7 +30,7 @@ func runtimeTestClient(t *testing.T, server *mcp.Server) *mcp.ClientSession {
 
 func TestEmbeddedPlatformCatalogMatchesCLI(t *testing.T) {
 	for _, readOnly := range []bool{false, true} {
-		cli := runtimeTestClient(t, NewServer(&ServerOptions{PlatformEnabled: true, ReadOnly: readOnly, ConfirmWrites: true, MaxRows: 100, DisabledTools: []string{"whodb_platform_app_screenshot"}}))
+		cli := runtimeTestClient(t, NewServer(&ServerOptions{PlatformEnabled: true, ReadOnly: readOnly, ConfirmWrites: true, MaxRows: 100, DisabledTools: []string{"whodb_platform_app_screenshot", "whodb_platform_session_use", "whodb_platform_session_clear"}}))
 		embedded := runtimeTestClient(t, NewPlatformServer(readOnly, "runtime-test"))
 		catalog := func(client *mcp.ClientSession) map[string]string {
 			out := map[string]string{}
@@ -54,6 +54,31 @@ func TestEmbeddedPlatformCatalogMatchesCLI(t *testing.T) {
 			t.Fatalf("catalog drift: CLI=%d embedded=%d readOnly=%v", len(a), len(b), readOnly)
 		}
 		t.Logf("readOnly=%v: %d identical platform tools", readOnly, len(a))
+	}
+}
+
+func TestHostedToolAnnotationBooleans(t *testing.T) {
+	client := runtimeTestClient(t, NewPlatformServer(false, "annotation-test"))
+	for tool, err := range client.Tools(t.Context(), nil) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := json.Marshal(tool.Annotations)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var hints map[string]any
+		if err := json.Unmarshal(data, &hints); err != nil {
+			t.Fatal(err)
+		}
+		for _, key := range []string{"readOnlyHint", "destructiveHint", "openWorldHint"} {
+			if _, ok := hints[key].(bool); !ok {
+				t.Errorf("%s is missing boolean %s: %s", tool.Name, key, data)
+			}
+		}
+	}
+	if !PlatformToolRequiresWrite("whodb_platform_workflow_plan") {
+		t.Error("persisting a workflow plan must require write access")
 	}
 }
 

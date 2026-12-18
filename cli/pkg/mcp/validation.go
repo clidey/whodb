@@ -82,7 +82,7 @@ func DetectStatementType(query string) StatementType {
 // ValidateSQLStatement validates a SQL statement against security rules.
 // Parameters:
 //   - allowWrite: permits INSERT/UPDATE/DELETE/CREATE/ALTER
-//   - allowDestructive: permits DROP/TRUNCATE (requires explicit opt-in via --allow-drop or --confirm-writes)
+//   - allowDestructive: permits DROP/TRUNCATE (requires explicit opt-in via --allow-drop or --write-mode confirm)
 func ValidateSQLStatement(query string, allowWrite bool, securityLevel SecurityLevel, allowMultiStatement bool, allowDestructive bool) error {
 	query = strings.TrimSpace(query)
 	if query == "" {
@@ -92,10 +92,10 @@ func ValidateSQLStatement(query string, allowWrite bool, securityLevel SecurityL
 	// block DROP/TRUNCATE unless explicitly allowed
 	if !allowDestructive {
 		if sqlguard.ContainsKeyword(query, "DROP") {
-			return fmt.Errorf("%w: DROP detected (use --confirm-writes or --allow-drop to enable)", ErrDestructiveOperation)
+			return fmt.Errorf("%w: DROP detected (use --write-mode confirm or --allow-drop to enable)", ErrDestructiveOperation)
 		}
 		if sqlguard.ContainsKeyword(query, "TRUNCATE") {
-			return fmt.Errorf("%w: TRUNCATE detected (use --confirm-writes or --allow-drop to enable)", ErrDestructiveOperation)
+			return fmt.Errorf("%w: TRUNCATE detected (use --write-mode confirm or --allow-drop to enable)", ErrDestructiveOperation)
 		}
 	}
 

@@ -21,7 +21,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/redis/armredis"
+	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/redis/armredis/v4"
 
 	azureinfra "github.com/clidey/whodb/core/src/azure"
 	"github.com/clidey/whodb/core/src/engine"

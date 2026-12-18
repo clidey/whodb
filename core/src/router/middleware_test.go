@@ -145,3 +145,22 @@ func TestSecurityHeadersMiddlewareSetsBrowserPolicies(t *testing.T) {
 		t.Fatal("Cross-Origin-Embedder-Policy must not be set; require-corp would block https images")
 	}
 }
+
+func TestAccessRouteOmitsRequestValues(t *testing.T) {
+	router := chi.NewRouter()
+	var got string
+	router.Use(func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			next.ServeHTTP(w, r)
+			got = accessRoute(r)
+		})
+	})
+	router.Get("/files/{id}", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) })
+	for path, want := range map[string]string{"/files/private-marker?token=private-marker": "/files/{id}", "/unknown/private-marker": "unmatched"} {
+		got = ""
+		router.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, path, nil))
+		if got != want {
+			t.Fatalf("route = %q, want %q", got, want)
+		}
+	}
+}

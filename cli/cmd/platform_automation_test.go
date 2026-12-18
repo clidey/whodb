@@ -35,7 +35,7 @@ func TestAutomationManifestPreservesPersonalLogin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := refreshPlatformManifest(context.Background(), cfg, &config.PlatformHost{URL: server.URL}, client); err != nil {
+	if _, err := refreshPlatformManifest(context.Background(), &config.PlatformHost{URL: server.URL}, client); err != nil {
 		t.Fatal(err)
 	}
 	entry, ok := cfg.GetPlatformHost(server.URL)

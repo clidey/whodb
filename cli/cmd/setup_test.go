@@ -172,9 +172,9 @@ func TestSetupWizardCancellation(t *testing.T) {
 	cleanup := setupTestEnv(t)
 	defer cleanup()
 	cmd := newSetupCommand()
-	cmd.SetIn(strings.NewReader("database\nread-only\nno\n*\n-\nno\nno\n"))
+	cmd.SetIn(strings.NewReader("manual\nlocal\ndatabase\nread-only\ndata\nyes\nno\n*\n-\nno\nno\n"))
 	cmd.SetErr(&bytes.Buffer{})
-	if err := runSetupWizard(cmd); err != nil {
+	if err := runClientSetupWizard(cmd); err != nil {
 		t.Fatal(err)
 	}
 	saved, _ := config.LoadMCPSettings()
@@ -189,8 +189,8 @@ func TestSetupWizardSavesAndReportsRestart(t *testing.T) {
 	cmd := newSetupCommand()
 	var output bytes.Buffer
 	cmd.SetErr(&output)
-	cmd.SetIn(strings.NewReader("database\nread-only\nno\n*\n-\nno\nyes\nno\n"))
-	if err := runSetupWizard(cmd); err != nil {
+	cmd.SetIn(strings.NewReader("manual\nlocal\ndatabase\nread-only\ndata\nyes\nno\n*\n-\nno\nyes\nno\n"))
+	if err := runClientSetupWizard(cmd); err != nil {
 		t.Fatal(err)
 	}
 	saved, err := config.LoadMCPSettings()
@@ -263,5 +263,24 @@ func TestVerifyConfiguredWorkspace(t *testing.T) {
 	target.Project = "missing"
 	if err := verifySetupWorkspace(context.Background(), setupWorkspaceFixture{}, target); err == nil {
 		t.Fatal("inaccessible project passed")
+	}
+}
+
+func TestRetiredBundleToolRestrictionsFailClosed(t *testing.T) {
+	defer setupTestEnv(t)()
+	for _, disabled := range []bool{false, true} {
+		settings := config.DefaultMCPSettings()
+		names := []string{"whodb_platform_bundle_diff"}
+		if disabled {
+			settings.DisabledTools = names
+		} else {
+			settings.EnabledTools = names
+		}
+		if err := config.SaveMCPSettings(settings); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := effectiveMCPSettings(mcpServeCmd); err == nil || !strings.Contains(err.Error(), "whodb_platform_bundle_import_plan") {
+			t.Fatalf("retired selector accepted or missing migration advice: %v", err)
+		}
 	}
 }

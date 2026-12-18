@@ -88,6 +88,7 @@ func (p *YugabyteDBPlugin) GetPrimaryKeyColQuery() string {
 // connection and query runtime with YugabyteDB-specific metadata hooks.
 func NewYugabyteDBPlugin() *engine.Plugin {
 	yugabyteDBPlugin := &YugabyteDBPlugin{}
+	yugabyteDBPlugin.AtomicOverwriteTableQuery = atomicOverwriteTableQuery
 	yugabyteDBPlugin.ConfigureIdentifierQuoting(sqlident.DoubleQuote)
 	yugabyteDBPlugin.Type = engine.DatabaseType_YugabyteDB
 	yugabyteDBPlugin.PluginFunctions = yugabyteDBPlugin

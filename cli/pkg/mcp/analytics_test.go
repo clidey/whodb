@@ -18,31 +18,26 @@ package mcp
 
 import (
 	"context"
-	"os"
 	"testing"
+
+	coreanalytics "github.com/clidey/whodb/core/src/analytics"
 )
 
-func TestAnalyticsConfig_DisabledByEnv(t *testing.T) {
-	// Set env var to disable analytics
-	os.Setenv("WHODB_MCP_ANALYTICS_DISABLED", "true")
-	defer os.Unsetenv("WHODB_MCP_ANALYTICS_DISABLED")
-
-	cfg := &AnalyticsConfig{Enabled: true}
-
-	// Initialization may fail due to missing PostHog client in test env, that's OK.
-	// The important thing is it doesn't panic.
-	_ = InitializeAnalytics(cfg)
-
-	// Clean up
-	ShutdownAnalytics()
-}
-
-func TestAnalyticsConfig_DisabledByFlag(t *testing.T) {
-	cfg := &AnalyticsConfig{Enabled: false}
-
-	_ = InitializeAnalytics(cfg)
-
-	ShutdownAnalytics()
+func TestAnalyticsOptOutPrecedesInitialization(t *testing.T) {
+	t.Setenv("WHODB_MCP_ANALYTICS_ENABLED", "true")
+	for _, test := range []struct {
+		disabled string
+		cfg      *AnalyticsConfig
+	}{
+		{"true", &AnalyticsConfig{Enabled: true}},
+		{"", &AnalyticsConfig{Enabled: false}},
+		{"", nil},
+	} {
+		t.Setenv("WHODB_MCP_ANALYTICS_DISABLED", test.disabled)
+		if err := InitializeAnalytics(test.cfg); err != nil || coreanalytics.Configured() {
+			t.Fatal("MCP must not initialize an analytics client after a refusal")
+		}
+	}
 }
 
 func TestTrackToolCall_DoesNotPanicWhenDisabled(t *testing.T) {

@@ -46,7 +46,10 @@ var agentSchemaCmd = &cobra.Command{
 		if format != output.FormatJSON {
 			return fmt.Errorf("agent schema supports --format json")
 		}
-		return writeCommandJSON(cmd, agentmanifest.Build())
+		return writeCommandJSON(cmd, struct {
+			agentmanifest.Manifest
+			CommandIndex []map[string]any `json:"command_index"`
+		}{agentmanifest.Build(), installedCommandIndex(cmd.Root())})
 	},
 }
 

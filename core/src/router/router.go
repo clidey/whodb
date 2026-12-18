@@ -392,13 +392,24 @@ func healthCheckMiddleware(next http.Handler) http.Handler {
 	})
 }
 
-// accessLogMiddleware logs HTTP requests with method, path, status, duration, host, and remote address.
+// accessRoute uses the matched template after dispatch. An unmatched URL
+// can contain arbitrary customer input, so never use it as a fallback.
+func accessRoute(r *http.Request) string {
+	if route := chi.RouteContext(r.Context()); route != nil {
+		if pattern := route.RoutePattern(); pattern != "" {
+			return pattern
+		}
+	}
+	return "unmatched"
+}
+
+// accessLogMiddleware records method, route pattern, status and duration.
 func accessLogMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		sw := &statusResponseWriter{ResponseWriter: w, statusCode: http.StatusOK}
 		next.ServeHTTP(sw, r)
-		log.LogAccess(r.Method, r.URL.Path, sw.statusCode, time.Since(start), r.Host, r.RemoteAddr)
+		log.LogAccess(r.Method, accessRoute(r), sw.statusCode, time.Since(start), "", "")
 	})
 }
 

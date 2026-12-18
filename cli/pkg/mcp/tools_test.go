@@ -261,7 +261,7 @@ func TestHandleQuery_DropConfirmationWithConfirmWrites(t *testing.T) {
 	t.Setenv("WHODB_POSTGRES", `[{"alias":"test_conn","host":"localhost","user":"test","database":"test"}]`)
 	ctx := t.Context()
 
-	// With --confirm-writes, DROP should require confirmation (not be blocked)
+	// With --write-mode confirm, DROP should require confirmation (not be blocked)
 	secOpts := &SecurityOptions{
 		ReadOnly:            false,
 		ConfirmWrites:       true, // Human-in-the-loop
@@ -287,7 +287,7 @@ func TestHandleQuery_DropConfirmationWithConfirmWrites(t *testing.T) {
 	}
 
 	if !output.ConfirmationRequired {
-		t.Error("expected ConfirmationRequired=true for DROP with --confirm-writes")
+		t.Error("expected ConfirmationRequired=true for DROP with --write-mode confirm")
 	}
 
 	if output.ConfirmationToken == "" {
@@ -567,7 +567,7 @@ func TestHandleQuery_TruncateConfirmationWithConfirmWrites(t *testing.T) {
 	}
 
 	if !output.ConfirmationRequired {
-		t.Error("expected ConfirmationRequired=true for TRUNCATE with --confirm-writes")
+		t.Error("expected ConfirmationRequired=true for TRUNCATE with --write-mode confirm")
 	}
 }
 

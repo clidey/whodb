@@ -27,6 +27,7 @@ import (
 	"github.com/clidey/whodb/cli/internal/config"
 	"github.com/clidey/whodb/core/src"
 	"github.com/clidey/whodb/core/src/engine"
+	"github.com/clidey/whodb/core/src/source"
 	"github.com/clidey/whodb/core/src/types"
 )
 
@@ -1028,4 +1029,36 @@ func TestManager_DisconnectClearsCache(t *testing.T) {
 	if _, ok := mgr.GetCache().GetSchemas(); ok {
 		t.Error("Expected cache to be cleared after Disconnect")
 	}
+}
+
+func TestDirectLoginAccessIsSessionLocal(t *testing.T) {
+	mgr := &Manager{}
+	conn := Connection{UserSupplied: true}
+	check := func(want bool) {
+		t.Helper()
+		creds, err := mgr.sourceCredentials(&conn, source.TypeSpec{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if creds.CanAccessSecrets() != want {
+			t.Fatalf("expected secret access %t", want)
+		}
+	}
+	check(true)
+	cfg := &config.Config{}
+	cfg.AddConnection(conn)
+	if cfg.Connections[0].UserSupplied {
+		t.Fatal("saved connection retained direct login access")
+	}
+	saved, err := json.Marshal(conn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn = Connection{}
+	if err := json.Unmarshal(saved, &conn); err != nil {
+		t.Fatal(err)
+	}
+	check(false)
+	conn = Connection{IsProfile: true, UserSupplied: true}
+	check(false)
 }

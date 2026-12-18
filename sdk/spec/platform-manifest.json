@@ -176,12 +176,6 @@
           "type": "String",
           "required": true,
           "list": false
-        },
-        {
-          "name": "targetProjectId",
-          "type": "ID",
-          "required": false,
-          "list": false
         }
       ],
       "returns": "OrganizationBackupRestore!"
@@ -1819,6 +1813,49 @@
           "type": "String",
           "required": true,
           "list": false
+        },
+        {
+          "name": "knownFiles",
+          "type": "AppKnownFileInput",
+          "required": false,
+          "list": true
+        }
+      ],
+      "returns": "[AppFile!]!"
+    },
+    {
+      "name": "AppAssetFiles",
+      "kind": "Query",
+      "args": [
+        {
+          "name": "projectId",
+          "type": "ID",
+          "required": true,
+          "list": false
+        },
+        {
+          "name": "id",
+          "type": "ID",
+          "required": true,
+          "list": false
+        },
+        {
+          "name": "env",
+          "type": "String",
+          "required": false,
+          "list": false
+        },
+        {
+          "name": "paths",
+          "type": "String",
+          "required": true,
+          "list": true
+        },
+        {
+          "name": "knownFiles",
+          "type": "AppKnownFileInput",
+          "required": false,
+          "list": true
         }
       ],
       "returns": "[AppFile!]!"
@@ -5173,6 +5210,31 @@
       "returns": "Boolean!"
     },
     {
+      "name": "RenewEdgeDeviceToken",
+      "kind": "Mutation",
+      "args": [
+        {
+          "name": "projectId",
+          "type": "ID",
+          "required": true,
+          "list": false
+        },
+        {
+          "name": "runnerId",
+          "type": "ID",
+          "required": true,
+          "list": false
+        },
+        {
+          "name": "nextTokenHash",
+          "type": "String",
+          "required": true,
+          "list": false
+        }
+      ],
+      "returns": "Boolean!"
+    },
+    {
       "name": "StartEdgeFunctionRun",
       "kind": "Mutation",
       "args": [
@@ -5236,9 +5298,59 @@
           "type": "Int",
           "required": true,
           "list": false
+        },
+        {
+          "name": "offline",
+          "type": "Boolean",
+          "required": false,
+          "list": false
         }
       ],
       "returns": "EdgeSchedule!"
+    },
+    {
+      "name": "SyncEdgeOfflineSchedules",
+      "kind": "Mutation",
+      "args": [
+        {
+          "name": "projectId",
+          "type": "ID",
+          "required": true,
+          "list": false
+        },
+        {
+          "name": "runnerId",
+          "type": "ID",
+          "required": true,
+          "list": false
+        }
+      ],
+      "returns": "String!"
+    },
+    {
+      "name": "SubmitEdgeOfflineRun",
+      "kind": "Mutation",
+      "args": [
+        {
+          "name": "projectId",
+          "type": "ID",
+          "required": true,
+          "list": false
+        },
+        {
+          "name": "runnerId",
+          "type": "ID",
+          "required": true,
+          "list": false
+        },
+        {
+          "name": "run",
+          "type": "String",
+          "required": true,
+          "list": false
+        }
+      ],
+      "returns": "String!"
     },
     {
       "name": "StopEdgeSchedule",
@@ -6751,6 +6863,18 @@
           "type": "String",
           "required": true,
           "list": false
+        },
+        {
+          "name": "hash",
+          "type": "String",
+          "required": false,
+          "list": false
+        },
+        {
+          "name": "unchanged",
+          "type": "Boolean",
+          "required": false,
+          "list": false
         }
       ]
     },
@@ -6765,6 +6889,23 @@
         },
         {
           "name": "content",
+          "type": "String",
+          "required": true,
+          "list": false
+        }
+      ]
+    },
+    {
+      "name": "AppKnownFileInput",
+      "fields": [
+        {
+          "name": "path",
+          "type": "String",
+          "required": true,
+          "list": false
+        },
+        {
+          "name": "hash",
           "type": "String",
           "required": true,
           "list": false
@@ -7079,6 +7220,35 @@
       ]
     },
     {
+      "name": "BillingPromotion",
+      "fields": [
+        {
+          "name": "name",
+          "type": "String",
+          "required": true,
+          "list": false
+        },
+        {
+          "name": "code",
+          "type": "String",
+          "required": true,
+          "list": false
+        },
+        {
+          "name": "endsAt",
+          "type": "String",
+          "required": false,
+          "list": false
+        },
+        {
+          "name": "packages",
+          "type": "String",
+          "required": true,
+          "list": true
+        }
+      ]
+    },
+    {
       "name": "BillingSubscription",
       "fields": [
         {
@@ -7156,6 +7326,12 @@
         {
           "name": "gracePeriodEnd",
           "type": "String",
+          "required": false,
+          "list": false
+        },
+        {
+          "name": "promotion",
+          "type": "BillingPromotion",
           "required": false,
           "list": false
         }
@@ -8537,6 +8713,18 @@
           "type": "String",
           "required": true,
           "list": false
+        },
+        {
+          "name": "offline",
+          "type": "Boolean",
+          "required": true,
+          "list": false
+        },
+        {
+          "name": "clockUncertain",
+          "type": "Boolean",
+          "required": true,
+          "list": false
         }
       ]
     },
@@ -8583,6 +8771,24 @@
           "name": "createdAt",
           "type": "String",
           "required": true,
+          "list": false
+        },
+        {
+          "name": "version",
+          "type": "String",
+          "required": false,
+          "list": false
+        },
+        {
+          "name": "target",
+          "type": "String",
+          "required": false,
+          "list": false
+        },
+        {
+          "name": "latestVersion",
+          "type": "String",
+          "required": false,
           "list": false
         }
       ]
@@ -8688,6 +8894,12 @@
         {
           "name": "createdAt",
           "type": "String",
+          "required": true,
+          "list": false
+        },
+        {
+          "name": "offline",
+          "type": "Boolean",
           "required": true,
           "list": false
         }
@@ -9162,6 +9374,12 @@
           "type": "SecretBindingTarget",
           "required": true,
           "list": false
+        },
+        {
+          "name": "edgeRunnerId",
+          "type": "ID",
+          "required": false,
+          "list": false
         }
       ]
     },
@@ -9184,6 +9402,12 @@
           "name": "target",
           "type": "SecretBindingTarget",
           "required": true,
+          "list": false
+        },
+        {
+          "name": "edgeRunnerId",
+          "type": "ID",
+          "required": false,
           "list": false
         }
       ]
@@ -11671,6 +11895,12 @@
           "type": "String",
           "required": true,
           "list": false
+        },
+        {
+          "name": "unownedTables",
+          "type": "String",
+          "required": true,
+          "list": true
         }
       ]
     },
@@ -12236,6 +12466,12 @@
         },
         {
           "name": "excluded",
+          "type": "String",
+          "required": true,
+          "list": true
+        },
+        {
+          "name": "reusedProviders",
           "type": "String",
           "required": true,
           "list": true

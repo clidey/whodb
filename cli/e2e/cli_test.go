@@ -58,8 +58,8 @@ func TestCLI_Help(t *testing.T) {
 	stdout, stderr, exitCode := testharness.RunCLI(t, "--help")
 
 	testharness.RequireSuccess(t, stderr, exitCode)
-	testharness.AssertContains(t, stdout, "WhoDB CLI")
-	testharness.AssertContains(t, stdout, "Available Commands")
+	testharness.AssertContains(t, stdout, "Everyday commands:")
+	testharness.AssertContains(t, stdout, "Direct databases and terminal:")
 }
 
 func TestCLI_Query_Help(t *testing.T) {
@@ -328,4 +328,17 @@ func TestCLI_InvalidFormat(t *testing.T) {
 
 	testharness.RequireFailure(t, exitCode)
 	testharness.AssertContains(t, stderr, "format")
+}
+
+func TestCLI_AmbiguousQueryRequiresConnection(t *testing.T) {
+	cleanup := testharness.SetupCleanEnv(t)
+	defer cleanup()
+	t.Setenv("WHODB_POSTGRES", `[{"alias":"staging","host":"127.0.0.1","port":"1","database":"fixture"},{"alias":"dev","host":"127.0.0.1","port":"1","database":"fixture"}]`)
+	_, stderr, code := testharness.RunCLI(t, "query", "--format", "json", "SELECT 1")
+	if code == 0 {
+		t.Fatal("query selected an implicit target")
+	}
+	for _, want := range []string{"--connection NAME", "staging", "dev"} {
+		testharness.AssertContains(t, stderr, want)
+	}
 }
