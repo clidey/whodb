@@ -843,7 +843,7 @@ services:
   # Matches the manual setup in docs/read-only-execution.md.
   readguard_clickhouse:
     profiles: ["readguard"]
-    image: clickhouse/clickhouse-server:25.5
+    image: clickhouse/clickhouse-server:26.7
     ports:
       - "127.0.0.1:59009:9000"
     environment:
