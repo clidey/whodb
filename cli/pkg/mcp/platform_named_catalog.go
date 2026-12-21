@@ -73,6 +73,9 @@ func platformCatalogDefinitions(opts *SecurityOptions) []*mcp.Tool {
 
 // Clients may display either the top-level title or the annotation title.
 var operationTitles = map[string]string{
+	"whodb_platform_create_service_account_organization":     "Create an organization service account",
+	"whodb_platform_run_edge_function":                       "Queue one edge function run",
+	"whodb_platform_stop_edge_schedule":                      "Stop a recurring edge schedule",
 	"whodb_platform_create_ai_provider":                      "Get the AI provider setup link",
 	"whodb_platform_create_secret":                           "Get the project secret setup link",
 	"whodb_platform_create_service_account_key_organization": "Get the service account key setup link",
@@ -88,6 +91,9 @@ var operationTitles = map[string]string{
 }
 
 var operationDescriptions = map[string]string{
+	"whodb_platform_create_service_account_organization":     "Create a service account in the selected organization using a name and optional description. Requires permission to manage the organization. Returns the account details without issuing an API key.",
+	"whodb_platform_run_edge_function":                       "Queue one run of a promoted function on its assigned edge runner. Supply the function ID, runner ID and a JSON object encoded as a string. Returns a run ID and status. Check that run for completion before retrying.",
+	"whodb_platform_stop_edge_schedule":                      "Deactivate one edge schedule by schedule ID and cancel its queued runs. A run already in progress may finish. Returns the updated schedule.",
 	"whodb_platform_functions":                               "List saved functions in the selected project. Filter by name, language (type) or deployment status (deployed). Use fields to select metadata. Source file content may be truncated. This read does not run or deploy functions.",
 	"whodb_platform_function":                                "Read one saved function by ID in the selected project. Use fields to select details such as name, description or files. Source file content may be truncated. This read does not run or deploy the function.",
 	"whodb_platform_ontology_behavior":                       "Read the current behavior definition and revision for one ontology by ID. This returns stored configuration without activating a revision or changing records.",
@@ -97,7 +103,7 @@ var operationDescriptions = map[string]string{
 	"whodb_platform_execute_function":                        "Request one run of an existing project function by function ID with JSON input and optional file IDs. After approval, the saved function may change data or contact external services using its configured permissions.",
 	"whodb_platform_execute_behavior_ontology":               "Request one action defined on the specified ontology. The action API name, record key and values identify the requested change. After approval, the action may change records and emit events.",
 	"whodb_platform_app_views":                               "List page names and URLs for an accessible WhoDB app by ID or exact name in its published or development version. Reads app metadata without rendering pages or executing scripts.",
-	"whodb_platform_create_edge_schedule":                    "Create one recurring schedule for an existing function on a specified edge runner. Approval authorizes repeated runs with the same JSON input every 10 to 3600 seconds. Offline mode allows supported devices to continue for up to 24 hours while disconnected.",
+	"whodb_platform_create_edge_schedule":                    "Create one recurring schedule pinned to a promoted function version on its assigned edge runner. Approval authorizes repeated runs with the same input every 10 to 3600 seconds. Offline mode allows supported devices to continue for up to 24 hours while disconnected. Returns the schedule ID and next run time.",
 	"whodb_platform_delete_source_row":                       "Delete a single row from the connected data source using the object reference and identifying column values. The table or collection remains in place.",
 	"whodb_platform_create_ai_provider":                      "Start AI provider setup by returning the selected project's Providers page. The user enters the endpoint, model settings and credentials and saves the provider in WhoDB. This call makes no changes.",
 	"whodb_platform_update_ai_provider":                      "Edit the name or model list of an existing AI provider by ID. Make endpoint and credential changes in WhoDB under Providers.",
@@ -194,18 +200,28 @@ func registerNamedCatalogTool(server *mcp.Server, tool *mcp.Tool, opts *Security
 
 // The SDK validates the narrowed schema before decoding or staging a write.
 func restrictNamedPayload(name string, schema *jsonschema.Schema) {
+	switch name {
+	case "whodb_platform_run_edge_function":
+		schema.Properties["id"].Description = "ID of the promoted function assigned to the edge runner."
+	case "whodb_platform_stop_edge_schedule":
+		schema.Properties["id"].Description = "ID of the recurring edge schedule to stop."
+	}
 	payload := schema.Properties["payload"]
 	if payload == nil {
 		return
 	}
 	fields := payload.Properties
 	switch name {
+	case "whodb_platform_run_edge_function":
+		fields["runnerId"].Description = "ID of the edge runner assigned to the function."
+		fields["input"].Description = "JSON object encoded as a string, up to 1 MiB. Use {} for no arguments."
 	case "whodb_platform_execute_function", "whodb_platform_create_edge_schedule":
 		fields["functionId"].Description = "ID of the saved function in the selected project."
 		fields["input"].Description = "JSON string passed to the saved function as input."
 		if name == "whodb_platform_execute_function" {
 			fields["inputFileIds"].Description = "IDs of files to supply to this run."
 		} else {
+			fields["input"].Description = "JSON object encoded as a string, up to 1 MiB. Each scheduled run receives this input."
 			fields["runnerId"].Description = "ID of the edge runner that will run the function."
 			fields["intervalSeconds"].Description = "Seconds between runs, from 10 to 3600."
 			fields["offline"].Description = "Allow a supported runner to continue while disconnected for up to 24 hours."

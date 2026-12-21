@@ -66,9 +66,12 @@ func TestNamedPlatformCatalog(t *testing.T) {
 
 func TestStandardToolMetadata(t *testing.T) {
 	writes := map[string][]string{
-		"whodb_platform_create_edge_schedule":      {"functionId", "input", "runnerId", "intervalSeconds", "offline"},
-		"whodb_platform_execute_function":          {"functionId", "input", "inputFileIds"},
-		"whodb_platform_execute_behavior_ontology": {"action", "recordKey", "values", "expectedVersion"},
+		"whodb_platform_create_service_account_organization": {"name", "description"},
+		"whodb_platform_run_edge_function":                   {"runnerId", "input"},
+		"whodb_platform_stop_edge_schedule":                  nil,
+		"whodb_platform_create_edge_schedule":                {"functionId", "input", "runnerId", "intervalSeconds", "offline"},
+		"whodb_platform_execute_function":                    {"functionId", "input", "inputFileIds"},
+		"whodb_platform_execute_behavior_ontology":           {"action", "recordKey", "values", "expectedVersion"},
 	}
 	standard := runtimeTestClient(t, NewNamedPlatformServer("test"))
 	titles := map[string]string{}
@@ -96,7 +99,8 @@ func TestStandardToolMetadata(t *testing.T) {
 		}
 		var schema struct {
 			Properties map[string]struct {
-				Properties map[string]struct{ Description string }
+				Description string
+				Properties  map[string]struct{ Description string }
 			}
 		}
 		raw, err := json.Marshal(tool.InputSchema)
@@ -105,6 +109,12 @@ func TestStandardToolMetadata(t *testing.T) {
 		}
 		if err := json.Unmarshal(raw, &schema); err != nil {
 			t.Fatal(err)
+		}
+		if idKind := map[string]string{
+			"whodb_platform_run_edge_function":  "promoted function",
+			"whodb_platform_stop_edge_schedule": "recurring edge schedule",
+		}[tool.Name]; idKind != "" && !strings.Contains(schema.Properties["id"].Description, idKind) {
+			t.Errorf("%s missing target ID description", tool.Name)
 		}
 		for _, field := range fields {
 			if schema.Properties["payload"].Properties[field].Description == "" {
