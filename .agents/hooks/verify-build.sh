@@ -33,8 +33,13 @@ main_changes="$(changed_in "$repo")"
 ee_changes=""
 [[ -d "$repo/ee" ]] && ee_changes="$(changed_in "$repo/ee")"
 
+# Where this hook keeps its state: the git directory, which in a worktree is
+# not "$repo/.git" (that is a file there).
+git_dir="$(git -C "$repo" rev-parse --absolute-git-dir 2>/dev/null)"
+[[ -z "$git_dir" ]] && git_dir="$repo/.git"
+
 # Skip when nothing changed since the last passing run.
-pass_file="$repo/.git/.whodb-verify-build-pass"
+pass_file="$git_dir/.whodb-verify-build-pass"
 tree_state() {
 	git -C "$1" diff HEAD
 	git -C "$1" ls-files -z --others --exclude-standard | (cd "$1" && xargs -0 shasum)
@@ -83,7 +88,7 @@ fi
 # Debounce so a genuinely unfixable error can't trap the agent in a loop on
 # harnesses that don't send stop_hook_active: if the identical error set was
 # reported on the immediately preceding run, let the agent stop.
-fp_file="$repo/.git/.whodb-verify-build-fp"
+fp_file="$git_dir/.whodb-verify-build-fp"
 fp="$(printf '%s' "$errors" | shasum 2>/dev/null | awk '{print $1}')"
 if [[ -n "$fp" && -f "$fp_file" && "$(cat "$fp_file" 2>/dev/null)" == "$fp" ]]; then
 	rm -f "$fp_file"
