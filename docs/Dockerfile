@@ -1,5 +1,5 @@
 # Keep the Node version in sync with .nvmrc at the CE repo root (CI reads it).
-FROM node:26.14.0-alpine3.24 AS builder
+FROM node:26.15.0-alpine3.24 AS builder
 
 WORKDIR /app
 
