@@ -64,7 +64,7 @@ func platformCatalogDefinitions(opts *SecurityOptions) []*mcp.Tool {
 			tool.Description, _, _ = strings.Cut(tool.Description, "\n\n")
 		}
 		if !tool.Annotations.ReadOnlyHint && tool.Name != "whodb_platform_pending" && tool.Name != "whodb_platform_transform_preview" && !strings.Contains(tool.Description, "confirmation_token") {
-			tool.Description += " If pending, call this same tool with only confirmation_token and workspace after user approval."
+			tool.Description += " WhoDB approval executes the change. Verify with a read. The confirmation_token is for compatible clients only."
 		}
 		result = append(result, tool)
 	}

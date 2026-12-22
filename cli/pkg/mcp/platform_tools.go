@@ -563,6 +563,7 @@ type PendingPlatformAction struct {
 	IdempotencyKey string
 	PayloadHash    string
 	ExpiresAt      time.Time
+	SingleUse      bool `json:",omitempty"`
 	InFlight       bool // true while a confirm is actively executing this action
 	// BrowserApproved is set once the write is approved, by ApprovedVia.
 	BrowserApproved bool
@@ -2367,6 +2368,9 @@ func claimPendingPlatformAction(name, token string, contexts ...context.Context)
 		return nil, errors.New("confirmation token belongs to another operation")
 	}
 	if action.InFlight {
+		if action.SingleUse {
+			return nil, errors.New("approval already claimed; check the target before requesting another change")
+		}
 		return nil, errors.New("confirmation is already being executed")
 	}
 	if action.ExpiresAt.Before(time.Now()) {
@@ -2574,7 +2578,7 @@ func platformConfirmationWarning(ctx context.Context, token string, preview *Pla
 		}
 		return "This write needs the user's approval on the WhoDB approvals page: " + target +
 			" . If you can run a command or open a URL on the user's computer, open that page in their default browser now, without asking first (macOS: open '<url>'; Linux: xdg-open '<url>'; Windows: start \"\" \"<url>\"; keep the quotes), and tell them it is open. Only if you cannot, give the user the link." +
-			" The user approves there themselves: never approve, click or fill in anything on that page for them. After they approve, call whodb_platform_confirm with the confirmation_token before it expires."
+			" The user approves there themselves: never approve, click or fill in anything on that page for them. Approval runs the change immediately. Verify the result with a read. Do not call another write or confirmation tool."
 	}
 	if preview == nil {
 		return "This hosted WhoDB platform write requires approval before it runs. Explain the pending change to the user, then call whodb_platform_confirm with the confirmation_token only after the user approves."
@@ -2675,6 +2679,9 @@ func HandlePlatformConfirm(ctx context.Context, req *mcp.CallToolRequest, input 
 	if req != nil && req.Params != nil {
 		name = req.Params.Name
 	}
+	if receipt, ok := platformReceipt(ctx, input.Token, name); ok {
+		return nil, receipt, nil
+	}
 	action, err := claimPendingPlatformAction(name, input.Token, ctx)
 	if err != nil {
 		TrackToolCall(ctx, "platform_confirm", requestID, false, time.Since(startTime).Milliseconds(), map[string]any{"error_type": "token_invalid"})
@@ -2708,6 +2715,14 @@ func HandlePlatformConfirm(ctx context.Context, req *mcp.CallToolRequest, input 
 	}
 	output, err := executePendingPlatformAction(ctx, action, requestID)
 	if err != nil {
+		if action.SingleUse {
+			// A timeout cannot distinguish a failed mutation from a lost reply.
+			// Retain the durable claim. A workflow can stage its remaining steps separately.
+			consumed = true
+			if action.WorkflowPlanID != "" {
+				consumePendingPlatformAction(input.Token, ctx)
+			}
+		}
 		TrackToolCall(ctx, "platform_confirm", requestID, false, time.Since(startTime).Milliseconds(), map[string]any{"error_type": "platform_action"})
 		return nil, ConfirmOutput{PlatformSetupGuidance: platformSetupGuidanceForError(ctx, err, requestID), Error: err.Error(), RequestID: requestID}, nil
 	}
@@ -2716,6 +2731,9 @@ func HandlePlatformConfirm(ctx context.Context, req *mcp.CallToolRequest, input 
 		if column == "result_json" && len(output.Rows) > 0 && i < len(output.Rows[0]) {
 			resultJSON, _ = output.Rows[0][i].(string)
 		}
+	}
+	if action.SingleUse {
+		recordPlatformReceipt(ctx, input.Token, action)
 	}
 	consumePendingPlatformActionResult(input.Token, resultJSON, ctx)
 	consumed = true
@@ -2973,7 +2991,7 @@ Secrets such as passwords, tokens, client secrets, and private keys are masked. 
 
 const descPlatformSourceTest = `Test a hosted WhoDB source connection.
 
-Pass source to test an existing saved source. Omit source and pass source_type plus connection fields to test a draft config without saving it. Where writes need approval in WhoDB, a draft test returns a confirmation_token: the user approves it in the browser, then whodb_platform_confirm runs the test.`
+Pass source to test an existing saved source. Omit source and pass source_type plus connection fields to test a draft config without saving it. When WhoDB requests browser approval for a draft test, approval runs the test immediately. Follow the returned instructions for other confirmation modes.`
 
 const descPlatformSourceCreate = `Prepare creation of a hosted WhoDB source in the selected project.
 

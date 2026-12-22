@@ -22,6 +22,7 @@ type PlatformState struct {
 	// Checkpoint persists an execution claim before a confirmed mutation begins.
 	Checkpoint         func() error `json:"-"`
 	Pending            map[string]*PendingPlatformAction
+	Receipts           map[string]approvalReceipt `json:",omitempty"`
 	IdempotencyPending map[string]string
 	IdempotencyDone    map[string]time.Time
 	IdempotencyResults map[string]platformIdempotencyResult
@@ -86,6 +87,11 @@ func (s *PlatformState) PruneExpired(now time.Time) {
 			delete(s.Pending, token)
 		}
 	}
+	for token, receipt := range s.Receipts {
+		if !now.Before(receipt.ExpiresAt) {
+			delete(s.Receipts, token)
+		}
+	}
 	for key, token := range s.IdempotencyPending {
 		if s.Pending[token] == nil {
 			delete(s.IdempotencyPending, key)
@@ -122,6 +128,9 @@ func (s *PlatformState) NextCleanupAt() time.Time {
 		} else {
 			add(action.ExpiresAt)
 		}
+	}
+	for _, receipt := range s.Receipts {
+		add(receipt.ExpiresAt)
 	}
 	for _, completed := range s.IdempotencyDone {
 		add(completed.Add(30 * 24 * time.Hour))
@@ -199,9 +208,9 @@ func NewNamedPlatformServer(applicationVersion string) *mcp.Server {
 }
 
 func newPlatformServer(readOnly bool, applicationVersion string, namedOnly bool) *mcp.Server {
-	instructions := "This hosted connection uses the authenticated account on this host. Supply workspace {org, project} on each workspace call. Discover the catalog with tools/list and whodb://platform/schema. Read grants and writes depend on your authorization. Review the exact preview before confirming. Check pagination and completeness before drawing conclusions."
+	instructions := "This hosted connection uses the authenticated account on this host. Supply workspace {org, project} on each workspace call. Discover the catalog with tools/list and whodb://platform/schema. Read grants and writes depend on your authorization. Approval runs the exact preview. Verify with a read instead of calling a write tool again. Check pagination and completeness before drawing conclusions."
 	if namedOnly {
-		instructions = "Use tools/list to find individual WhoDB operations. Pass workspace {org, project} on each workspace call. Check pagination before drawing conclusions. Review each change separately. After WhoDB approval, finish a pending change with the same tool, workspace and confirmation_token. Verify the result before starting dependent changes."
+		instructions = "Use tools/list to find individual WhoDB operations. Pass workspace {org, project} on each workspace call. Check pagination before drawing conclusions. Review each change separately. WhoDB approval runs the change. Verify with a read. Never repeat a write to finish it. Verify the result before starting dependent changes."
 	}
 	server := mcp.NewServer(&mcp.Implementation{Name: "whodb", Version: applicationVersion}, &mcp.ServerOptions{Instructions: instructions})
 	options := &SecurityOptions{hosted: true, namedOnly: namedOnly, ReadOnly: readOnly, ConfirmWrites: true, SecurityLevel: SecurityLevelStandard, MaxRows: 100, QueryTimeout: 30 * time.Second,

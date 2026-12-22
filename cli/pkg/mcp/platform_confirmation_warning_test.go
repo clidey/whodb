@@ -11,7 +11,7 @@ func TestBrowserApprovalWarningTellsTheAssistantToOpenThePage(t *testing.T) {
 	ctx := WithPlatformRuntime(t.Context(), &PlatformRuntime{Host: "https://app.example", RequireBrowserApproval: true})
 	warning := platformConfirmationWarning(ctx, "secret-token", nil)
 	link := "https://app.example/mcp-approvals?approval=" + PlatformApprovalID("secret-token")
-	for _, want := range []string{link, "open that page in their default browser now", "never approve", "whodb_platform_confirm"} {
+	for _, want := range []string{link, "open that page in their default browser now", "never approve", "Approval runs the change immediately", "Verify the result with a read"} {
 		if !strings.Contains(warning, want) {
 			t.Errorf("warning lacks %q: %s", want, warning)
 		}

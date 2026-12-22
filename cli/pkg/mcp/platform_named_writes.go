@@ -51,7 +51,7 @@ func namedWriteDefinition(w platformapi.NamedWrite) *mcp.Tool {
 	if w.Spec.Mutation == "CreateTeam" {
 		annotations.OpenWorldHint = new(false)
 	}
-	return &mcp.Tool{Name: w.Name, Description: w.Description + " To complete an approved pending write, call this tool with its confirmation_token alone.", Annotations: annotations}
+	return &mcp.Tool{Name: w.Name, Description: w.Description + " Follow the preview instructions. When approval executes the change, verify with a read instead of resending confirmation_token.", Annotations: annotations}
 }
 
 type namedWriteInput struct {
