@@ -19,10 +19,11 @@ import { LoadingPage } from './loading';
 import type { FC, ReactNode } from 'react';
 import { useEffect, useState } from 'react';
 import { Navigate } from 'react-router-dom';
-import { SourceSessionDocument } from '@graphql';
+import { SourceProfilesDocument, SourceSessionDocument } from '@graphql';
 import { AuthActions } from '../store/auth';
 import { useAppDispatch, useAppSelector } from '../store/hooks';
 import { isDesktopApp } from '../utils/external-links';
+import { createProfilePayloadFromSourceProfile } from '../utils/source-credentials';
 
 interface AuthSessionGuardProps {
   children: ReactNode;
@@ -52,6 +53,10 @@ interface AuthSessionGuardProps {
  * Dispatching that minimal payload here would clobber the credentials the
  * login flow just stored, breaking any later profile/database switch that
  * needs them.
+ *
+ * A session opened from a preconfigured profile is restored as that profile,
+ * so later switches keep using `LoginWithSourceProfile`. The backend rejects
+ * `LoginSource` when the credential form is disabled.
  */
 export const AuthSessionGuard: FC<AuthSessionGuardProps> = ({ children }) => {
   const dispatch = useAppDispatch();
@@ -59,6 +64,7 @@ export const AuthSessionGuard: FC<AuthSessionGuardProps> = ({ children }) => {
   const desktopApp = isDesktopApp();
   const [checking, setChecking] = useState(true);
   const [loadSourceSession] = useLazyQuery(SourceSessionDocument, { fetchPolicy: 'no-cache' });
+  const [loadSourceProfiles] = useLazyQuery(SourceProfilesDocument, { fetchPolicy: 'no-cache' });
 
   useEffect(() => {
     if (desktopApp || loggedIn) {
@@ -67,7 +73,7 @@ export const AuthSessionGuard: FC<AuthSessionGuardProps> = ({ children }) => {
     }
 
     let mounted = true;
-    void loadSourceSession().then(({ data }) => {
+    void Promise.all([loadSourceSession(), loadSourceProfiles()]).then(([{ data }, { data: profilesData }]) => {
       if (!mounted) {
         return;
       }
@@ -78,11 +84,14 @@ export const AuthSessionGuard: FC<AuthSessionGuardProps> = ({ children }) => {
         return;
       }
 
-      dispatch(AuthActions.login({
-        Id: session.id ?? `session:${session.sourceType}`,
-        SourceType: session.sourceType,
-        Values: session.database ? [{ Key: 'Database', Value: session.database }] : [],
-      }));
+      const profile = profilesData?.SourceProfiles.find(candidate => candidate.Id === session.id);
+      dispatch(AuthActions.login(profile
+        ? createProfilePayloadFromSourceProfile(profile, session.database)
+        : {
+          Id: session.id ?? `session:${session.sourceType}`,
+          SourceType: session.sourceType,
+          Values: session.database ? [{ Key: 'Database', Value: session.database }] : [],
+        }));
       setChecking(false);
     }).catch(() => {
       if (!mounted) {
@@ -96,7 +105,7 @@ export const AuthSessionGuard: FC<AuthSessionGuardProps> = ({ children }) => {
       mounted = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- intentionally excludes `loggedIn`; see comment above
-  }, [desktopApp, dispatch, loadSourceSession]);
+  }, [desktopApp, dispatch, loadSourceProfiles, loadSourceSession]);
 
   if (checking) {
     return (
