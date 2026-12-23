@@ -132,12 +132,12 @@ type PlatformStatusOutput struct {
 
 // PlatformSourcesInput is the input for the whodb_platform_sources tool.
 type PlatformSourcesInput struct {
-	Fields []string `json:"fields,omitempty" jsonschema:"Optional top-level output fields to include in items"`
+	Fields []string `json:"fields,omitempty" jsonschema:"Output fields to include"`
 }
 
 // PlatformOrgsInput is the input for the whodb_platform_orgs tool.
 type PlatformOrgsInput struct {
-	Fields []string `json:"fields,omitempty" jsonschema:"Optional top-level output fields to include in items"`
+	Fields []string `json:"fields,omitempty" jsonschema:"Output fields to include"`
 }
 
 // PlatformOrgInfo describes an organization visible to the hosted user.
@@ -174,7 +174,7 @@ func (o PlatformOrgsOutput) MarshalJSON() ([]byte, error) {
 // PlatformProjectsInput is the input for the whodb_platform_projects tool.
 type PlatformProjectsInput struct {
 	Org    string   `json:"org,omitempty" jsonschema:"Organization id, slug, or name. Defaults to the selected organization when available."`
-	Fields []string `json:"fields,omitempty" jsonschema:"Optional top-level output fields to include in items"`
+	Fields []string `json:"fields,omitempty" jsonschema:"Output fields to include"`
 }
 
 // PlatformProjectCreateInput is the input for whodb_platform_project_create.
@@ -236,7 +236,7 @@ func (o PlatformProjectsOutput) MarshalJSON() ([]byte, error) {
 
 // PlatformSourceTypesInput is the input for the whodb_platform_source_types tool.
 type PlatformSourceTypesInput struct {
-	Fields []string `json:"fields,omitempty" jsonschema:"Optional top-level output fields to include in items"`
+	Fields []string `json:"fields,omitempty" jsonschema:"Output fields to include"`
 }
 
 // PlatformSourceTypesOutput lists hosted source types available for creation.
@@ -264,7 +264,7 @@ func (o PlatformSourceTypesOutput) MarshalJSON() ([]byte, error) {
 // PlatformSourceFieldsInput is the input for the whodb_platform_source_fields tool.
 type PlatformSourceFieldsInput struct {
 	SourceType string   `json:"source_type" jsonschema:"Hosted source type id"`
-	Fields     []string `json:"fields,omitempty" jsonschema:"Optional top-level output fields to include in items"`
+	Fields     []string `json:"fields,omitempty" jsonschema:"Output fields to include"`
 }
 
 // PlatformSourceFieldsOutput lists connection fields for one hosted source type.
@@ -322,7 +322,7 @@ type PlatformSourceObjectsInput struct {
 	Kinds      []string `json:"kinds,omitempty" jsonschema:"Object kinds to include, for example Table or View"`
 	PageSize   int      `json:"page_size,omitempty" jsonschema:"Maximum objects to return"`
 	PageOffset int      `json:"page_offset,omitempty" jsonschema:"Object offset"`
-	Fields     []string `json:"fields,omitempty" jsonschema:"Optional top-level output fields to include in items"`
+	Fields     []string `json:"fields,omitempty" jsonschema:"Output fields to include"`
 }
 
 // PlatformSourceObjectsOutput lists hosted source objects.
@@ -351,7 +351,7 @@ func (o PlatformSourceObjectsOutput) MarshalJSON() ([]byte, error) {
 type PlatformSourceColumnsInput struct {
 	Source string   `json:"source" jsonschema:"Hosted source id or name"`
 	Ref    string   `json:"ref" jsonschema:"Object ref as kind:path, for example table:public.users"`
-	Fields []string `json:"fields,omitempty" jsonschema:"Optional top-level output fields to include in items"`
+	Fields []string `json:"fields,omitempty" jsonschema:"Output fields to include"`
 }
 
 // PlatformSourceColumnsOutput lists columns for one hosted source object.
@@ -2570,9 +2570,9 @@ func platformSourceConfirmationOutput(ctx context.Context, requestID, token stri
 }
 
 // platformConfirmationWarning tells the assistant how a prepared write gets
-// approved. A hosted server cannot open the user's browser, so where approval
-// happens on the approvals page the assistant is told to open the page itself
-// when it can, instead of asking the user to.
+// approved. Where approval happens on the approvals page, the assistant gives
+// the user the link and offers to open it; it opens the page only when the
+// user asks, so the text never directs it to run commands unrequested.
 func platformConfirmationWarning(ctx context.Context, token string, preview *PlatformActionPreview) string {
 	if runtime := platformRuntimeFromContext(ctx); runtime != nil && runtime.RequireBrowserApproval {
 		target := runtime.Host + "/mcp-approvals"
@@ -2580,7 +2580,7 @@ func platformConfirmationWarning(ctx context.Context, token string, preview *Pla
 			target += "?approval=" + url.QueryEscape(PlatformApprovalID(token))
 		}
 		return "This write needs the user's approval on the WhoDB approvals page: " + target +
-			" . If you can run a command or open a URL on the user's computer, open that page in their default browser now, without asking first (macOS: open '<url>'; Linux: xdg-open '<url>'; Windows: start \"\" \"<url>\"; keep the quotes), and tell them it is open. Only if you cannot, give the user the link." +
+			" . Give the user this link and offer to open it in their browser; open it only if they ask." +
 			" The user approves there themselves: never approve, click or fill in anything on that page for them. Approval runs the change immediately. Verify the result with a read. Do not call another write or confirmation tool."
 	}
 	if preview == nil {

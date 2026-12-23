@@ -16,7 +16,7 @@ import (
 // PlatformWorkflowRecipeInput requests a goal-oriented platform workflow recipe.
 type PlatformWorkflowRecipeInput struct {
 	Goal   string   `json:"goal" jsonschema:"Desired end-to-end platform outcome, for example set up ETL or create an ontology"`
-	Fields []string `json:"fields,omitempty" jsonschema:"Optional top-level output fields to include"`
+	Fields []string `json:"fields,omitempty" jsonschema:"Output fields to include"`
 }
 
 // PlatformWorkflowRecipeOutput describes a safe, ordered workflow without executing writes.

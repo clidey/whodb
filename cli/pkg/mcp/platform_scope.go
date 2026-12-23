@@ -145,6 +145,54 @@ func recordPlatformScope(ctx context.Context, session *platformToolSession) {
 	}
 }
 
+// hostedPlatformServers holds the servers an embedding application serves
+// over HTTP, whose tool schemas leave out the local CLI's host selector.
+var hostedPlatformServers sync.Map
+
+func hostedPlatformServer(server *mcp.Server) bool {
+	_, ok := hostedPlatformServers.Load(server)
+	return ok
+}
+
+// hostedHostMiddleware accepts workspace.host from clients that listed the
+// catalog before hosted schemas left it out. A hosted server serves only its
+// own host, so a matching host is removed before the SDK validates the call.
+func hostedHostMiddleware(next mcp.MethodHandler) mcp.MethodHandler {
+	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+		params, ok := req.GetParams().(*mcp.CallToolParamsRaw)
+		if method != "tools/call" || !ok || params == nil || len(params.Arguments) == 0 {
+			return next(ctx, method, req)
+		}
+		var args map[string]json.RawMessage
+		var workspace map[string]json.RawMessage
+		if json.Unmarshal(params.Arguments, &args) != nil || json.Unmarshal(args["workspace"], &workspace) != nil {
+			return next(ctx, method, req)
+		}
+		raw, ok := workspace["host"]
+		if !ok {
+			return next(ctx, method, req)
+		}
+		var host string
+		runtime := platformRuntimeFromContext(ctx)
+		if json.Unmarshal(raw, &host) != nil || runtime == nil || (host != "" && host != runtime.Host) {
+			served := ""
+			if runtime != nil {
+				served = runtime.Host
+			}
+			return nil, fmt.Errorf("this server only serves %s", served)
+		}
+		delete(workspace, "host")
+		var err error
+		if args["workspace"], err = json.Marshal(workspace); err != nil {
+			return nil, err
+		}
+		if params.Arguments, err = json.Marshal(args); err != nil {
+			return nil, err
+		}
+		return next(ctx, method, req)
+	}
+}
+
 // addPlatformTool adds the same per-call workspace contract to every hosted tool.
 // The SDK validates the augmented schema before decoding the operation's own input.
 func addPlatformTool[In, Out any](server *mcp.Server, tool *mcp.Tool, handler mcp.ToolHandlerFor[In, Out]) {
@@ -171,14 +219,22 @@ func addScopedPlatformTool[In, Out any](server *mcp.Server, tool *mcp.Tool, hand
 	if err != nil {
 		panic(err)
 	}
-	targetSchema.Description = "This call only. Hosted connections use the authenticated host."
-	targetSchema.Properties["host"].Description = "Saved host URL (local CLI)."
-	targetSchema.Properties["org"].Description = "Organization ID, slug or name."
-	targetSchema.Properties["project"].Description = "Project ID, slug or name. Requires org."
+	targetSchema.Description = "This call only."
+	targetSchema.Properties["host"].Description = "Saved host URL."
+	targetSchema.Properties["org"].Description = "ID, slug or name"
+	targetSchema.Properties["project"].Description = "ID, slug or name"
+	inputTarget := targetSchema
+	if hostedPlatformServer(server) {
+		// Every tool repeats this schema, so the hosted server's instructions
+		// explain it once, and a hosted server only ever serves its own host.
+		inputTarget = targetSchema.CloneSchemas()
+		inputTarget.Description = ""
+		delete(inputTarget.Properties, "host")
+	}
 	if inputSchema.Properties == nil {
 		inputSchema.Properties = map[string]*jsonschema.Schema{}
 	}
-	inputSchema.Properties["workspace"] = targetSchema
+	inputSchema.Properties["workspace"] = inputTarget
 	outputSchema, err := jsonschema.For[Out](nil)
 	if err != nil {
 		panic(fmt.Sprintf("%s output schema: %v", tool.Name, err))

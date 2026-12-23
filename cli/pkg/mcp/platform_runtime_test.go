@@ -33,6 +33,7 @@ func TestHostedCatalogSharesUnchangedCLIContracts(t *testing.T) {
 	for _, readOnly := range []bool{false, true} {
 		cli := runtimeTestClient(t, NewServer(&ServerOptions{PlatformEnabled: true, ReadOnly: readOnly, ConfirmWrites: true, MaxRows: 100, DisabledTools: []string{"whodb_platform_app_screenshot", "whodb_platform_session_use", "whodb_platform_session_clear"}}))
 		embedded := runtimeTestClient(t, NewPlatformServer(readOnly, "runtime-test"))
+		embeddedSession := embedded
 		catalog := func(client *mcp.ClientSession) map[string]string {
 			out := map[string]string{}
 			for tool, err := range client.Tools(t.Context(), nil) {
@@ -48,6 +49,21 @@ func TestHostedCatalogSharesUnchangedCLIContracts(t *testing.T) {
 				}
 				data, err := json.Marshal(tool)
 				if err != nil {
+					t.Fatal(err)
+				}
+				// Only the workspace selector differs: hosted servers serve
+				// their own host and explain the selector in their instructions.
+				var listed map[string]any
+				if err := json.Unmarshal(data, &listed); err != nil {
+					t.Fatal(err)
+				}
+				workspace := listed["inputSchema"].(map[string]any)["properties"].(map[string]any)["workspace"].(map[string]any)
+				_, hasHost := workspace["properties"].(map[string]any)["host"]
+				if hasHost == (client == embeddedSession) {
+					t.Errorf("%s: workspace host listed=%v on the wrong server", tool.Name, hasHost)
+				}
+				delete(listed["inputSchema"].(map[string]any)["properties"].(map[string]any), "workspace")
+				if data, err = json.Marshal(listed); err != nil {
 					t.Fatal(err)
 				}
 				out[tool.Name] = string(data)

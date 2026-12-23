@@ -69,7 +69,7 @@ func namedWriteSchema(w platformapi.NamedWrite, allowConfirm bool) *jsonschema.S
 		required = append(required, "id")
 	}
 	if w.Spec.Mutation != "AuthorizeOAuthSecret" {
-		props["idempotency_key"] = &jsonschema.Schema{Type: "string", MinLength: new(1), MaxLength: new(200), Description: "Stable key for safely retrying this request."}
+		props["idempotency_key"] = &jsonschema.Schema{Type: "string", MinLength: new(1), MaxLength: new(200), Description: "Reuse to retry safely."}
 	}
 	defs := map[string]*jsonschema.Schema{}
 	types := platformapi.WriteInputs()
@@ -105,7 +105,7 @@ func addConfirmationSchema(schema *jsonschema.Schema) {
 	for _, key := range slices.Sorted(maps.Keys(schema.Properties)) {
 		confirm.AllOf = append(confirm.AllOf, &jsonschema.Schema{Not: &jsonschema.Schema{Required: []string{key}}})
 	}
-	schema.Properties["confirmation_token"] = &jsonschema.Schema{Type: "string", MinLength: new(1), Description: "Token returned by this operation for the approved write."}
+	schema.Properties["confirmation_token"] = &jsonschema.Schema{Type: "string", MinLength: new(1), Description: "From this tool's pending result."}
 	schema.Required = nil
 	schema.OneOf = []*jsonschema.Schema{prepare, confirm}
 }

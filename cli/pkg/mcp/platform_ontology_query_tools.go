@@ -66,7 +66,7 @@ type PlatformOntologyQueryInput struct {
 	Limit        int                              `json:"limit,omitempty" jsonschema:"Maximum rows to return"`
 	Offset       int                              `json:"offset,omitempty" jsonschema:"Row offset"`
 	ScanLimit    int                              `json:"scan_limit,omitempty" jsonschema:"Rows scanned before filtering (default 1000, max 5000). Raise for large entities; use whodb_platform_ontology_aggregate for exact totals."`
-	Fields       []string                         `json:"fields,omitempty" jsonschema:"Optional top-level output fields to include"`
+	Fields       []string                         `json:"fields,omitempty" jsonschema:"Output fields to include"`
 }
 
 // PlatformSortConditionInput is a platform SortCondition for aggregate tools.
@@ -84,7 +84,7 @@ type PlatformOntologyAggregateInput struct {
 	Sort    []PlatformSortConditionInput  `json:"sort,omitempty" jsonschema:"Result ordering by group column or metric alias"`
 	Limit   int                           `json:"limit,omitempty" jsonschema:"Maximum groups to return"`
 	Offset  int                           `json:"offset,omitempty" jsonschema:"Group offset"`
-	Fields  []string                      `json:"fields,omitempty" jsonschema:"Optional top-level output fields to include"`
+	Fields  []string                      `json:"fields,omitempty" jsonschema:"Output fields to include"`
 }
 
 // PlatformOntologyStatsInput is the input for whodb_platform_ontology_stats.
@@ -92,14 +92,14 @@ type PlatformOntologyStatsInput struct {
 	ID       string         `json:"id" jsonschema:"Ontology id"`
 	Property string         `json:"property" jsonschema:"Ontology property apiName"`
 	Where    map[string]any `json:"where,omitempty" jsonschema:"Optional filter in the shared grammar, for example {\"status\":\"open\"}"`
-	Fields   []string       `json:"fields,omitempty" jsonschema:"Optional top-level output fields to include"`
+	Fields   []string       `json:"fields,omitempty" jsonschema:"Output fields to include"`
 }
 
 // PlatformOntologyDescribeInput is the input for whodb_platform_ontology_describe.
 type PlatformOntologyDescribeInput struct {
 	Entities        []string `json:"entities,omitempty" jsonschema:"Ontology apiNames to describe; empty describes every ontology in the project"`
 	IncludeInferred bool     `json:"include_inferred,omitempty" jsonschema:"Include relationships inferred from data, not just declared links"`
-	Fields          []string `json:"fields,omitempty" jsonschema:"Optional top-level output fields to include"`
+	Fields          []string `json:"fields,omitempty" jsonschema:"Output fields to include"`
 }
 
 // PlatformOntologySimilarInput is the input for whodb_platform_ontology_similar.
@@ -109,14 +109,14 @@ type PlatformOntologySimilarInput struct {
 	TopK       int            `json:"top_k,omitempty" jsonschema:"Number of neighbours (default 5)"`
 	Properties []string       `json:"properties,omitempty" jsonschema:"Properties to include in results"`
 	Where      map[string]any `json:"where,omitempty" jsonschema:"Optional filter in the shared grammar to pre-filter candidates"`
-	Fields     []string       `json:"fields,omitempty" jsonschema:"Optional top-level output fields to include"`
+	Fields     []string       `json:"fields,omitempty" jsonschema:"Output fields to include"`
 }
 
 // PlatformOntologyRecordCapabilitiesInput is the input for whodb_platform_ontology_record_capabilities.
 type PlatformOntologyRecordCapabilitiesInput struct {
 	OntologyID string   `json:"ontology_id" jsonschema:"Ontology id"`
 	RecordKey  string   `json:"record_key,omitempty" jsonschema:"Primary key of one record; omit for type-level capabilities"`
-	Fields     []string `json:"fields,omitempty" jsonschema:"Optional top-level output fields to include"`
+	Fields     []string `json:"fields,omitempty" jsonschema:"Output fields to include"`
 }
 
 // PlatformOntologyActionPreviewInput is the input for whodb_platform_ontology_action_preview.
@@ -125,7 +125,7 @@ type PlatformOntologyActionPreviewInput struct {
 	RecordKey  string         `json:"record_key,omitempty" jsonschema:"Primary key of the target record; omit for create-style actions"`
 	Action     string         `json:"action" jsonschema:"Behavior action apiName"`
 	Values     map[string]any `json:"values,omitempty" jsonschema:"Action input values"`
-	Fields     []string       `json:"fields,omitempty" jsonschema:"Optional top-level output fields to include"`
+	Fields     []string       `json:"fields,omitempty" jsonschema:"Output fields to include"`
 }
 
 // PlatformOntologyActionExecutionsInput is the input for whodb_platform_ontology_action_executions.
@@ -133,19 +133,19 @@ type PlatformOntologyActionExecutionsInput struct {
 	OntologyID string   `json:"ontology_id" jsonschema:"Ontology id"`
 	RecordKey  string   `json:"record_key" jsonschema:"Primary key of the record"`
 	Limit      int      `json:"limit,omitempty" jsonschema:"Maximum executions to return (default 20)"`
-	Fields     []string `json:"fields,omitempty" jsonschema:"Optional top-level output fields to include"`
+	Fields     []string `json:"fields,omitempty" jsonschema:"Output fields to include"`
 }
 
 // PlatformTransformPreviewInput is the input for whodb_platform_transform_preview.
 type PlatformTransformPreviewInput struct {
 	GraphJSON string   `json:"graph_json" jsonschema:"Transform graph JSON, same shape as the transform graphJson field"`
-	Fields    []string `json:"fields,omitempty" jsonschema:"Optional top-level output fields to include"`
+	Fields    []string `json:"fields,omitempty" jsonschema:"Output fields to include"`
 }
 
 // PlatformUserInput selects one organization member.
 type PlatformUserInput struct {
 	UserID string   `json:"user_id" jsonschema:"User id from whodb_platform_org_members"`
-	Fields []string `json:"fields,omitempty" jsonschema:"Optional top-level output fields to include"`
+	Fields []string `json:"fields,omitempty" jsonschema:"Output fields to include"`
 }
 
 // PlatformAppPageFilesInput selects one page of a hosted app.
@@ -153,7 +153,7 @@ type PlatformAppPageFilesInput struct {
 	ID     string   `json:"id" jsonschema:"App id"`
 	Page   string   `json:"page" jsonschema:"Page name from whodb_platform_app_views"`
 	Env    string   `json:"env,omitempty" jsonschema:"Optional app environment"`
-	Fields []string `json:"fields,omitempty" jsonschema:"Optional top-level output fields to include"`
+	Fields []string `json:"fields,omitempty" jsonschema:"Output fields to include"`
 }
 
 // PlatformOntologyRecordsInput is the input for whodb_platform_add_ontology_records.
@@ -635,5 +635,5 @@ rows are plain objects keyed by ontology property. Pass idempotency_key so a ret
 // PlatformBehaviorManifestInput supplies portable definitions for read-only validation.
 type PlatformBehaviorManifestInput struct {
 	Manifest map[string]any `json:"manifest" jsonschema:"Version 1 manifest with behaviors entries containing api_name, document and optional expected_revision; validation never activates"`
-	Fields   []string       `json:"fields,omitempty" jsonschema:"Optional top-level output field projection"`
+	Fields   []string       `json:"fields,omitempty" jsonschema:"Output fields to include"`
 }

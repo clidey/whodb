@@ -213,17 +213,18 @@ func NewNamedPlatformServer(applicationVersion string) *mcp.Server {
 }
 
 func newPlatformServer(readOnly bool, applicationVersion string, namedOnly bool) *mcp.Server {
-	instructions := "This hosted connection uses the authenticated account on this host. Supply workspace {org, project} on each workspace call. Discover the catalog with tools/list and whodb://platform/schema. Read grants and writes depend on your authorization. Approval runs the exact preview. Verify with a read instead of calling a write tool again. Check pagination and completeness before drawing conclusions."
+	instructions := "This hosted connection uses the authenticated account on this host. Supply workspace {org, project} on each workspace call; it applies to that call only, and org and project each take an ID, slug or name. Discover the catalog with tools/list and whodb://platform/schema. Read grants and writes depend on your authorization. Approval runs the exact preview. Verify with a read instead of calling a write tool again. Check pagination and completeness before drawing conclusions."
 	if namedOnly {
-		instructions = "Use tools/list to find individual WhoDB operations. Pass workspace {org, project} on each workspace call. Check pagination before drawing conclusions. Review each change separately. WhoDB approval runs the change. Verify with a read. Never repeat a write to finish it. Verify the result before starting dependent changes."
+		instructions = "Use tools/list to find individual WhoDB operations. Pass workspace {org, project} on each workspace call; it applies to that call only, and org and project each take an ID, slug or name. Check pagination before drawing conclusions. Review each change separately. WhoDB approval runs the change. Verify with a read. Never repeat a write to finish it. Verify the result before starting dependent changes."
 	}
 	if readOnly {
-		instructions = "Use tools/list for available reads. Pass workspace {org, project} on each workspace call. Check pagination and completeness. This connection has read access only."
+		instructions = "Use tools/list for available reads. Pass workspace {org, project} on each workspace call; it applies to that call only, and org and project each take an ID, slug or name. Check pagination and completeness. This connection has read access only."
 	}
 	server := mcp.NewServer(&mcp.Implementation{Name: "whodb", Version: applicationVersion}, &mcp.ServerOptions{Instructions: instructions})
 	options := &SecurityOptions{hosted: true, namedOnly: namedOnly, ReadOnly: readOnly, ConfirmWrites: true, SecurityLevel: SecurityLevelStandard, MaxRows: 100, QueryTimeout: 30 * time.Second,
 		ToolEnablement: &ToolEnablement{DisabledTools: []string{"whodb_platform_app_screenshot", "whodb_platform_session_use", "whodb_platform_session_clear"}}}
-	server.AddReceivingMiddleware(toolErrorMiddleware)
+	server.AddReceivingMiddleware(toolErrorMiddleware, hostedHostMiddleware)
+	hostedPlatformServers.Store(server, true)
 	registerPlatformSurface(server, options)
 	return server
 }
@@ -240,6 +241,9 @@ var platformReadTools = sync.OnceValue(func() map[string]bool {
 		reads[tool.Name] = tool.Annotations != nil && tool.Annotations.ReadOnlyHint
 	}
 	reads["whodb_platform_resource_shares"] = true
+	for _, setup := range standardSetupNames {
+		reads[setup] = true
+	}
 	delete(reads, "whodb_platform_pending")
 	return reads
 })

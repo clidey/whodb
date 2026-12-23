@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	platformapi "github.com/clidey/whodb/cli/internal/platform"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 func TestNamedPlatformCatalog(t *testing.T) {
@@ -44,7 +45,7 @@ func TestNamedPlatformCatalog(t *testing.T) {
 		if tool.Annotations == nil || tool.Annotations.DestructiveHint == nil || tool.Annotations.OpenWorldHint == nil {
 			t.Errorf("incomplete annotations on %s", tool.Name)
 		}
-		if desc, ok := operationDescriptions[tool.Name]; ok && !strings.HasPrefix(tool.Description, desc) {
+		if desc, ok := operationDescriptions[fullToolName(tool.Name)]; ok && !strings.HasPrefix(tool.Description, desc) {
 			t.Errorf("unexpected %s description", tool.Name)
 		}
 		if !tool.Annotations.ReadOnlyHint && tool.Name != "whodb_platform_pending" && tool.Name != "whodb_platform_transform_preview" && schema.Properties["confirmation_token"] == nil {
@@ -52,12 +53,12 @@ func TestNamedPlatformCatalog(t *testing.T) {
 		}
 	}
 	for name := range operationDescriptions {
-		if !seen[name] {
+		if !seen[standardToolName(name)] {
 			t.Errorf("missing %s", name)
 		}
 	}
 	for _, write := range platformapi.NamedWrites() {
-		if write.Name != "whodb_platform_delete_source_object" && !seen[write.Name] {
+		if write.Name != "whodb_platform_delete_source_object" && !seen[standardToolName(write.Name)] {
 			t.Errorf("missing %s", write.Name)
 		}
 	}
@@ -79,7 +80,7 @@ func TestStandardToolMetadata(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		title, changed := operationTitles[tool.Name]
+		title, changed := operationTitles[fullToolName(tool.Name)]
 		if !changed {
 			continue
 		}
@@ -161,6 +162,13 @@ func TestStandardNamedOperationParity(t *testing.T) {
 		delete(expected, name)
 	}
 	expected["whodb_platform_delete_source_row"] = true
+	for write, setup := range standardSetupNames {
+		if !expected[write] {
+			t.Errorf("full catalogue lost %s", write)
+		}
+		delete(expected, write)
+		expected[setup] = true
+	}
 	for tool, err := range standard.Tools(t.Context(), nil) {
 		if err != nil {
 			t.Fatal(err)
@@ -172,5 +180,57 @@ func TestStandardNamedOperationParity(t *testing.T) {
 	}
 	for name := range expected {
 		t.Errorf("plugin lost named tool %s", name)
+	}
+}
+
+// standardToolName is the name the named-only server lists for a full-server
+// operation; fullToolName reverses it.
+func standardToolName(name string) string {
+	if setup, ok := standardSetupNames[name]; ok {
+		return setup
+	}
+	return name
+}
+
+func fullToolName(name string) string {
+	for write, setup := range standardSetupNames {
+		if setup == name {
+			return write
+		}
+	}
+	return name
+}
+
+// The setup links create nothing, so they are reads that carry no create_ name.
+func TestStandardSetupLinksAreReads(t *testing.T) {
+	for write, setup := range standardSetupNames {
+		if !StandardSetupLink(setup) || StandardSetupLink(write) {
+			t.Errorf("setup link name mismatch: %s, %s", write, setup)
+		}
+		if PlatformToolRequiresWrite(setup) || !PlatformToolRequiresWrite(write) {
+			t.Errorf("scope mismatch: %s, %s", write, setup)
+		}
+		if strings.Contains(setup, "create") {
+			t.Errorf("%s still names a write", setup)
+		}
+	}
+}
+
+// Every organization admin tool exists in a hosted catalog, so a rename cannot
+// silently leave an admin tool listed for everyone.
+func TestOrganizationAdminToolsExist(t *testing.T) {
+	listed := map[string]bool{}
+	for _, server := range []*mcp.Server{NewPlatformServer(false, "test"), NewNamedPlatformServer("test")} {
+		for tool, err := range runtimeTestClient(t, server).Tools(t.Context(), nil) {
+			if err != nil {
+				t.Fatal(err)
+			}
+			listed[tool.Name] = true
+		}
+	}
+	for name := range organizationAdminTools {
+		if !listed[name] {
+			t.Errorf("admin tool %s is not in a hosted catalog", name)
+		}
 	}
 }

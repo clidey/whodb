@@ -65,6 +65,9 @@ func platformCatalogDefinitions(opts *SecurityOptions) []*mcp.Tool {
 		if !tool.Annotations.ReadOnlyHint && tool.Name != "whodb_platform_pending" && tool.Name != "whodb_platform_transform_preview" && !strings.Contains(tool.Description, "confirmation_token") {
 			tool.Description += " WhoDB approval executes the change. Verify with a read. The confirmation_token is for compatible clients only."
 		}
+		if setup, ok := standardSetupNames[tool.Name]; ok {
+			tool.Name = setup
+		}
 		result = append(result, tool)
 	}
 	return result
@@ -118,11 +121,20 @@ var operationDescriptions = map[string]string{
 	"whodb_platform_source_test":                             "Contact the selected saved data source using its existing WhoDB connection settings. Return connectivity status without changing the source. Test draft settings in WhoDB.",
 }
 
+// standardSetupNames maps the full server's credential writes to the named-only
+// server's setup links. A link creates nothing, so it does not carry the
+// write's create_ name.
+var standardSetupNames = map[string]string{
+	"whodb_platform_create_secret":                           "whodb_platform_secret_setup",
+	"whodb_platform_create_ai_provider":                      "whodb_platform_ai_provider_setup",
+	"whodb_platform_create_service_account_key_organization": "whodb_platform_service_account_key_setup",
+}
+
 // StandardSetupLink reports whether the named-only server implements this
-// tool as a UI link. The full server uses the same names for actual writes.
+// tool as a UI link. The full server has actual writes in their place.
 func StandardSetupLink(name string) bool {
 	switch name {
-	case "whodb_platform_create_secret", "whodb_platform_create_ai_provider", "whodb_platform_create_service_account_key_organization":
+	case "whodb_platform_secret_setup", "whodb_platform_ai_provider_setup", "whodb_platform_service_account_key_setup":
 		return true
 	}
 	return false
@@ -144,7 +156,7 @@ func setupPage(ctx context.Context, name string) (string, error) {
 		return "", fmt.Errorf("selected organization is unavailable")
 	}
 	base := host.URL + "/" + url.PathEscape(org.Slug)
-	if name == "whodb_platform_create_service_account_key_organization" {
+	if name == "whodb_platform_service_account_key_setup" {
 		return base + "/platform/organization?tab=api-keys", nil
 	}
 	project, err := cachedProjectByID(ctx, session.Client, host.URL, host.AccountID, org.ID, host.DefaultProjectID)
@@ -155,7 +167,7 @@ func setupPage(ctx context.Context, name string) (string, error) {
 		return "", fmt.Errorf("selected project is unavailable")
 	}
 	page := "secrets"
-	if name == "whodb_platform_create_ai_provider" {
+	if name == "whodb_platform_ai_provider_setup" {
 		page = "providers"
 	}
 	return base + "/" + url.PathEscape(project.Slug) + "/platform/" + page, nil
