@@ -838,7 +838,7 @@ For OAuth consent, call with resource oauth_secret, action authorize, and its se
 
 const descPlatformCreateDataset = `Create a hosted dataset through the selected project.
 
-Use this typed wrapper for normal dataset creation instead of raw whodb_platform_create when possible. Default mode returns a confirmation token; do not call whodb_platform_confirm until the user approves the preview.`
+Default mode returns a confirmation token; do not call whodb_platform_confirm until the user approves the preview.`
 
 const descPlatformPromoteFileToDataset = `Promote a hosted project file to a dataset.
 

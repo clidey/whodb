@@ -595,7 +595,10 @@ func registerPlatformTools(server *mcp.Server, secOpts *SecurityOptions) {
 		if !platformDefinitionEnabled(tool, secOpts) {
 			continue
 		}
-		if secOpts.namedOnly && registerNamedCatalogTool(server, tool, secOpts) {
+		if secOpts.hosted && registerHostedRead(server, tool, secOpts) {
+			continue
+		}
+		if (secOpts.namedOnly || secOpts.hosted && secOpts.ReadOnly && tool.Name == "whodb_platform_source_test") && registerNamedCatalogTool(server, tool, secOpts) {
 			continue
 		}
 		if w, ok := lookupNamedWrite(tool.Name); ok {
@@ -2935,7 +2938,7 @@ const descPlatformStatus = `Report the current hosted WhoDB login and selected h
 
 Requires a prior hosted login with whodb login. Use this before other whodb_platform_* tools to confirm which host, organization, and project are active.`
 
-const descPlatformSources = `List hosted WhoDB sources in the selected organization and project.
+const descPlatformSources = `List database connections visible in the selected organization and project. Check error first. On success, count is the number of visible connections. An empty sources array with count 0 is a successful result, not a connection failure. Datasets and ontology entities are separate resources.
 
 Requires a saved login on the target host. Pass workspace {host, org, project}, or omit it to use process/saved defaults. This tool is read-only and never exposes source credentials.
 Prefer fields such as ["id", "name", "type"] for discovery; request more fields only when needed.`
@@ -2972,12 +2975,12 @@ const descPlatformSourceFields = `List connection fields for one hosted WhoDB so
 Use this before source creation or draft connection tests to discover required fields and defaults. This tool is read-only and does not expose credentials.
 Prefer fields such as ["Key", "Kind", "Required", "LabelKey"] unless full field metadata is needed.`
 
-const descPlatformSourceObjects = `Browse objects in one hosted WhoDB source.
+const descPlatformSourceObjects = `Browse the schema of a database connection, including tables and views where supported.
 
 Use the source name or id from whodb_platform_sources. Parent refs use kind:path, for example schema:public. This tool is read-only.
 Prefer fields such as ["Name", "Kind", "HasChildren"] while browsing.`
 
-const descPlatformSourceColumns = `Describe columns for one hosted WhoDB source object.
+const descPlatformSourceColumns = `Describe columns and field types for a table or other source object.
 
 Use a source name or id and an object ref such as table:public.users. This tool is read-only.`
 

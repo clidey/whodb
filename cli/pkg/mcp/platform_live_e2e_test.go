@@ -254,11 +254,16 @@ func TestPlatformMCP_RealReadWriteLifecycle(t *testing.T) {
 		ID:          datasetID,
 		PayloadJSON: liveJSON(t, map[string]any{"name": "mcp-e2e-dataset-updated-" + suffix, "description": "updated"}),
 	})
-	liveMustGenericWrite(t, ctx, "platform_action", "action", PlatformGenericWriteInput{
+	promotion := liveMustGenericWrite(t, ctx, "platform_action", "action", PlatformGenericWriteInput{
 		Resource: "object", Action: "promote", PayloadJSON: liveJSON(t, map[string]any{"objectId": datasetID, "objectType": "dataset", "message": "MCP e2e promote"}),
 	})
+	// A draft restore point may already occupy version 1.
+	var promoted platformapi.ObjectVersion
+	if err := json.Unmarshal([]byte(promotion), &promoted); err != nil || promoted.ObjectID != datasetID || promoted.Version < 1 {
+		t.Fatalf("unexpected dataset promotion %q: %v", promotion, err)
+	}
 	liveMustGenericWrite(t, ctx, "platform_action", "action", PlatformGenericWriteInput{
-		Resource: "object", Action: "rollback", PayloadJSON: liveJSON(t, map[string]any{"objectId": datasetID, "objectType": "dataset", "version": 1}),
+		Resource: "object", Action: "rollback", PayloadJSON: liveJSON(t, map[string]any{"objectId": datasetID, "objectType": "dataset", "version": promoted.Version}),
 	})
 	datasetCloneID := liveMustClone(t, ctx, PlatformCloneInput{Resource: "dataset", Source: datasetID, NewName: "mcp-e2e-dataset-clone-" + suffix})
 	defer func() { liveBestEffortGenericDelete(ctx, "dataset", datasetCloneID) }()

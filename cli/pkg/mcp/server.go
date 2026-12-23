@@ -23,9 +23,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -717,6 +719,12 @@ func registerResources(server *mcp.Server, secOpts *SecurityOptions, opts *Serve
 					continue
 				}
 				tool.ReadOnly = active.ReadOnly
+				if secOpts.hosted {
+					tool.Description = active.Description
+				}
+				if secOpts.hosted {
+					tool.Description = active.Description
+				}
 			case name == "mcp_setup":
 				if opts.SetupHandler == nil || !filters.isToolEnabled(tool.Name) {
 					continue
@@ -767,10 +775,34 @@ func registerPlatformResources(server *mcp.Server, secOpts *SecurityOptions) {
 		}
 		tools := make([]agentmanifest.MCPTool, 0)
 		catalog := platformGuideTools(secOpts)
-		for _, tool := range manifest.MCPTools {
-			if active, ok := catalog[tool.Name]; ok {
-				tool.ReadOnly = active.ReadOnly
-				tools = append(tools, tool)
+		if secOpts.hosted {
+			// The hosted catalogue has selectors absent from the local CLI manifest.
+			for _, name := range slices.Sorted(maps.Keys(catalog)) {
+				t := catalog[name]
+				tools = append(tools, agentmanifest.MCPTool{Name: name, Description: t.Description, ReadOnly: t.ReadOnly})
+			}
+		} else {
+			for _, tool := range manifest.MCPTools {
+				if active, ok := catalog[tool.Name]; ok {
+					tool.ReadOnly = active.ReadOnly
+					tools = append(tools, tool)
+				}
+			}
+		}
+		var specs []platformWriteSpecResource
+		var shapes []platformPayloadShapeResource
+		if !secOpts.hosted || !secOpts.ReadOnly {
+			specs = buildPlatformWriteSpecResources(catalog)
+			shapes = buildPlatformPayloadShapeResources()
+			if secOpts.hosted {
+				// Uploads from a local filesystem and interactive credential setup
+				// have no named operation on this server.
+				allowed := make(map[string]bool, len(specs))
+				specs = slices.DeleteFunc(specs, func(w platformWriteSpecResource) bool {
+					allowed[w.Key] = w.Tool != ""
+					return w.Tool == ""
+				})
+				shapes = slices.DeleteFunc(shapes, func(s platformPayloadShapeResource) bool { return !allowed[s.Key] })
 			}
 		}
 		return jsonResource("whodb://platform/schema", platformSchemaResource{
@@ -786,8 +818,8 @@ func registerPlatformResources(server *mcp.Server, secOpts *SecurityOptions) {
 			Resources:         manifest.PlatformMCP.Resources,
 			ResourceTemplates: manifest.PlatformMCP.ResourceTemplates,
 			Prompts:           manifest.PlatformMCP.Prompts,
-			WriteSpecs:        buildPlatformWriteSpecResources(catalog),
-			PayloadShapes:     buildPlatformPayloadShapeResources(),
+			WriteSpecs:        specs,
+			PayloadShapes:     shapes,
 		})
 	})
 
@@ -1166,13 +1198,13 @@ func buildPlatformWorkflowRecipes() []platformWorkflowRecipe {
 			Stages:      []string{"workspace_scope", "ingest", "persist", "model", "automate", "runtime_support", "compose", "govern_and_change", "package"},
 			Steps: []platformWorkflowRecipeStep{
 				{Phase: "scope", Description: "Confirm setup, login, organization, project, high-level summary, gaps, and the build path before drilling into resources.", Tools: []string{"whodb_platform_setup_status", "whodb_platform_status", "whodb_platform_workspace_summary", "whodb_platform_gap_analysis", "whodb_platform_build_plan"}},
-				{Phase: "ingest", Description: "Choose whether data starts from a hosted source or uploaded files; inspect shape before creating durable assets.", Tools: []string{"whodb_platform_sources", "whodb_platform_source_objects", "whodb_platform_source_columns", "whodb_platform_files", "whodb_platform_file_inspect"}, WriteTools: []string{"whodb_platform_source_create", "whodb_platform_action", "whodb_platform_promote_file_to_dataset"}, Notes: []string{"Use file upload or source creation only after user supplies required connection/file details."}},
-				{Phase: "persist", Description: "Create or verify datasets that represent durable project data.", Tools: []string{"whodb_platform_data_model_summary", "whodb_platform_datasets", "whodb_platform_dataset", "whodb_platform_dataset_rows"}, WriteTools: []string{"whodb_platform_create_dataset", "whodb_platform_create", "whodb_platform_update"}, VerifyTools: []string{"whodb_platform_dataset", "whodb_platform_dataset_rows"}},
-				{Phase: "model", Description: "Create or refine ontologies, properties, links, records, and fast lookups over datasets.", Tools: []string{"whodb_platform_ontologies", "whodb_platform_ontology", "whodb_platform_ontology_fast_lookup_suggestions"}, WriteTools: []string{"whodb_platform_create", "whodb_platform_update", "whodb_platform_create_ontology_fast_lookup", "whodb_platform_add_ontology_record"}, VerifyTools: []string{"whodb_platform_ontology", "whodb_platform_ontology_rows", "whodb_platform_ontology_fast_lookups"}},
-				{Phase: "automate", Description: "Add transforms and functions only after the data model is understood.", Tools: []string{"whodb_platform_runtime_readiness", "whodb_platform_transforms", "whodb_platform_functions"}, WriteTools: []string{"whodb_platform_create", "whodb_platform_update", "whodb_platform_action"}, VerifyTools: []string{"whodb_platform_transform_runs", "whodb_platform_function"}},
-				{Phase: "runtime_support", Description: "Configure secret metadata and AI provider metadata for runtime behavior without exposing values.", Tools: []string{"whodb_platform_secrets", "whodb_platform_ai_providers", "whodb_platform_ai_provider_models"}, WriteTools: []string{"whodb_platform_create", "whodb_platform_update"}, VerifyTools: []string{"whodb_platform_runtime_readiness"}},
-				{Phase: "compose", Description: "Build editable app pages and scripts from real bindings, verify interactions and responsive views, then review the draft for promotion.", Tools: []string{"whodb_platform_apps", "whodb_platform_app_files", "whodb_platform_app_view"}, WriteTools: []string{"whodb_platform_create", "whodb_platform_update", "whodb_platform_action"}, VerifyTools: []string{"whodb_platform_app_logic_graph", "whodb_platform_app_screenshot", "whodb_platform_object_versions"}, Notes: []string{"Read whodb://platform/app-workflow for the hosted MCP path and the local version-controlled CLI path."}},
-				{Phase: "govern_change", Description: "Before any mutating operation, understand relationships, plan the write, then use confirmation flow.", Tools: []string{"whodb_platform_resource_graph", "whodb_platform_change_impact", "whodb_platform_write_plan"}, WriteTools: []string{"whodb_platform_create", "whodb_platform_update", "whodb_platform_delete", "whodb_platform_action"}, VerifyTools: []string{"whodb_platform_workspace_summary", "whodb_platform_resource_graph"}, Notes: []string{"Never call whodb_platform_confirm without explicit user approval of the exact preview."}},
+				{Phase: "ingest", Description: "Choose whether data starts from a hosted source or uploaded files; inspect shape before creating durable assets.", Tools: []string{"whodb_platform_sources", "whodb_platform_source_objects", "whodb_platform_source_columns", "whodb_platform_files", "whodb_platform_file_inspect"}, WriteTools: []string{"whodb_platform_source_create", "whodb_platform_promote_file_to_dataset"}, Notes: []string{"Use file upload or source creation only after user supplies required connection/file details."}},
+				{Phase: "persist", Description: "Create or verify datasets that represent durable project data.", Tools: []string{"whodb_platform_data_model_summary", "whodb_platform_datasets", "whodb_platform_dataset", "whodb_platform_dataset_rows"}, WriteTools: []string{"whodb_platform_create_dataset", "whodb_platform_update_dataset"}, VerifyTools: []string{"whodb_platform_dataset", "whodb_platform_dataset_rows"}},
+				{Phase: "model", Description: "Create or refine ontologies, properties, links, records, and fast lookups over datasets.", Tools: []string{"whodb_platform_ontologies", "whodb_platform_ontology", "whodb_platform_ontology_fast_lookups"}, WriteTools: []string{"whodb_platform_create_ontology", "whodb_platform_update_ontology", "whodb_platform_create_ontology_fast_lookup", "whodb_platform_add_ontology_record"}, VerifyTools: []string{"whodb_platform_ontology", "whodb_platform_ontology_rows", "whodb_platform_ontology_fast_lookups"}},
+				{Phase: "automate", Description: "Add transforms and functions only after the data model is understood.", Tools: []string{"whodb_platform_runtime_readiness", "whodb_platform_transforms", "whodb_platform_functions"}, WriteTools: []string{"whodb_platform_create_transform", "whodb_platform_update_transform", "whodb_platform_create_function", "whodb_platform_update_function"}, VerifyTools: []string{"whodb_platform_transform_runs", "whodb_platform_function"}},
+				{Phase: "runtime_support", Description: "Configure secret metadata and AI provider metadata for runtime behavior without exposing values.", Tools: []string{"whodb_platform_secrets", "whodb_platform_ai_providers", "whodb_platform_ai_provider_models"}, WriteTools: []string{"whodb_platform_create_secret", "whodb_platform_update_secret", "whodb_platform_create_ai_provider", "whodb_platform_update_ai_provider"}, VerifyTools: []string{"whodb_platform_runtime_readiness"}},
+				{Phase: "compose", Description: "Build editable app pages and scripts from real bindings, verify interactions and responsive views, then review the draft for promotion.", Tools: []string{"whodb_platform_apps", "whodb_platform_app_files", "whodb_platform_app_view"}, WriteTools: []string{"whodb_platform_create_app", "whodb_platform_update_app", "whodb_platform_upsert_file_app"}, VerifyTools: []string{"whodb_platform_app_logic_graph", "whodb_platform_app_screenshot", "whodb_platform_object_versions"}, Notes: []string{"Read whodb://platform/app-workflow for the hosted MCP path and the local version-controlled CLI path."}},
+				{Phase: "govern_change", Description: "Before any mutating operation, understand relationships, plan the write, then use confirmation flow.", Tools: []string{"whodb_platform_resource_graph", "whodb_platform_change_impact", "whodb_platform_write_plan"}, WriteTools: []string{"whodb_platform_confirm"}, VerifyTools: []string{"whodb_platform_workspace_summary", "whodb_platform_resource_graph"}, Notes: []string{"Never call whodb_platform_confirm without explicit user approval of the exact preview."}},
 				{Phase: "package", Description: "Optionally export, diff, import, or clone project metadata for reuse.", Tools: []string{"whodb_platform_bundle_export", "whodb_platform_bundle_import_plan"}, WriteTools: []string{"whodb_platform_bundle_import", "whodb_platform_clone"}, VerifyTools: []string{"whodb_platform_workspace_summary", "whodb_platform_resource_graph"}},
 			},
 		},
@@ -1185,7 +1217,7 @@ func buildPlatformWorkflowRecipes() []platformWorkflowRecipe {
 				{Phase: "discover", Description: "Check project context and available source types/fields.", Tools: []string{"whodb_platform_setup_status", "whodb_platform_status", "whodb_platform_source_types", "whodb_platform_source_fields"}},
 				{Phase: "connect", Description: "Create or update the source using supplied connection fields, then test it.", Tools: []string{"whodb_platform_source_test"}, WriteTools: []string{"whodb_platform_source_create", "whodb_platform_source_update"}, VerifyTools: []string{"whodb_platform_sources", "whodb_platform_source_config"}},
 				{Phase: "inspect", Description: "Browse objects and columns before creating datasets.", Tools: []string{"whodb_platform_source_objects", "whodb_platform_source_columns", "whodb_platform_source_rows"}},
-				{Phase: "persist", Description: "Create or update dataset metadata/schema after inspection.", Tools: []string{"whodb_platform_write_plan"}, WriteTools: []string{"whodb_platform_create_dataset", "whodb_platform_create", "whodb_platform_update"}, VerifyTools: []string{"whodb_platform_dataset", "whodb_platform_dataset_rows"}},
+				{Phase: "persist", Description: "Create or update dataset metadata/schema after inspection.", Tools: []string{"whodb_platform_write_plan"}, WriteTools: []string{"whodb_platform_create_dataset", "whodb_platform_update_dataset"}, VerifyTools: []string{"whodb_platform_dataset", "whodb_platform_dataset_rows"}},
 			},
 		},
 		{
@@ -1195,8 +1227,8 @@ func buildPlatformWorkflowRecipes() []platformWorkflowRecipe {
 			Stages:      []string{"ingest", "persist", "model", "govern_and_change"},
 			Steps: []platformWorkflowRecipeStep{
 				{Phase: "inspect_file", Description: "List/search files and inspect tabular shape before requesting file contents.", Tools: []string{"whodb_platform_files", "whodb_platform_tabular_files", "whodb_platform_file_inspect"}},
-				{Phase: "promote", Description: "Plan and promote the file to a dataset with explicit column mappings.", Tools: []string{"whodb_platform_write_plan"}, WriteTools: []string{"whodb_platform_promote_file_to_dataset", "whodb_platform_action"}, VerifyTools: []string{"whodb_platform_dataset", "whodb_platform_dataset_rows"}},
-				{Phase: "model", Description: "Create or update ontology and fast lookup definitions based on the dataset shape.", Tools: []string{"whodb_platform_data_model_summary", "whodb_platform_ontology_fast_lookup_suggestions"}, WriteTools: []string{"whodb_platform_create", "whodb_platform_update", "whodb_platform_create_ontology_fast_lookup"}, VerifyTools: []string{"whodb_platform_ontology", "whodb_platform_ontology_rows"}},
+				{Phase: "promote", Description: "Plan and promote the file to a dataset with explicit column mappings.", Tools: []string{"whodb_platform_write_plan"}, WriteTools: []string{"whodb_platform_promote_file_to_dataset"}, VerifyTools: []string{"whodb_platform_dataset", "whodb_platform_dataset_rows"}},
+				{Phase: "model", Description: "Create or update ontology and fast lookup definitions based on the dataset shape.", Tools: []string{"whodb_platform_data_model_summary", "whodb_platform_ontology_fast_lookups"}, WriteTools: []string{"whodb_platform_create_ontology", "whodb_platform_update_ontology", "whodb_platform_create_ontology_fast_lookup"}, VerifyTools: []string{"whodb_platform_ontology", "whodb_platform_ontology_rows"}},
 			},
 		},
 		{
@@ -1208,7 +1240,7 @@ func buildPlatformWorkflowRecipes() []platformWorkflowRecipe {
 				{Phase: "orient", Description: "Check runtime readiness and selected transform metadata.", Tools: []string{"whodb_platform_runtime_readiness", "whodb_platform_transforms", "whodb_platform_transform"}},
 				{Phase: "trace", Description: "Inspect resource graph and lineage around transform inputs/outputs.", Tools: []string{"whodb_platform_resource_graph", "whodb_platform_project_lineage", "whodb_platform_lineage_neighbors"}},
 				{Phase: "runs", Description: "Inspect recent runs before rerunning or editing.", Tools: []string{"whodb_platform_transform_runs"}},
-				{Phase: "change", Description: "Plan updates or reruns only after impact analysis.", Tools: []string{"whodb_platform_change_impact", "whodb_platform_write_plan"}, WriteTools: []string{"whodb_platform_update", "whodb_platform_action"}, VerifyTools: []string{"whodb_platform_transform_runs", "whodb_platform_resource_graph"}},
+				{Phase: "change", Description: "Plan updates or reruns only after impact analysis.", Tools: []string{"whodb_platform_change_impact", "whodb_platform_write_plan"}, WriteTools: []string{"whodb_platform_update_transform", "whodb_platform_run_transform"}, VerifyTools: []string{"whodb_platform_transform_runs", "whodb_platform_resource_graph"}},
 			},
 		},
 		{
@@ -1219,8 +1251,8 @@ func buildPlatformWorkflowRecipes() []platformWorkflowRecipe {
 			Steps: []platformWorkflowRecipeStep{
 				{Phase: "inspect", Description: "Read function metadata narrowly first; request files/content only when required.", Tools: []string{"whodb_platform_functions", "whodb_platform_function"}},
 				{Phase: "dependencies", Description: "Check providers, secrets, ontologies, runtime readiness, and graph links.", Tools: []string{"whodb_platform_runtime_readiness", "whodb_platform_ai_providers", "whodb_platform_secrets", "whodb_platform_resource_graph"}},
-				{Phase: "plan_deploy", Description: "Analyze impact and dry-run the deploy/redeploy action.", Tools: []string{"whodb_platform_change_impact", "whodb_platform_write_plan"}, WriteTools: []string{"whodb_platform_action"}, VerifyTools: []string{"whodb_platform_function", "whodb_platform_runtime_readiness"}},
-				{Phase: "run", Description: "Start long work with the start_run action instead of execute, then wait on the returned run id.", WriteTools: []string{"whodb_platform_action"}, VerifyTools: []string{"whodb_platform_function_wait", "whodb_platform_function_runs"}},
+				{Phase: "plan_deploy", Description: "Analyze impact and dry-run the deploy/redeploy action.", Tools: []string{"whodb_platform_change_impact", "whodb_platform_write_plan"}, WriteTools: []string{"whodb_platform_deploy_function", "whodb_platform_redeploy_function"}, VerifyTools: []string{"whodb_platform_function", "whodb_platform_runtime_readiness"}},
+				{Phase: "run", Description: "Start long work with the start_run action instead of execute, then wait on the returned run id.", WriteTools: []string{"whodb_platform_start_run_function"}, VerifyTools: []string{"whodb_platform_function_wait", "whodb_platform_function_runs"}},
 			},
 		},
 		{
@@ -1231,7 +1263,7 @@ func buildPlatformWorkflowRecipes() []platformWorkflowRecipe {
 			Steps: []platformWorkflowRecipeStep{
 				{Phase: "identify", Description: "Resolve the exact resource id/name in the selected project.", Tools: []string{"whodb_platform_workspace_summary", "whodb_platform_resource_graph"}},
 				{Phase: "impact", Description: "Read direct impact and lineage before delete.", Tools: []string{"whodb_platform_change_impact", "whodb_platform_project_lineage", "whodb_platform_lineage_neighbors"}},
-				{Phase: "plan", Description: "Use write_plan with operation delete before calling the real delete tool.", Tools: []string{"whodb_platform_write_plan"}, WriteTools: []string{"whodb_platform_delete", "whodb_platform_source_delete"}, VerifyTools: []string{"whodb_platform_workspace_summary", "whodb_platform_resource_graph"}, Notes: []string{"Explain affected resources and ask for explicit approval before confirmation."}},
+				{Phase: "plan", Description: "Use write_plan with operation delete before calling the real delete tool.", Tools: []string{"whodb_platform_write_plan"}, WriteTools: []string{"whodb_platform_delete_dataset", "whodb_platform_delete_ontology", "whodb_platform_delete_transform", "whodb_platform_delete_function", "whodb_platform_delete_app", "whodb_platform_source_delete"}, VerifyTools: []string{"whodb_platform_workspace_summary", "whodb_platform_resource_graph"}, Notes: []string{"Explain affected resources and ask for explicit approval before confirmation."}},
 			},
 		},
 		{
@@ -1450,14 +1482,14 @@ func buildPlatformToolGuide(secOpts *SecurityOptions) platformToolGuideResource 
 		platformToolCategory(toolByName, "governance", "Organization resources, teams, sharing, grants, and project access visibility.", "Use these reads to understand the signed-in user's effective permissions and current access before sharing or administrative writes.", []string{"id", "resourceType", "role"}, []platformToolGuideMutation{
 			{Tool: "whodb_platform_action", Resources: []string{"organization", "resource"}, Actions: []string{"rename", "delete", "invite_user", "grant_access", "revoke_access", "create_team", "delete_team", "add_team_member", "remove_team_member", "share_by_email", "transfer_ownership"}},
 		},
-			"whodb_platform_resource_access", "whodb_platform_resource_permissions", "whodb_platform_resource_types_access", "whodb_platform_deletion_impact", "whodb_platform_deleted_resources", "whodb_platform_project_access", "whodb_platform_project_resources", "whodb_platform_org_resources", "whodb_platform_org_members", "whodb_platform_org_domains", "whodb_platform_org_sso", "whodb_platform_shared_with_me", "whodb_platform_shared_by_me", "whodb_platform_my_grants", "whodb_platform_teams", "whodb_platform_team_members"),
+			"whodb_platform_resource_access", "whodb_platform_resource_permissions", "whodb_platform_resource_types_access", "whodb_platform_deletion_impact", "whodb_platform_deleted_resources", "whodb_platform_project_access", "whodb_platform_project_resources", "whodb_platform_org_resources", "whodb_platform_org_members", "whodb_platform_org_domains", "whodb_platform_org_sso", "whodb_platform_shared_with_me", "whodb_platform_shared_by_me", "whodb_platform_resource_shares", "whodb_platform_my_grants", "whodb_platform_teams", "whodb_platform_team_members"),
 
 		platformToolCategory(toolByName, "edge_operations", "Inspect edge devices, runs and schedules.", "Requires explicit device execution access, a matching function assignment, and a promoted asynchronous Python function or live Python service. Inspect the same run after a timeout; keep a stable idempotency key for retries. Enrollment and downloads remain in the browser/device workflow.", nil, []platformToolGuideMutation{
 			{Tool: "whodb_platform_action", Resources: []string{"edge_function"}, Actions: []string{"run"}},
 			{Tool: "whodb_platform_create", Resources: []string{"edge_schedule"}},
 			{Tool: "whodb_platform_action", Resources: []string{"edge_schedule"}, Actions: []string{"stop"}},
 		}, "whodb_platform_edge_runners", "whodb_platform_edge_run", "whodb_platform_edge_runs", "whodb_platform_edge_schedules"),
-		platformToolCategory(toolByName, "script_previews", "Curated script dependencies and confirmed isolated previews.", "Inspect curated packages, then request action resource=script action=execute. sampleData is JSON {columns, rows}; omitted input uses built-in sample rows. Check success/runtime/error; missing runtimes fail.", nil, []platformToolGuideMutation{{Tool: "whodb_platform_action", Resources: []string{"script"}, Actions: []string{"execute"}}}, "whodb_platform_script_packages", "whodb_platform_script_package_search", "whodb_platform_script_package"),
+		platformToolCategory(toolByName, "script_previews", "Curated script dependencies and confirmed isolated previews.", "Inspect curated packages before requesting an approved script preview. sampleData is JSON {columns, rows}; omitted input uses built-in sample rows. Check success/runtime/error; missing runtimes fail.", nil, []platformToolGuideMutation{{Tool: "whodb_platform_action", Resources: []string{"script"}, Actions: []string{"execute"}}}, "whodb_platform_script_packages", "whodb_platform_script_package_search", "whodb_platform_script_package"),
 		platformToolCategory(toolByName, "billing_inspection", "Read-only subscription, plan catalog and change eligibility.", "Use organization scope. Preview reports blockers without changing billing. A missing billing configuration is an explicit error.", nil, nil, "whodb_platform_subscription", "whodb_platform_plans", "whodb_platform_plan_features", "whodb_platform_subscription_preview"),
 		platformToolCategory(toolByName, "platform_observability", "Inspect access, AI results, usage and recent pipeline history.", "AI sessions are scoped to the signed-in user. Follow analysis nextCursor and app access offsets; preserve warnings and execution completeness. These tools do not resume AI work or change billing.", nil, []platformToolGuideMutation{
 			{Tool: "whodb_platform_action", Resources: []string{"agent_session"}, Actions: []string{"cancel"}},
@@ -1477,7 +1509,7 @@ func buildPlatformToolGuide(secOpts *SecurityOptions) platformToolGuideResource 
 		Recipes:           filterPlatformWorkflowRecipes(buildPlatformWorkflowRecipes(), toolByName),
 		Mode:              platformResourceMode(secOpts),
 		FieldProjection:   "Use fields on supported read tools to request only the top-level fields needed, then call again with more fields if needed.",
-		WriteBehavior:     platformResourceWriteBehavior(secOpts) + " Read whodb://platform/schema payload_shapes before using generic write tools.",
+		WriteBehavior:     platformResourceWriteBehavior(secOpts),
 		PermissionModel:   "The hosted platform is authoritative for permissions. Workspace selection only scopes requests after token-backed authorization.",
 		WorkspaceBehavior: "Pass workspace on each call to select an organization and project. Hosted connections use the authenticated host. Local connections also accept host in the workspace.",
 		Categories:        filterPlatformToolGuideCategories(categories),
@@ -1536,6 +1568,11 @@ func filterPlatformToolGuideCategories(categories []platformToolGuideCategory) [
 }
 
 func platformToolCategory(toolByName map[string]platformToolGuideTool, name, description, recommendedUse string, defaultFields []string, writes []platformToolGuideMutation, toolNames ...string) platformToolGuideCategory {
+	if name == "generic_writes" {
+		if _, ok := toolByName["whodb_platform_create"]; !ok {
+			name, description, writes = "write_review", "Plan or review a change before confirming it.", nil
+		}
+	}
 	tools := make([]platformToolGuideTool, 0, len(toolNames))
 	for _, toolName := range toolNames {
 		if tool, ok := toolByName[toolName]; ok {
@@ -1557,6 +1594,17 @@ func filterPlatformGuideWrites(toolByName map[string]platformToolGuideTool, writ
 	for _, write := range writes {
 		if _, ok := toolByName[write.Tool]; ok {
 			result = append(result, write)
+			continue
+		}
+		// The hosted catalogue only exposes named writes. Match the resource
+		// and action together so the guide never suggests an invalid combination.
+		for _, op := range platformapi.NamedWrites() {
+			if write.Tool != "whodb_platform_"+op.Kind || !slices.Contains(write.Resources, op.Spec.Resource) || (len(write.Actions) > 0 && !slices.Contains(write.Actions, op.Spec.Action)) {
+				continue
+			}
+			if tool, ok := toolByName[op.Name]; ok && !tool.ReadOnly {
+				result = append(result, platformToolGuideMutation{Tool: op.Name})
+			}
 		}
 	}
 	return result
@@ -1608,6 +1656,9 @@ func platformResourceWriteBehavior(secOpts *SecurityOptions) string {
 	case "allow_write":
 		return "Write tools execute immediately. Ask the user for confirmation before calling a mutating tool."
 	default:
+		if secOpts != nil && secOpts.hosted {
+			return "Review the exact preview in WhoDB. Approval runs the change. Verify it with a read and never repeat a write to confirm it."
+		}
 		if secOpts != nil && secOpts.ToolEnablement != nil && !secOpts.ToolEnablement.isToolEnabled("whodb_platform_confirm") {
 			return "Writes require approval. The confirmation tool is filtered out. Review enabled_tools and disabled_tools in whodb mcp setup and reconnect before attempting a write."
 		}
@@ -1743,6 +1794,12 @@ func platformPromptResult(ctx context.Context, description, content string) (*mc
 		available := lines[:0]
 		omitted := false
 		for _, line := range lines {
+			if hasPlatformRuntime(ctx) {
+				line = strings.ReplaceAll(line, "whodb_platform_app_components/whodb_platform_app_component and whodb_platform_app_sdks/whodb_platform_app_sdk", "whodb_platform_app_components and whodb_platform_app_sdks with name")
+				line = strings.ReplaceAll(line, "whodb_platform_app_view and whodb_platform_app_screenshot", "whodb_platform_app_view and browser checks")
+				line = strings.ReplaceAll(line, "whodb_platform_gap_analysis", "whodb_platform_workspace_summary with view=gaps")
+				line = strings.ReplaceAll(line, "whodb_platform_next_actions", "whodb_platform_workspace_summary with view=actions")
+			}
 			if guidanceInCatalog(line, enabled) {
 				available = append(available, line)
 			} else {
@@ -1781,7 +1838,7 @@ Start with whodb_platform_hosts to discover saved hosts. Use whodb_platform_orgs
 
 Backend permissions are authoritative. The CLI may select a workspace, but the hosted platform decides what the signed-in user can read or change.
 
-For platform-wide understanding and workflow recipes, read whodb://platform/concepts or call whodb_platform_workspace_summary first. Use whodb_platform_build_plan when the user has a build/workflow/app goal, and whodb_platform_gap_analysis when the user asks what is missing. Use project_health, workspace_map, next_actions, data_model_summary, runtime_readiness, and resource_graph as deeper diagnostics before drilling into a single resource.
+For platform-wide understanding and workflow recipes, read whodb://platform/concepts or call whodb_platform_workspace_summary first. Use whodb_platform_build_plan when the user has a build/workflow/app goal, and whodb_platform_gap_analysis when the user asks what is missing. Use project_health, workspace_map, data_model_summary, runtime_readiness, and resource_graph as deeper diagnostics before drilling into a single resource.
 
 For read tools that accept fields, request only fields needed for the current answer, then request more fields only if needed.`
 
@@ -1822,6 +1879,9 @@ func handlePlatformReadWorkflowPrompt(ctx context.Context, req *mcp.GetPromptReq
 }
 
 func handlePlatformWriteSafetyPrompt(ctx context.Context, req *mcp.GetPromptRequest) (*mcp.GetPromptResult, error) {
+	if hasPlatformRuntime(ctx) {
+		return platformPromptResult(ctx, "WhoDB write approvals", "Check tools/list for the named operation and review its exact target and changes. Explain any destructive effects. WhoDB executes an approved change. Verify the outcome with a read. Never resubmit a write to confirm it or retry an uncertain change automatically.")
+	}
 	const content = `Use this safety workflow before hosted platform writes.
 
 Hosted create, update, delete, and action tools are mutating operations. In default mode, they return confirmation_required, confirmation_token, confirmation_preview, and confirmation_expiry. They do not execute until whodb_platform_confirm is called.
@@ -1852,7 +1912,7 @@ For creating a source:
 3. Ask the user for required connection fields. Treat password, token, secret, key, and private-key fields as sensitive.
 4. Optionally call whodb_platform_source_test with draft config.
 5. Call whodb_platform_source_create.
-6. Explain the confirmation_preview and call whodb_platform_confirm only after approval.
+6. Explain the confirmation preview and follow the approval instructions returned by the tool.
 
 For updating a source:
 1. Call whodb_platform_sources to select the source.
@@ -1893,7 +1953,7 @@ func handlePlatformPrepareSafeWritePrompt(ctx context.Context, req *mcp.GetPromp
 2. Call whodb_platform_change_impact for existing resources before update, delete, deploy, run, move, or promotion work.
 3. Call whodb_platform_write_plan with the same resource, operation, action, id, and payload_json you intend to use for the real write.
 4. Explain the returned preview, payload_keys, affected resources, warnings, and suggested_reads to the user.
-5. If the user approves, call the real mutating tool. In default mode it returns a confirmation token; do not call whodb_platform_confirm until the user approves that exact confirmation preview.`
+5. Request the named change and follow its approval instructions. Review the exact preview with the user.`
 
 	return platformPromptResult(ctx, "WhoDB hosted platform safe write planning workflow", content)
 }

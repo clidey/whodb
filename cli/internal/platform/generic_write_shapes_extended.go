@@ -4,7 +4,7 @@ package platform
 // duplicating the platform GraphQL schema in the client.
 func init() {
 	PayloadShapes["create:app"] = PayloadShape{
-		Key: "create:app", Resource: "app", Action: "create", Description: "Create an app from selected ontology and function ids. projectId is injected.",
+		Key: "create:app", Resource: "app", Action: "create", Description: "Create an app from selected ontology and function IDs. For a dashboard, create the app before configuring its pages. projectId is injected.",
 		Fields: []PayloadField{
 			{Name: "name", Type: "string", Required: true, Description: "App name"},
 			{Name: "description", Type: "string", Required: true, Description: "App description"},

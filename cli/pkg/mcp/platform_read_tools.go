@@ -1017,7 +1017,7 @@ Use this when an agent needs to understand how sources, datasets, files, ontolog
 
 const descPlatformNextActions = `Return deterministic suggested next actions for the selected hosted project.
 
-Use this as a deeper action-ranking view after whodb_platform_workspace_summary or whodb_platform_gap_analysis. Suggestions are advisory only; backend permissions and write confirmations still apply.`
+Use this as a deeper action-ranking view after whodb_platform_workspace_summary. Suggestions are advisory only; backend permissions and write confirmations still apply.`
 
 const descPlatformWorkspaceSummary = `Return a compact, goal-aware summary of the selected hosted project.
 
@@ -1033,7 +1033,7 @@ Use this when the agent needs to explain what is missing before building an app,
 
 const descPlatformProjectHealth = `Return a compact health summary for the selected hosted project.
 
-Use this for readiness diagnostics after whodb_platform_workspace_summary or whodb_platform_gap_analysis. It combines project counts, readiness checks, warnings, selected scope, and top suggested next actions.`
+Use this for readiness diagnostics after whodb_platform_workspace_summary. It combines project counts, readiness checks, warnings, selected scope, and top suggested next actions.`
 
 const descPlatformDataModelSummary = `Summarize selected-project data-model resources.
 
@@ -1069,9 +1069,9 @@ This tool never returns provider API keys.`
 
 const descPlatformAIProviderModels = `List model names available from one hosted AI provider.`
 
-const descPlatformOntologies = `List ontology object types in the selected hosted project. Use name and status filters when known.`
+const descPlatformOntologies = `List ontology entities (object types) in the selected project. Use name and status filters when known.`
 
-const descPlatformOntology = `Inspect one ontology object type by id.`
+const descPlatformOntology = `Inspect the definition of one ontology entity by ID. Use this for property names, labels and links before querying or editing the entity.`
 
 const descPlatformOntologyFastLookups = `List saved fast lookups for one ontology object type.`
 
@@ -1087,9 +1087,9 @@ Results are capped by the requested limit and the MCP --max-rows setting when pr
 
 const descPlatformDatasets = `List datasets in the selected hosted project. Use name and schema_mode filters when known.`
 
-const descPlatformDataset = `Inspect one hosted dataset by id.`
+const descPlatformDataset = `Inspect a dataset by ID to check its schema before reading rows.`
 
-const descPlatformDatasetRows = `Preview rows for one hosted dataset.
+const descPlatformDatasetRows = `Preview rows from a dataset by ID. This is a bounded preview, not a count of all records.
 
 Results are capped by the requested limit and the MCP --max-rows setting when provided.`
 

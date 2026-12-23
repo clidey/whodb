@@ -201,6 +201,11 @@ func NewPlatformServer(readOnly bool, applicationVersion string) *mcp.Server {
 	return newPlatformServer(readOnly, applicationVersion, false)
 }
 
+// NewReadOnlyNamedPlatformServer exposes the plugin's individually named reads.
+func NewReadOnlyNamedPlatformServer(applicationVersion string) *mcp.Server {
+	return newPlatformServer(true, applicationVersion, true)
+}
+
 // NewNamedPlatformServer exposes individual operations with same-tool approval
 // for clients that do not support generic dispatch or saved workflows.
 func NewNamedPlatformServer(applicationVersion string) *mcp.Server {
@@ -211,6 +216,9 @@ func newPlatformServer(readOnly bool, applicationVersion string, namedOnly bool)
 	instructions := "This hosted connection uses the authenticated account on this host. Supply workspace {org, project} on each workspace call. Discover the catalog with tools/list and whodb://platform/schema. Read grants and writes depend on your authorization. Approval runs the exact preview. Verify with a read instead of calling a write tool again. Check pagination and completeness before drawing conclusions."
 	if namedOnly {
 		instructions = "Use tools/list to find individual WhoDB operations. Pass workspace {org, project} on each workspace call. Check pagination before drawing conclusions. Review each change separately. WhoDB approval runs the change. Verify with a read. Never repeat a write to finish it. Verify the result before starting dependent changes."
+	}
+	if readOnly {
+		instructions = "Use tools/list for available reads. Pass workspace {org, project} on each workspace call. Check pagination and completeness. This connection has read access only."
 	}
 	server := mcp.NewServer(&mcp.Implementation{Name: "whodb", Version: applicationVersion}, &mcp.ServerOptions{Instructions: instructions})
 	options := &SecurityOptions{hosted: true, namedOnly: namedOnly, ReadOnly: readOnly, ConfirmWrites: true, SecurityLevel: SecurityLevelStandard, MaxRows: 100, QueryTimeout: 30 * time.Second,
@@ -231,6 +239,7 @@ var platformReadTools = sync.OnceValue(func() map[string]bool {
 	for _, tool := range platformToolDefinitions() {
 		reads[tool.Name] = tool.Annotations != nil && tool.Annotations.ReadOnlyHint
 	}
+	reads["whodb_platform_resource_shares"] = true
 	delete(reads, "whodb_platform_pending")
 	return reads
 })
@@ -356,7 +365,7 @@ func embeddedPlatformSetupStatus(ctx context.Context, requestID string) Platform
 func registerPlatformSurface(server *mcp.Server, options *SecurityOptions) {
 	server.AddReceivingMiddleware(platformPolicyMiddleware(options))
 	registerPlatformTools(server, options)
-	// The full manifest, recipes and prompts describe generic dispatch.
+	// The plugin exposes only individual tools.
 	if options.namedOnly {
 		return
 	}

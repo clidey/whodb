@@ -139,3 +139,38 @@ func TestStandardToolMetadata(t *testing.T) {
 		}
 	}
 }
+
+// The plugin uses the same named operations as the full server. Keep the
+// deliberate route differences explicit so a consolidation cannot quietly
+// replace an individual plugin tool with a generic dispatcher.
+func TestStandardNamedOperationParity(t *testing.T) {
+	full := runtimeTestClient(t, NewPlatformServer(false, "test"))
+	standard := runtimeTestClient(t, NewNamedPlatformServer("test"))
+	expected := map[string]bool{}
+	for tool, err := range full.Tools(t.Context(), nil) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		expected[tool.Name] = true
+	}
+	for _, op := range strings.Fields("confirm bundle_import clone bundle_import_plan workflow_plan workflow_apply workflow_get workflow_list workflow_recipe write_plan delete_source_object") {
+		name := "whodb_platform_" + op
+		if !expected[name] {
+			t.Errorf("full catalogue lost %s", name)
+		}
+		delete(expected, name)
+	}
+	expected["whodb_platform_delete_source_row"] = true
+	for tool, err := range standard.Tools(t.Context(), nil) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !expected[tool.Name] {
+			t.Errorf("unexpected or repeated plugin tool %s", tool.Name)
+		}
+		delete(expected, tool.Name)
+	}
+	for name := range expected {
+		t.Errorf("plugin lost named tool %s", name)
+	}
+}

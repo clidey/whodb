@@ -604,7 +604,7 @@ func handlePlatformOntologyRecordsWrite(ctx context.Context, input PlatformOntol
 	return handlePlatformTypedGenericWrite(ctx, "whodb_platform_add_ontology_records", PlatformGenericWriteInput{Resource: "ontology", Action: "add_records", ID: strings.TrimSpace(input.EntityID), PayloadJSON: string(raw), IdempotencyKey: strings.TrimSpace(input.IdempotencyKey)}, "action", confirmWrites)
 }
 
-const descPlatformOntologyQuery = `Query ontology rows with filters, search, joins, grouping and metrics. Use this to answer data questions instead of paging through whodb_platform_ontology_rows.
+const descPlatformOntologyQuery = `Query records of an ontology entity with filters, search, joins, grouping and metrics. Use this to answer data questions instead of paging through whodb_platform_ontology_rows.
 
 where grammar: {"status":"open"}, {"amount":{"gte":100}}, {"_or":[{"region":"EU"},{"region":"UK"}]}. Operators: eq, neq, gt, gte, lt, lte, contains, icontains, isnull. group_by + metrics (count, count_distinct, sum, avg, min, max) return one row per group. The server scans at most scan_limit rows (default 1000, max 5000) before filtering, so totals on large entities may be partial; use whodb_platform_ontology_aggregate for exact SQL totals. Policy-protected ontologies reject this query; fall back to whodb_platform_ontology_rows. Results are capped by limit and the MCP --max-rows setting.`
 

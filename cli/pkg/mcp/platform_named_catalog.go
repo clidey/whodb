@@ -24,14 +24,16 @@ type appViewsInput struct {
 // Exclude dispatchers before registration so direct calls cannot reach them.
 func platformCatalogDefinitions(opts *SecurityOptions) []*mcp.Tool {
 	tools := platformToolDefinitions()
+	if opts != nil && opts.hosted {
+		tools = hostedDefinitions(tools, opts.ReadOnly)
+	}
 	if opts == nil || !opts.namedOnly {
 		return tools
 	}
 	result := tools[:0]
 	for _, tool := range tools {
 		switch tool.Name {
-		case "whodb_platform_create", "whodb_platform_update", "whodb_platform_delete",
-			"whodb_platform_restore", "whodb_platform_action", "whodb_platform_confirm",
+		case "whodb_platform_confirm",
 			"whodb_platform_bundle_import", "whodb_platform_clone", "whodb_platform_bundle_import_plan",
 			"whodb_platform_workflow_plan", "whodb_platform_workflow_apply",
 			"whodb_platform_workflow_get", "whodb_platform_workflow_list", "whodb_platform_workflow_recipe",
@@ -40,9 +42,6 @@ func platformCatalogDefinitions(opts *SecurityOptions) []*mcp.Tool {
 		case "whodb_platform_delete_source_object":
 			tool.Name = "whodb_platform_delete_source_row"
 			tool.Annotations.Title = "Delete a source row"
-		case "whodb_platform_app_views":
-			tool.Annotations.OpenWorldHint = new(false)
-			tool.Annotations.Title = "List app pages"
 		case "whodb_platform_create_secret", "whodb_platform_create_ai_provider", "whodb_platform_create_service_account_key_organization":
 			tool.Annotations = platformReadOnlyAnnotations(operationTitles[tool.Name])
 			tool.Annotations.OpenWorldHint = new(false)
@@ -119,6 +118,16 @@ var operationDescriptions = map[string]string{
 	"whodb_platform_source_test":                             "Contact the selected saved data source using its existing WhoDB connection settings. Return connectivity status without changing the source. Test draft settings in WhoDB.",
 }
 
+// StandardSetupLink reports whether the named-only server implements this
+// tool as a UI link. The full server uses the same names for actual writes.
+func StandardSetupLink(name string) bool {
+	switch name {
+	case "whodb_platform_create_secret", "whodb_platform_create_ai_provider", "whodb_platform_create_service_account_key_organization":
+		return true
+	}
+	return false
+}
+
 // Credential setup runs in the authenticated WhoDB UI. Only the project or
 // organization URL crosses the tool boundary.
 func setupPage(ctx context.Context, name string) (string, error) {
@@ -153,8 +162,7 @@ func setupPage(ctx context.Context, name string) (string, error) {
 }
 
 func registerNamedCatalogTool(server *mcp.Server, tool *mcp.Tool, opts *SecurityOptions) bool {
-	switch tool.Name {
-	case "whodb_platform_create_secret", "whodb_platform_create_ai_provider", "whodb_platform_create_service_account_key_organization":
+	if StandardSetupLink(tool.Name) {
 		addPlatformTool(server, tool, func(ctx context.Context, req *mcp.CallToolRequest, input struct{}) (*mcp.CallToolResult, any, error) {
 			link, err := setupPage(ctx, tool.Name)
 			if err != nil {
@@ -162,10 +170,9 @@ func registerNamedCatalogTool(server *mcp.Server, tool *mcp.Tool, opts *Security
 			}
 			return nil, map[string]string{"status": "user_action_required", "url": link, "message": tool.Description}, nil
 		})
-	case "whodb_platform_app_views":
-		addPlatformTool(server, tool, func(ctx context.Context, req *mcp.CallToolRequest, input appViewsInput) (*mcp.CallToolResult, PlatformAppViewsOutput, error) {
-			return handlePlatformAppViews(ctx, PlatformAppCaptureInput{App: input.App, Env: input.Env})
-		})
+		return true
+	}
+	switch tool.Name {
 	case "whodb_platform_source_test":
 		type savedSource struct {
 			Source string `json:"source" jsonschema:"Saved source ID or name"`

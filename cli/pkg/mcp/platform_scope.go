@@ -163,6 +163,7 @@ func addScopedPlatformTool[In, Out any](server *mcp.Server, tool *mcp.Tool, hand
 	if supplied, ok := tool.InputSchema.(*jsonschema.Schema); ok {
 		inputSchema = supplied
 	}
+	narrowPlatformInput(tool.Name, inputSchema)
 	if confirmHere {
 		addConfirmationSchema(inputSchema)
 	}
@@ -170,7 +171,10 @@ func addScopedPlatformTool[In, Out any](server *mcp.Server, tool *mcp.Tool, hand
 	if err != nil {
 		panic(err)
 	}
-	targetSchema.Description = "Optional target for this call only. On hosted connections supply org/project for the authenticated host. See the server instructions for local defaults."
+	targetSchema.Description = "This call only. Hosted connections use the authenticated host."
+	targetSchema.Properties["host"].Description = "Saved host URL (local CLI)."
+	targetSchema.Properties["org"].Description = "Organization ID, slug or name."
+	targetSchema.Properties["project"].Description = "Project ID, slug or name. Requires org."
 	if inputSchema.Properties == nil {
 		inputSchema.Properties = map[string]*jsonschema.Schema{}
 	}
@@ -206,7 +210,6 @@ func addScopedPlatformTool[In, Out any](server *mcp.Server, tool *mcp.Tool, hand
 	if !confirmHere && reflect.TypeFor[Out]() != reflect.TypeFor[any]() {
 		scopedTool.OutputSchema = outputSchema
 	}
-	scopedTool.Description += " Accepts workspace {host, org, project} for per-call targeting without changing defaults."
 	mcp.AddTool(server, &scopedTool, func(ctx context.Context, req *mcp.CallToolRequest, in In) (*mcp.CallToolResult, any, error) {
 		var args struct {
 			ConfirmationToken string                   `json:"confirmation_token"`

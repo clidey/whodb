@@ -791,20 +791,20 @@ func buildPlatformNextActions(snapshot *platformWorkspaceSnapshot, goal string) 
 		add(50, "datasets", "Review dataset shape", "Datasets exist. Inspect schema and preview rows before modeling ontologies or transforms.", "whodb_platform_datasets", "whodb_platform_dataset", "whodb_platform_dataset_rows")
 	}
 	if len(snapshot.ontologies) == 0 && len(snapshot.datasets) > 0 {
-		add(60, "ontology", "Model datasets as ontologies", "Datasets exist but no ontology object types were returned for this project.", "whodb_platform_datasets", "whodb_platform_create")
+		add(60, "ontology", "Model datasets as ontologies", "Datasets exist but no ontology object types were returned for this project.", "whodb_platform_datasets", "whodb_platform_create_ontology")
 	} else if len(snapshot.ontologies) > 0 {
-		add(70, "ontology", "Inspect ontology relationships", "Ontology object types exist. Inspect links and fast lookup suggestions before adding records or functions.", "whodb_platform_ontologies", "whodb_platform_ontology", "whodb_platform_ontology_fast_lookup_suggestions")
+		add(70, "ontology", "Inspect ontology relationships", "Ontology object types exist. Inspect links and fast lookup suggestions before adding records or functions.", "whodb_platform_ontologies", "whodb_platform_ontology", "whodb_platform_ontology_fast_lookups")
 	}
 	if len(snapshot.providers) == 0 {
-		add(80, "ai_providers", "Configure an AI provider if AI-backed functions are needed", "No AI provider metadata was returned. Functions that call model providers need a configured provider.", "whodb_platform_ai_providers", "whodb_platform_create")
+		add(80, "ai_providers", "Configure an AI provider if AI-backed functions are needed", "No AI provider metadata was returned. Functions that call model providers need a configured provider.", "whodb_platform_ai_providers", "whodb_platform_create_ai_provider")
 	}
 	if len(snapshot.functions) == 0 && len(snapshot.ontologies) > 0 {
-		add(90, "functions", "Add ontology functions when behavior is needed", "Ontologies exist but no functions were returned. Functions can add behavior around ontology data.", "whodb_platform_functions", "whodb_platform_create")
+		add(90, "functions", "Add ontology functions when behavior is needed", "Ontologies exist but no functions were returned. Functions can add behavior around ontology data.", "whodb_platform_functions", "whodb_platform_create_function")
 	} else if undeployedFunctionCount(snapshot.functions) > 0 {
-		add(100, "functions", "Review undeployed functions", "At least one function is not deployed. Inspect it before deploying or redeploying.", "whodb_platform_functions", "whodb_platform_function", "whodb_platform_action")
+		add(100, "functions", "Review undeployed functions", "At least one function is not deployed. Inspect it before deploying or redeploying.", "whodb_platform_functions", "whodb_platform_function", "whodb_platform_deploy_function")
 	}
 	if len(snapshot.transforms) == 0 && len(snapshot.datasets) > 0 {
-		add(110, "transforms", "Add transforms for repeatable data movement", "Datasets exist but no transforms were returned for this project.", "whodb_platform_transforms", "whodb_platform_create")
+		add(110, "transforms", "Add transforms for repeatable data movement", "Datasets exist but no transforms were returned for this project.", "whodb_platform_transforms", "whodb_platform_create_transform")
 	} else if len(snapshot.transforms) > 0 {
 		add(120, "transforms", "Check transform runs", "Transforms exist. Inspect recent runs before changing or running a transform.", "whodb_platform_transforms", "whodb_platform_transform_runs")
 	}
@@ -1013,7 +1013,7 @@ func platformBuildPrerequisites(snapshot *platformWorkspaceSnapshot) []PlatformW
 	return []PlatformWorkflowCheck{
 		workspaceCheck("workspace", snapshot.session.Host.DefaultOrgID != "" && snapshot.session.Host.DefaultProjectID != "", "Organization and project are selected.", "No selected organization/project was found.", "whodb_platform_setup_status"),
 		workspaceCheck("ingestion", len(snapshot.sources) > 0 || len(snapshot.files) > 0, "A source or project file is available for data ingestion.", "No source or project file was returned.", "whodb_platform_workspace_summary"),
-		workspaceCheck("data_model", len(snapshot.datasets) > 0 || len(snapshot.ontologies) > 0, "Dataset or ontology resources are available.", "No dataset or ontology resources were returned.", "whodb_platform_gap_analysis"),
+		workspaceCheck("data_model", len(snapshot.datasets) > 0 || len(snapshot.ontologies) > 0, "Dataset or ontology resources are available.", "No dataset or ontology resources were returned.", "whodb_platform_workspace_summary"),
 		workspaceCheck("runtime", len(snapshot.transforms) > 0 || len(snapshot.functions) > 0 || len(snapshot.providers) > 0, "Runtime resource metadata is available.", "Runtime resources are not yet represented.", "whodb_platform_runtime_readiness"),
 	}
 }
@@ -1024,7 +1024,7 @@ func platformBuildPlanPhases(goal string) []PlatformPlanPhase {
 		{
 			Phase:       "scope",
 			Objective:   "Confirm the selected org/project, inventory resources, and identify gaps before touching single resources.",
-			ReadTools:   []string{"whodb_platform_setup_status", "whodb_platform_workspace_summary", "whodb_platform_gap_analysis"},
+			ReadTools:   []string{"whodb_platform_setup_status", "whodb_platform_workspace_summary"},
 			VerifyTools: []string{"whodb_platform_project_health"},
 		},
 		{
@@ -1038,28 +1038,28 @@ func platformBuildPlanPhases(goal string) []PlatformPlanPhase {
 			Phase:       "persist",
 			Objective:   "Create or verify durable datasets that represent the data the workflow will operate on.",
 			ReadTools:   []string{"whodb_platform_data_model_summary", "whodb_platform_dataset", "whodb_platform_dataset_rows"},
-			WriteTools:  []string{"whodb_platform_create_dataset", "whodb_platform_create", "whodb_platform_update"},
+			WriteTools:  []string{"whodb_platform_create_dataset", "whodb_platform_update_dataset"},
 			VerifyTools: []string{"whodb_platform_dataset", "whodb_platform_dataset_rows"},
 		},
 		{
 			Phase:       "model",
 			Objective:   "Model business objects as ontologies and add lookup/link structure only after the data shape is known.",
-			ReadTools:   []string{"whodb_platform_ontologies", "whodb_platform_ontology", "whodb_platform_ontology_fast_lookup_suggestions"},
-			WriteTools:  []string{"whodb_platform_create", "whodb_platform_update", "whodb_platform_create_ontology_fast_lookup"},
+			ReadTools:   []string{"whodb_platform_ontologies", "whodb_platform_ontology", "whodb_platform_ontology_fast_lookups"},
+			WriteTools:  []string{"whodb_platform_create_ontology", "whodb_platform_update_ontology", "whodb_platform_create_ontology_fast_lookup"},
 			VerifyTools: []string{"whodb_platform_ontology", "whodb_platform_ontology_rows"},
 		},
 		{
 			Phase:       "automate",
 			Objective:   "Add transforms and functions for repeatable computation or behavior around the modeled data.",
 			ReadTools:   []string{"whodb_platform_runtime_readiness", "whodb_platform_transforms", "whodb_platform_functions"},
-			WriteTools:  []string{"whodb_platform_create", "whodb_platform_update", "whodb_platform_action"},
+			WriteTools:  []string{"whodb_platform_create_transform", "whodb_platform_update_transform", "whodb_platform_create_function", "whodb_platform_update_function"},
 			VerifyTools: []string{"whodb_platform_transform_runs", "whodb_platform_function"},
 		},
 		{
 			Phase:       "govern",
 			Objective:   "Before writes, inspect graph impact and preview the exact mutation; after writes, verify graph and health.",
 			ReadTools:   []string{"whodb_platform_resource_graph", "whodb_platform_change_impact", "whodb_platform_write_plan"},
-			WriteTools:  []string{"whodb_platform_create", "whodb_platform_update", "whodb_platform_delete", "whodb_platform_action", "whodb_platform_confirm"},
+			WriteTools:  []string{"whodb_platform_confirm"},
 			VerifyTools: []string{"whodb_platform_project_health", "whodb_platform_resource_graph"},
 			Notes:       []string{"Never call whodb_platform_confirm without explicit user approval of the exact confirmation preview."},
 		},
@@ -1069,7 +1069,7 @@ func platformBuildPlanPhases(goal string) []PlatformPlanPhase {
 			Phase:       "runtime_support",
 			Objective:   "Configure secret metadata and AI provider metadata needed by functions or app behavior.",
 			ReadTools:   []string{"whodb_platform_runtime_readiness", "whodb_platform_secrets", "whodb_platform_ai_providers", "whodb_platform_ai_provider_models"},
-			WriteTools:  []string{"whodb_platform_create", "whodb_platform_update"},
+			WriteTools:  []string{"whodb_platform_create_secret", "whodb_platform_update_secret", "whodb_platform_create_ai_provider", "whodb_platform_update_ai_provider"},
 			VerifyTools: []string{"whodb_platform_runtime_readiness"},
 			Notes:       []string{"Secret values are never returned by read tools."},
 		})
@@ -1105,16 +1105,16 @@ func platformWorkflowGaps(snapshot *platformWorkspaceSnapshot, goal string) []Pl
 		add("datasets", severity, "dataset", "No durable dataset was returned for the selected project.", "whodb_platform_create_dataset", "whodb_platform_promote_file_to_dataset", "whodb_platform_datasets")
 	}
 	if len(snapshot.ontologies) == 0 {
-		add("ontology", "medium", "ontology", "No ontology object type was returned, so business objects are not modeled yet.", "whodb_platform_data_model_summary", "whodb_platform_create")
+		add("ontology", "medium", "ontology", "No ontology object type was returned, so business objects are not modeled yet.", "whodb_platform_data_model_summary", "whodb_platform_create_ontology")
 	}
 	if len(snapshot.transforms) == 0 && (strings.Contains(goal, "sync") || strings.Contains(goal, "pipeline") || strings.Contains(goal, "transform") || strings.Contains(goal, "automation")) {
-		add("transforms", "medium", "transform", "The goal appears to need repeatable data movement, but no transforms were returned.", "whodb_platform_transforms", "whodb_platform_create")
+		add("transforms", "medium", "transform", "The goal appears to need repeatable data movement, but no transforms were returned.", "whodb_platform_transforms", "whodb_platform_create_transform")
 	}
 	if len(snapshot.functions) == 0 && (strings.Contains(goal, "app") || strings.Contains(goal, "agent") || strings.Contains(goal, "function") || strings.Contains(goal, "workflow")) {
-		add("functions", "medium", "function", "The goal appears to need runtime behavior, but no functions were returned.", "whodb_platform_functions", "whodb_platform_create")
+		add("functions", "medium", "function", "The goal appears to need runtime behavior, but no functions were returned.", "whodb_platform_functions", "whodb_platform_create_function")
 	}
 	if len(snapshot.providers) == 0 && (strings.Contains(goal, "ai") || strings.Contains(goal, "agent") || strings.Contains(goal, "llm")) {
-		add("ai_providers", "medium", "AI provider", "The goal appears to need model calls, but no AI providers were returned.", "whodb_platform_ai_providers", "whodb_platform_create")
+		add("ai_providers", "medium", "AI provider", "The goal appears to need model calls, but no AI providers were returned.", "whodb_platform_ai_providers", "whodb_platform_create_ai_provider")
 	}
 	if snapshot.lineage == nil || len(snapshot.lineage.Edges) == 0 {
 		add("lineage", "low", "lineage relationships", "No lineage edges were returned, so change impact may be incomplete.", "whodb_platform_resource_graph", "whodb_platform_project_lineage")

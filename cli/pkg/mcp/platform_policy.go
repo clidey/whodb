@@ -158,7 +158,7 @@ func platformPolicyMiddleware(options *SecurityOptions) mcp.Middleware {
 			name := ""
 			if call, ok := req.(*mcp.CallToolRequest); ok {
 				name = call.Params.Name
-				write = PlatformToolCallRequiresWrite(name, call.Params.Arguments, call.Params.RequestState)
+				write = PlatformToolCallRequiresWrite(name, call.Params.Arguments, call.Params.RequestState) && !(options.namedOnly && StandardSetupLink(name) && call.Params.RequestState == "")
 			}
 			ctx = context.WithValue(ctx, platformCatalogKey{}, catalog)
 			return next(context.WithValue(ctx, platformPolicyKey{}, platformPolicyRequest{namedOnly: options.namedOnly, policy: options.PlatformPolicy, write: write, tool: name}), method, req)

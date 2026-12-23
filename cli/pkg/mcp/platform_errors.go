@@ -89,7 +89,7 @@ func platformErrorFields(err error) (string, bool, []string) {
 	case strings.Contains(message, "authentication") || strings.Contains(message, "login") || strings.Contains(message, "refresh token") || strings.Contains(message, "access token") || strings.Contains(message, "authenticated") || strings.Contains(message, "401"):
 		return string(PlatformErrorAuth), false, []string{"whodb_platform_setup_status", "whodb_platform_status"}
 	case (strings.Contains(message, "workspace") || strings.Contains(message, "organization") || strings.Contains(message, "project")) && (strings.Contains(message, "selected") || strings.Contains(message, "required")):
-		return string(PlatformErrorWorkspace), false, []string{"whodb_platform_orgs", "whodb_platform_projects", "whodb_platform_workspace_resolve", "whodb_platform_session_use"}
+		return string(PlatformErrorWorkspace), false, []string{"whodb_platform_orgs", "whodb_platform_projects", "whodb_platform_status", "whodb_platform_session_use"}
 	case strings.Contains(message, "embedding"):
 		return string(PlatformErrorValidation), false, []string{"whodb_platform_ontology", "whodb_platform_ontology_embedding_jobs"}
 	case strings.Contains(message, "policy-protected"):

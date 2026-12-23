@@ -304,7 +304,7 @@ func platformWritePreflight(ctx context.Context, session *platformToolSession, s
 		if strings.TrimSpace(session.Host.DefaultProjectID) == "" {
 			status, reason = "blocked_by_workspace", "A project must be selected before this operation."
 		}
-		checks = append(checks, PlatformWritePreflight{Name: "workspace", Status: status, Reason: reason, Tool: "whodb_platform_workspace_resolve"})
+		checks = append(checks, PlatformWritePreflight{Name: "workspace", Status: status, Reason: reason, Tool: "whodb_platform_status"})
 	}
 	if targetID != "" {
 		permissions, err := session.Client.PlatformQuery(ctx, "MyPermissions", map[string]any{"resourceType": spec.Resource, "resourceId": targetID})
