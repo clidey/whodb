@@ -27,9 +27,20 @@ hash="$(config_hash)"
 NAME="whodb-custom-gcl-${hash:0:16}"
 BINARY="${TMPDIR:-/tmp}/${NAME}"
 
+# safe <file>: owned by this user and writable by no one else, so no other
+# user of a shared temp directory (/tmp when TMPDIR is unset) planted it.
+safe() {
+	[ -O "$1" ] && [ -z "$(find "$1" -prune \( -perm -020 -o -perm -002 \))" ]
+}
+
 if [ "${1-}" = "--binary-path" ]; then
 	echo "${BINARY}"
 	exit 0
+fi
+
+if [ -e "${BINARY}" ] && ! safe "${BINARY}"; then
+	echo "lint.sh: ERROR: ${BINARY} is not owned by you or is writable by others; delete it and rerun" >&2
+	exit 1
 fi
 
 # Build if missing
