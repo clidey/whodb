@@ -103,12 +103,12 @@ func TestDuckDBNativeReadOnlyTransaction(t *testing.T) {
 		"MERGE INTO guard USING (SELECT 1 AS id) s ON guard.id = s.id WHEN MATCHED THEN DELETE",
 	} {
 		t.Run(query, func(t *testing.T) {
-			if _, err := p.executeReadOnly(db.WithContext(t.Context()), query); err == nil || !strings.Contains(err.Error(), "read-only mode") {
+			if _, err := p.executeReadOnly(db.WithContext(t.Context()), nil, query); err == nil || !strings.Contains(err.Error(), "read-only mode") {
 				t.Fatalf("expected native read-only rejection: %v", err)
 			}
 		})
 	}
-	rows, err := p.executeReadOnly(db.WithContext(t.Context()), "SELECT id FROM guard")
+	rows, err := p.executeReadOnly(db.WithContext(t.Context()), nil, "SELECT id FROM guard")
 	if err != nil || len(rows.Rows) != 1 || rows.Rows[0][0] != "1" {
 		t.Fatalf("guard changed or transaction leaked: %#v, %v", rows, err)
 	}
@@ -173,7 +173,7 @@ func TestDuckDBNativeReadOnlyAllowsCopy(t *testing.T) {
 	// The native read-only mode still permits exports, so protected reads also
 	// need the SQL classifier.
 	p := NewDuckDBPlugin().PluginFunctions.(*DuckDBPlugin)
-	if _, err := p.executeReadOnly(db.WithContext(t.Context()), copyQuery); err != nil {
+	if _, err := p.executeReadOnly(db.WithContext(t.Context()), nil, copyQuery); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(output); err != nil {
@@ -192,6 +192,7 @@ func TestDuckDBProtectedSideEffects(t *testing.T) {
 		"SELECT 1; COMMIT; INSERT INTO guard VALUES (2)",
 		"SELECT 1; " + copyQuery, "SELECT nextval('sequence')",
 		"ATTACH ':memory:' AS other", "SET enable_external_access = true",
+		`SELECT * FROM "files\missing"`,
 		"SELECT * FROM read_csv('" + strings.ReplaceAll(output, "'", "''") + "')",
 		"WITH d AS (DELETE FROM guard RETURNING *) SELECT * FROM d",
 		"MERGE INTO guard USING (SELECT 1 AS id) s ON guard.id = s.id WHEN MATCHED THEN DELETE",
@@ -224,5 +225,57 @@ func TestDuckDBProtectedSideEffects(t *testing.T) {
 	config.Context = t.Context()
 	if _, err := p.RawExecute(config, "SELECT 1"); err != nil {
 		t.Fatalf("read after query timeout: %v", err)
+	}
+}
+
+func TestProtectedDuckDBRelations(t *testing.T) {
+	p, config, db := readOnlyFixture(t)
+	dir := t.TempDir()
+	csv := filepath.Join(dir, "input.csv")
+	parquet := filepath.Join(dir, "input.parquet")
+	for _, stmt := range []string{
+		"COPY guard TO '" + strings.ReplaceAll(csv, "'", "''") + "' (FORMAT CSV, HEADER)",
+		"COPY guard TO '" + strings.ReplaceAll(parquet, "'", "''") + "' (FORMAT PARQUET)",
+		"CREATE VIEW csv_view AS SELECT * FROM read_csv('" + strings.ReplaceAll(csv, "'", "''") + "')",
+		"CREATE VIEW parquet_view AS SELECT * FROM read_parquet('" + strings.ReplaceAll(parquet, "'", "''") + "')",
+		`CREATE TABLE "daily.report" AS SELECT * FROM guard`,
+		`CREATE TABLE "sales/current" AS SELECT * FROM guard`,
+		`CREATE SCHEMA other`,
+		`CREATE TABLE other."outside.csv" AS SELECT * FROM guard`,
+	} {
+		if err := db.Exec(stmt).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	protected := *config
+	protected.ReadOnly = true
+	for _, q := range []string{
+		"SELECT * FROM csv_view", "SELECT * FROM main.parquet_view",
+		"SELECT * FROM guard.main.guard", "SELECT * FROM guard.guard",
+		`SELECT * FROM "DAILY.report"`, `TABLE other."outside.csv"`,
+		`SELECT * FROM "sales/current"`,
+		"WITH c AS (SELECT id FROM main.guard) SELECT c.id FROM c JOIN main.csv_view AS b ON c.id = b.id",
+		"SELECT count(*) FROM information_schema.tables WHERE table_name='guard'",
+	} {
+		rows, err := p.RawExecute(&protected, q)
+		if err != nil || len(rows.Rows) != 1 || rows.Rows[0][0] != "1" {
+			t.Errorf("%s: %v %v", q, rows, err)
+		}
+	}
+	if _, err := p.RawExecute(&protected, "DESCRIBE main.guard"); err != nil {
+		t.Error(err)
+	}
+	for _, q := range []string{
+		`SELECT * FROM "outside.csv"`, `SELECT * FROM notes.csv`,
+		`SELECT * FROM "input".csv`, `TABLE "input.csv"`, `DESCRIBE "input.csv"`,
+		`SELECT * FROM main.guard JOIN "input.csv" AS t ON t.id=guard.id`,
+		`WITH c AS (SELECT * FROM "input.csv") SELECT * FROM c`,
+		`EXPLAIN SELECT * FROM (SELECT * FROM "input.csv") AS t`,
+		`SELECT * FROM "input.parquet"`,
+		`SELECT * FROM "files/missing"`, `DESCRIBE "http://localhost/data"`,
+	} {
+		if _, err := p.RawExecute(&protected, q); err == nil || !strings.Contains(err.Error(), "known table or view") {
+			t.Errorf("expected catalog rejection for %s: %v", q, err)
+		}
 	}
 }

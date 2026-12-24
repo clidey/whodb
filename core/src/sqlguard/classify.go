@@ -125,7 +125,7 @@ func Classify(query string) Classification {
 	if len(tokens) > 0 {
 		cls.Type = statementType(tokens)
 	}
-	if !understoodRead(query) {
+	if !parseRead(query, nil) {
 		cls.Mutating = true
 		cls.Reason = "statement is not a supported read-only query"
 	}

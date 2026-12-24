@@ -50,6 +50,15 @@ so the shared SQL classifier remains necessary to block exports and other
 unsupported statements before execution. DuckDB's existing multi-statement
 restriction remains in place.
 
+DuckDB can probe files or try to load a URL handler when a table is missing,
+even without a file extension. For protected reads, WhoDB checks qualified
+names and names containing dots or slashes against the catalog in the same
+transaction before executing the query. The shared parser already rejects
+backslashes in quoted names.
+Existing tables and views, including views over CSV or Parquet files, remain
+available. Only expose trusted views. Use simple CTE names, since a CTE name
+containing a dot or slash also requires a matching catalog entry.
+
 Sources without an enforcement implementation reject protected execution. A
 source catalog capability is a requirement for execution, not permission to
 silently drop the read-only flag.
@@ -86,6 +95,7 @@ go test ./src/sqlguard -run '^$' -fuzz '^FuzzProtectedRead$' -fuzztime=15s -para
 # From cli/
 go test ./pkg/mcp ./internal/database
 go build -o /tmp/whodb-readguard-cli .
+WHODB_READGUARD_BINARY=/tmp/whodb-readguard-cli go test -tags integration ./pkg/mcp -run '^TestDuckDBReadGuardTransport$' -count=1
 WHODB_READGUARD_LOCAL=1 WHODB_READGUARD_BINARY=/tmp/whodb-readguard-cli go test -tags integration ./pkg/mcp -run '^TestReadGuardTransport$' -count=1
 ```
 

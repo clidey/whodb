@@ -35,6 +35,7 @@ import (
 	"github.com/clidey/whodb/core/src/plugins"
 	gorm_plugin "github.com/clidey/whodb/core/src/plugins/gorm"
 	sourcecatalogspecs "github.com/clidey/whodb/core/src/sourcecatalog/specs"
+	"github.com/clidey/whodb/core/src/sqlguard"
 	"github.com/clidey/whodb/core/src/sqlident"
 )
 
@@ -381,7 +382,11 @@ func (p *DuckDBPlugin) RawExecute(config *engine.PluginConfig, query string, par
 			return nil, err
 		}
 		return plugins.WithConnection(protected, p.DB, func(db *gorm.DB) (*engine.GetRowsResult, error) {
-			return p.executeReadOnly(db, query, params...)
+			tables, ok := sqlguard.ReadTables(query)
+			if !ok {
+				return nil, errors.New("read-only query rejected")
+			}
+			return p.executeReadOnly(db, tables, query, params...)
 		})
 	}
 	return p.ExecuteRawSQL(config, nil, query, params...)
@@ -390,7 +395,7 @@ func (p *DuckDBPlugin) RawExecute(config *engine.PluginConfig, query string, par
 // executeReadOnly uses SQL because duckdb-go rejects sql.TxOptions.ReadOnly.
 // A sql.Conn pins BEGIN, query and ROLLBACK to the same physical connection.
 // The caller must apply ReadOnlyConfig: transaction mode alone permits COPY TO.
-func (p *DuckDBPlugin) executeReadOnly(db *gorm.DB, query string, params ...any) (*engine.GetRowsResult, error) {
+func (p *DuckDBPlugin) executeReadOnly(db *gorm.DB, tables [][]string, query string, params ...any) (*engine.GetRowsResult, error) {
 	sqlDB, err := db.DB()
 	if err != nil {
 		return nil, err
@@ -405,6 +410,10 @@ func (p *DuckDBPlugin) executeReadOnly(db *gorm.DB, query string, params ...any)
 		return nil, err
 	}
 	defer func() { _, _ = conn.ExecContext(ctx, "ROLLBACK") }()
+
+	if err := requireCatalogTables(ctx, conn, tables); err != nil {
+		return nil, err
+	}
 
 	// codeql[go/sql-injection]: RawExecute intentionally runs user-authored SQL after protected-read validation.
 	rows, err := conn.QueryContext(ctx, query, params...)

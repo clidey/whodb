@@ -234,10 +234,11 @@ func readGuardEndpoint(t *testing.T, ctx context.Context, binary string, opts *S
 		t.Fatal(err)
 	}
 	args := []string{"mcp", "serve", "--database", "--transport", "http", "--listen", "127.0.0.1", "--port", strconv.Itoa(port), "--allow-multi-statement"}
-	if opts.ReadOnly {
+	if opts.ReadOnly && opts.SecurityLevel == SecurityLevelStrict {
+		args = append(args, "--safe-mode")
+	} else if opts.ReadOnly {
 		args = append(args, "--write-mode", "read-only")
-	}
-	if opts.SecurityLevel == SecurityLevelStrict {
+	} else if opts.SecurityLevel == SecurityLevelStrict {
 		args = append(args, "--security", "strict")
 	}
 	command := exec.CommandContext(ctx, binary, args...)
