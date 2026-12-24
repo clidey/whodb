@@ -2718,6 +2718,9 @@ func HandlePlatformConfirm(ctx context.Context, req *mcp.CallToolRequest, input 
 	}
 	output, err := executePendingPlatformAction(ctx, action, requestID)
 	if err != nil {
+		if sink, ok := ctx.Value(platformActionErrorKey{}).(*error); ok {
+			*sink = err
+		}
 		if action.SingleUse {
 			// A timeout cannot distinguish a failed mutation from a lost reply.
 			// Retain the durable claim. A workflow can stage its remaining steps separately.
