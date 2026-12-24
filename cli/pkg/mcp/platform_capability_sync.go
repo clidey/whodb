@@ -30,7 +30,7 @@ type PlatformCapabilityReadInput struct {
 	Offset       int      `json:"offset,omitempty" jsonschema:"Offset for edge runner/schedule lists or app access"`
 	PerTransform int      `json:"per_transform,omitempty" jsonschema:"Runs per transform; default 5, maximum 20"`
 	Cursor       string   `json:"cursor,omitempty" jsonschema:"Opaque nextCursor from the previous analysis artifact page"`
-	Fields       []string `json:"fields,omitempty" jsonschema:"Optional top-level output projection"`
+	Fields       []string `json:"fields,omitempty" jsonschema:"Output fields to include"`
 }
 
 func platformCapabilityReadDefinitions() []*mcp.Tool {

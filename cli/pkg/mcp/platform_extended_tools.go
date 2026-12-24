@@ -23,7 +23,7 @@ type PlatformAppInput struct {
 	Version int      `json:"version,omitempty" jsonschema:"App version for a version view"`
 	Page    string   `json:"page,omitempty" jsonschema:"Optional app page for the current view"`
 	Env     string   `json:"env,omitempty" jsonschema:"Optional app environment for the current view"`
-	Fields  []string `json:"fields,omitempty" jsonschema:"Optional top-level output fields"`
+	Fields  []string `json:"fields,omitempty" jsonschema:"Output fields to include"`
 }
 
 // PlatformAppReferenceInput selects an app component or SDK reference category.
@@ -89,20 +89,20 @@ type PlatformAppScreenshotOutput struct {
 type PlatformPackageInput struct {
 	ID     string   `json:"id,omitempty" jsonschema:"Package or installation id"`
 	Search string   `json:"search,omitempty" jsonschema:"Optional package library search"`
-	Fields []string `json:"fields,omitempty" jsonschema:"Optional top-level output fields"`
+	Fields []string `json:"fields,omitempty" jsonschema:"Output fields to include"`
 }
 
 // PlatformPackagePreviewInput describes the input object for a package dry run.
 type PlatformPackagePreviewInput struct {
 	InputJSON string   `json:"input_json" jsonschema:"JSON object matching the selected package preview input type"`
-	Fields    []string `json:"fields,omitempty" jsonschema:"Optional top-level output fields"`
+	Fields    []string `json:"fields,omitempty" jsonschema:"Output fields to include"`
 }
 
 // PlatformVersionInput selects an object version history.
 type PlatformVersionInput struct {
 	ID         string   `json:"id" jsonschema:"Object id"`
 	ObjectType string   `json:"object_type" jsonschema:"Versionable object type: app, function, transform, dataset, or ontology"`
-	Fields     []string `json:"fields,omitempty" jsonschema:"Optional top-level output fields"`
+	Fields     []string `json:"fields,omitempty" jsonschema:"Output fields to include"`
 }
 
 // PlatformAccessInput selects resource access information.
@@ -110,7 +110,7 @@ type PlatformAccessInput struct {
 	ResourceType string   `json:"resource_type,omitempty" jsonschema:"Resource type, for example dataset, app, or function"`
 	ResourceID   string   `json:"resource_id,omitempty" jsonschema:"Resource id"`
 	TeamID       string   `json:"team_id,omitempty" jsonschema:"Team id for team members"`
-	Fields       []string `json:"fields,omitempty" jsonschema:"Optional top-level output fields"`
+	Fields       []string `json:"fields,omitempty" jsonschema:"Output fields to include"`
 }
 
 func registerPlatformExtendedReadTool(server *mcp.Server, tool *mcp.Tool) bool {

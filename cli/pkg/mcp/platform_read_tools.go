@@ -35,26 +35,26 @@ const defaultPlatformContentLimit = 64 * 1024
 type PlatformSourceConstraintsInput struct {
 	Source string   `json:"source" jsonschema:"Hosted source id or name"`
 	Ref    string   `json:"ref" jsonschema:"Object ref as kind:path, for example table:public.users"`
-	Fields []string `json:"fields,omitempty" jsonschema:"Optional top-level output fields to include"`
+	Fields []string `json:"fields,omitempty" jsonschema:"Output fields to include"`
 }
 
 // PlatformSourceContentInput is the input for the whodb_platform_source_content tool.
 type PlatformSourceContentInput struct {
 	Source string   `json:"source" jsonschema:"Hosted source id or name"`
 	Ref    string   `json:"ref" jsonschema:"Object ref as kind:path, for example item:notes/report.txt"`
-	Fields []string `json:"fields,omitempty" jsonschema:"Top-level output fields to include. Prefer only fields needed now; call again with more fields if needed."`
+	Fields []string `json:"fields,omitempty" jsonschema:"Output fields to include"`
 }
 
 // PlatformEntityInput is a selected-project input with one resource id.
 type PlatformEntityInput struct {
 	ID     string   `json:"id" jsonschema:"Resource id"`
-	Fields []string `json:"fields,omitempty" jsonschema:"Top-level output fields to include. Prefer only fields needed now; call again with more fields if needed."`
+	Fields []string `json:"fields,omitempty" jsonschema:"Output fields to include"`
 }
 
 // PlatformProviderModelsInput is the input for the whodb_platform_ai_provider_models tool.
 type PlatformProviderModelsInput struct {
 	ProviderID string   `json:"provider_id" jsonschema:"Hosted AI provider id"`
-	Fields     []string `json:"fields,omitempty" jsonschema:"Optional top-level output fields to include"`
+	Fields     []string `json:"fields,omitempty" jsonschema:"Output fields to include"`
 }
 
 // PlatformRowsInput is a selected-project row-preview input.
@@ -62,7 +62,7 @@ type PlatformRowsInput struct {
 	ID     string   `json:"id" jsonschema:"Resource id"`
 	Limit  int      `json:"limit,omitempty" jsonschema:"Maximum rows to return"`
 	Offset int      `json:"offset,omitempty" jsonschema:"Row offset"`
-	Fields []string `json:"fields,omitempty" jsonschema:"Optional top-level output fields to include"`
+	Fields []string `json:"fields,omitempty" jsonschema:"Output fields to include"`
 }
 
 // PlatformOntologyFollowLinkInput is the input for the whodb_platform_ontology_follow_link tool.
@@ -72,7 +72,7 @@ type PlatformOntologyFollowLinkInput struct {
 	LinkAPIName string   `json:"link_api_name" jsonschema:"Ontology link apiName to follow"`
 	Limit       int      `json:"limit,omitempty" jsonschema:"Maximum rows to return"`
 	Offset      int      `json:"offset,omitempty" jsonschema:"Row offset"`
-	Fields      []string `json:"fields,omitempty" jsonschema:"Optional top-level output fields to include"`
+	Fields      []string `json:"fields,omitempty" jsonschema:"Output fields to include"`
 }
 
 // PlatformLineageInput is the input for the whodb_platform_lineage tool.
@@ -81,21 +81,21 @@ type PlatformLineageInput struct {
 	RootType  string   `json:"root_type" jsonschema:"Root node type"`
 	Direction string   `json:"direction,omitempty" jsonschema:"Optional lineage direction"`
 	MaxDepth  int      `json:"max_depth,omitempty" jsonschema:"Optional maximum graph depth"`
-	Fields    []string `json:"fields,omitempty" jsonschema:"Optional top-level output fields to include"`
+	Fields    []string `json:"fields,omitempty" jsonschema:"Output fields to include"`
 }
 
 // PlatformLineageNeighborsInput is the input for the whodb_platform_lineage_neighbors tool.
 type PlatformLineageNeighborsInput struct {
 	NodeID   string   `json:"node_id" jsonschema:"Node id"`
 	NodeType string   `json:"node_type" jsonschema:"Node type"`
-	Fields   []string `json:"fields,omitempty" jsonschema:"Optional top-level output fields to include"`
+	Fields   []string `json:"fields,omitempty" jsonschema:"Output fields to include"`
 }
 
 // PlatformTransformRunsInput is the input for the whodb_platform_transform_runs tool.
 type PlatformTransformRunsInput struct {
 	TransformID string   `json:"transform_id" jsonschema:"Transform id"`
 	Limit       int      `json:"limit,omitempty" jsonschema:"Maximum runs to return"`
-	Fields      []string `json:"fields,omitempty" jsonschema:"Optional top-level output fields to include"`
+	Fields      []string `json:"fields,omitempty" jsonschema:"Output fields to include"`
 }
 
 // PlatformFilesInput is the input for the whodb_platform_files tool.
@@ -104,7 +104,7 @@ type PlatformFilesInput struct {
 	Name     string   `json:"name,omitempty" jsonschema:"Optional case-insensitive name substring filter"`
 	Kind     string   `json:"kind,omitempty" jsonschema:"Optional entry kind filter: file or folder"`
 	MIMEType string   `json:"mime_type,omitempty" jsonschema:"Optional file MIME type substring filter"`
-	Fields   []string `json:"fields,omitempty" jsonschema:"Top-level output fields to include. Prefer only fields needed now; call again with more fields if needed."`
+	Fields   []string `json:"fields,omitempty" jsonschema:"Output fields to include"`
 }
 
 // PlatformFilePreviewInput is the input for the whodb_platform_file_preview tool.
@@ -125,7 +125,7 @@ type PlatformFileInspectInput struct {
 // PlatformFileSearchInput is the input for the whodb_platform_file_search tool.
 type PlatformFileSearchInput struct {
 	Query  string   `json:"query" jsonschema:"File search query"`
-	Fields []string `json:"fields,omitempty" jsonschema:"Optional top-level output fields to include"`
+	Fields []string `json:"fields,omitempty" jsonschema:"Output fields to include"`
 }
 
 // PlatformEmptyInput is the input for selected-project list tools.
@@ -138,7 +138,7 @@ type PlatformEmptyInput struct {
 	Deployed   string   `json:"deployed,omitempty" jsonschema:"Optional function deployment filter: true or false"`
 	Limit      int      `json:"limit,omitempty" jsonschema:"Maximum list items to return; use offset to continue"`
 	Offset     int      `json:"offset,omitempty" jsonschema:"Number of matching list items to skip"`
-	Fields     []string `json:"fields,omitempty" jsonschema:"Top-level output fields to include. Prefer only fields needed now; call again with more fields if needed."`
+	Fields     []string `json:"fields,omitempty" jsonschema:"Output fields to include"`
 }
 
 // PlatformReadOutput is the common output for read-only hosted platform tools.
@@ -1017,7 +1017,7 @@ Use this when an agent needs to understand how sources, datasets, files, ontolog
 
 const descPlatformNextActions = `Return deterministic suggested next actions for the selected hosted project.
 
-Use this as a deeper action-ranking view after whodb_platform_workspace_summary or whodb_platform_gap_analysis. Suggestions are advisory only; backend permissions and write confirmations still apply.`
+Use this as a deeper action-ranking view after whodb_platform_workspace_summary. Suggestions are advisory only; backend permissions and write confirmations still apply.`
 
 const descPlatformWorkspaceSummary = `Return a compact, goal-aware summary of the selected hosted project.
 
@@ -1033,7 +1033,7 @@ Use this when the agent needs to explain what is missing before building an app,
 
 const descPlatformProjectHealth = `Return a compact health summary for the selected hosted project.
 
-Use this for readiness diagnostics after whodb_platform_workspace_summary or whodb_platform_gap_analysis. It combines project counts, readiness checks, warnings, selected scope, and top suggested next actions.`
+Use this for readiness diagnostics after whodb_platform_workspace_summary. It combines project counts, readiness checks, warnings, selected scope, and top suggested next actions.`
 
 const descPlatformDataModelSummary = `Summarize selected-project data-model resources.
 
@@ -1069,9 +1069,9 @@ This tool never returns provider API keys.`
 
 const descPlatformAIProviderModels = `List model names available from one hosted AI provider.`
 
-const descPlatformOntologies = `List ontology object types in the selected hosted project. Use name and status filters when known.`
+const descPlatformOntologies = `List ontology entities (object types) in the selected project. Use name and status filters when known.`
 
-const descPlatformOntology = `Inspect one ontology object type by id.`
+const descPlatformOntology = `Inspect the definition of one ontology entity by ID. Use this for property names, labels and links before querying or editing the entity.`
 
 const descPlatformOntologyFastLookups = `List saved fast lookups for one ontology object type.`
 
@@ -1087,9 +1087,9 @@ Results are capped by the requested limit and the MCP --max-rows setting when pr
 
 const descPlatformDatasets = `List datasets in the selected hosted project. Use name and schema_mode filters when known.`
 
-const descPlatformDataset = `Inspect one hosted dataset by id.`
+const descPlatformDataset = `Inspect a dataset by ID to check its schema before reading rows.`
 
-const descPlatformDatasetRows = `Preview rows for one hosted dataset.
+const descPlatformDatasetRows = `Preview rows from a dataset by ID. This is a bounded preview, not a count of all records.
 
 Results are capped by the requested limit and the MCP --max-rows setting when provided.`
 

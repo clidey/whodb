@@ -23,7 +23,7 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
-dev = ["ruff==0.17.6"]
+dev = ["ruff==0.17.7"]
 
 [project.urls]
 Homepage = "https://whodb.com"

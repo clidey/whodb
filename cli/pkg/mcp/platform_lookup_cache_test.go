@@ -248,3 +248,25 @@ func TestManifestRefreshOnSchemaDrift(t *testing.T) {
 		})
 	}
 }
+
+func TestRequestWorkspaceCache(t *testing.T) {
+	platformLookups.reset()
+	defer platformLookups.reset()
+	session, client := newCountingSession("same-account")
+	first := WithRequestWorkspaceCache(t.Context())
+	for range 2 {
+		if _, _, err := resolvePlatformToolProject(first, session, "acme", "customer"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if client.orgCalls != 1 || client.projectCalls != 1 {
+		t.Fatal("repeated lookup within one call")
+	}
+	client.orgs = nil
+	if _, err := resolvePlatformToolOrg(WithRequestWorkspaceCache(t.Context()), session, "acme"); err == nil {
+		t.Fatal("reused a different client's list")
+	}
+	if _, err := resolvePlatformToolOrg(t.Context(), session, "acme"); err == nil {
+		t.Fatal("populated the shared cache")
+	}
+}

@@ -18,12 +18,33 @@ package audit
 
 import (
 	"context"
+	"errors"
 	"sync"
 )
 
 // AuditService defines the interface for recording system audit events.
 type AuditService interface {
 	Record(event AuditEvent)
+}
+
+// RequiredService can report a failed synchronous write without terminating
+// the process. Record remains the contract for callers with no error path.
+type RequiredService interface {
+	AuditService
+	RecordRequired(ctx context.Context, event AuditEvent) error
+}
+
+// ErrUnavailable deliberately withholds storage diagnostics from API callers.
+var ErrUnavailable = errors.New("audit ledger unavailable")
+
+type failureKey struct{}
+
+// WithFailureBoundary cancels the operation when a nested RecordWithContext
+// cannot persist an event. Only use this where the operation checks cancellation
+// before dispatch and before publishing any final result. Call cancel on exit.
+func WithFailureBoundary(parent context.Context) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancelCause(parent)
+	return context.WithValue(ctx, failureKey{}, cancel), func() { cancel(context.Canceled) }
 }
 
 // ActorProvider enriches audit events with caller information from a request
@@ -54,12 +75,38 @@ func Record(event AuditEvent) {
 // RecordWithContext captures an audit event and enriches it from the supplied
 // request context when an actor provider has been registered.
 func RecordWithContext(ctx context.Context, event AuditEvent) {
+	if cancel, ok := ctx.Value(failureKey{}).(context.CancelCauseFunc); ok {
+		if err := RecordRequired(ctx, event); err != nil {
+			cancel(err)
+		}
+		return
+	}
 	mu.RLock()
 	defer mu.RUnlock()
 	if isNoOpService() {
 		return
 	}
 	currentService.Record(prepareEvent(ctx, event, currentActorProvider, currentEventEnricher))
+}
+
+// RecordRequired uses the configured service and the same event preparation as
+// RecordWithContext. A disabled service remains disabled. Existing synchronous
+// services retain their original contract until they implement RequiredService.
+func RecordRequired(ctx context.Context, event AuditEvent) error {
+	mu.RLock()
+	defer mu.RUnlock()
+	if isNoOpService() {
+		return nil
+	}
+	event = prepareEvent(ctx, event, currentActorProvider, currentEventEnricher)
+	if svc, ok := currentService.(RequiredService); ok {
+		if err := svc.RecordRequired(ctx, event); err != nil {
+			return ErrUnavailable
+		}
+	} else {
+		currentService.Record(event)
+	}
+	return nil
 }
 
 // SetAuditService injects a concrete implementation of the AuditService.

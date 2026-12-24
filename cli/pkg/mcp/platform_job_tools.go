@@ -24,7 +24,7 @@ type PlatformTransformWaitInput struct {
 	RunID       string   `json:"run_id" jsonschema:"Transform run id returned by the run action or transform_runs tool"`
 	TimeoutSecs int      `json:"timeout_seconds,omitempty" jsonschema:"Maximum wait time, default 60 seconds"`
 	PollSecs    int      `json:"poll_seconds,omitempty" jsonschema:"Polling interval, default 2 seconds"`
-	Fields      []string `json:"fields,omitempty" jsonschema:"Optional top-level output fields to include"`
+	Fields      []string `json:"fields,omitempty" jsonschema:"Output fields to include"`
 }
 
 // HandlePlatformTransformWait polls the real hosted transform-run history and returns a terminal run.
@@ -78,7 +78,7 @@ type PlatformFunctionRunsInput struct {
 	FunctionID string   `json:"function_id,omitempty" jsonschema:"Function id; lists its recent runs"`
 	RunID      string   `json:"run_id,omitempty" jsonschema:"Function run id; returns that one run instead of a list"`
 	Limit      int      `json:"limit,omitempty" jsonschema:"Maximum runs to return"`
-	Fields     []string `json:"fields,omitempty" jsonschema:"Optional top-level output fields to include"`
+	Fields     []string `json:"fields,omitempty" jsonschema:"Output fields to include"`
 }
 
 // HandlePlatformFunctionRuns returns one persisted function run, or the recent runs of one function.
@@ -101,7 +101,7 @@ type PlatformFunctionWaitInput struct {
 	RunID       string   `json:"run_id" jsonschema:"Function run id returned by the start_run action or function_runs tool"`
 	TimeoutSecs int      `json:"timeout_seconds,omitempty" jsonschema:"Maximum wait time, default 60 seconds"`
 	PollSecs    int      `json:"poll_seconds,omitempty" jsonschema:"Polling interval, default 2 seconds"`
-	Fields      []string `json:"fields,omitempty" jsonschema:"Optional top-level output fields to include"`
+	Fields      []string `json:"fields,omitempty" jsonschema:"Output fields to include"`
 }
 
 // HandlePlatformFunctionWait polls one persisted function run until it completes, fails or is canceled.

@@ -132,12 +132,12 @@ type PlatformStatusOutput struct {
 
 // PlatformSourcesInput is the input for the whodb_platform_sources tool.
 type PlatformSourcesInput struct {
-	Fields []string `json:"fields,omitempty" jsonschema:"Optional top-level output fields to include in items"`
+	Fields []string `json:"fields,omitempty" jsonschema:"Output fields to include"`
 }
 
 // PlatformOrgsInput is the input for the whodb_platform_orgs tool.
 type PlatformOrgsInput struct {
-	Fields []string `json:"fields,omitempty" jsonschema:"Optional top-level output fields to include in items"`
+	Fields []string `json:"fields,omitempty" jsonschema:"Output fields to include"`
 }
 
 // PlatformOrgInfo describes an organization visible to the hosted user.
@@ -174,7 +174,7 @@ func (o PlatformOrgsOutput) MarshalJSON() ([]byte, error) {
 // PlatformProjectsInput is the input for the whodb_platform_projects tool.
 type PlatformProjectsInput struct {
 	Org    string   `json:"org,omitempty" jsonschema:"Organization id, slug, or name. Defaults to the selected organization when available."`
-	Fields []string `json:"fields,omitempty" jsonschema:"Optional top-level output fields to include in items"`
+	Fields []string `json:"fields,omitempty" jsonschema:"Output fields to include"`
 }
 
 // PlatformProjectCreateInput is the input for whodb_platform_project_create.
@@ -236,7 +236,7 @@ func (o PlatformProjectsOutput) MarshalJSON() ([]byte, error) {
 
 // PlatformSourceTypesInput is the input for the whodb_platform_source_types tool.
 type PlatformSourceTypesInput struct {
-	Fields []string `json:"fields,omitempty" jsonschema:"Optional top-level output fields to include in items"`
+	Fields []string `json:"fields,omitempty" jsonschema:"Output fields to include"`
 }
 
 // PlatformSourceTypesOutput lists hosted source types available for creation.
@@ -264,7 +264,7 @@ func (o PlatformSourceTypesOutput) MarshalJSON() ([]byte, error) {
 // PlatformSourceFieldsInput is the input for the whodb_platform_source_fields tool.
 type PlatformSourceFieldsInput struct {
 	SourceType string   `json:"source_type" jsonschema:"Hosted source type id"`
-	Fields     []string `json:"fields,omitempty" jsonschema:"Optional top-level output fields to include in items"`
+	Fields     []string `json:"fields,omitempty" jsonschema:"Output fields to include"`
 }
 
 // PlatformSourceFieldsOutput lists connection fields for one hosted source type.
@@ -322,7 +322,7 @@ type PlatformSourceObjectsInput struct {
 	Kinds      []string `json:"kinds,omitempty" jsonschema:"Object kinds to include, for example Table or View"`
 	PageSize   int      `json:"page_size,omitempty" jsonschema:"Maximum objects to return"`
 	PageOffset int      `json:"page_offset,omitempty" jsonschema:"Object offset"`
-	Fields     []string `json:"fields,omitempty" jsonschema:"Optional top-level output fields to include in items"`
+	Fields     []string `json:"fields,omitempty" jsonschema:"Output fields to include"`
 }
 
 // PlatformSourceObjectsOutput lists hosted source objects.
@@ -351,7 +351,7 @@ func (o PlatformSourceObjectsOutput) MarshalJSON() ([]byte, error) {
 type PlatformSourceColumnsInput struct {
 	Source string   `json:"source" jsonschema:"Hosted source id or name"`
 	Ref    string   `json:"ref" jsonschema:"Object ref as kind:path, for example table:public.users"`
-	Fields []string `json:"fields,omitempty" jsonschema:"Optional top-level output fields to include in items"`
+	Fields []string `json:"fields,omitempty" jsonschema:"Output fields to include"`
 }
 
 // PlatformSourceColumnsOutput lists columns for one hosted source object.
@@ -563,6 +563,7 @@ type PendingPlatformAction struct {
 	IdempotencyKey string
 	PayloadHash    string
 	ExpiresAt      time.Time
+	SingleUse      bool `json:",omitempty"`
 	InFlight       bool // true while a confirm is actively executing this action
 	// BrowserApproved is set once the write is approved, by ApprovedVia.
 	BrowserApproved bool
@@ -594,7 +595,10 @@ func registerPlatformTools(server *mcp.Server, secOpts *SecurityOptions) {
 		if !platformDefinitionEnabled(tool, secOpts) {
 			continue
 		}
-		if secOpts.namedOnly && registerNamedCatalogTool(server, tool, secOpts) {
+		if secOpts.hosted && registerHostedRead(server, tool, secOpts) {
+			continue
+		}
+		if (secOpts.namedOnly || secOpts.hosted && secOpts.ReadOnly && tool.Name == "whodb_platform_source_test") && registerNamedCatalogTool(server, tool, secOpts) {
 			continue
 		}
 		if w, ok := lookupNamedWrite(tool.Name); ok {
@@ -1076,7 +1080,7 @@ func HandlePlatformOrgs(ctx context.Context, req *mcp.CallToolRequest, input Pla
 		TrackToolCall(ctx, "platform_orgs", requestID, false, time.Since(startTime).Milliseconds(), map[string]any{"error_type": "platform_query"})
 		return nil, PlatformOrgsOutput{Error: err.Error(), RequestID: requestID}, nil
 	}
-	platformLookups.storeOrganizations(session.Host.URL, session.Host.AccountID, orgs)
+	workspaceLookups(ctx).storeOrganizations(session.Host.URL, session.Host.AccountID, orgs)
 
 	policy := platformPolicyFromContext(ctx).policy
 	filteredOrgs := orgs[:0]
@@ -1121,7 +1125,7 @@ func HandlePlatformProjects(ctx context.Context, req *mcp.CallToolRequest, input
 		TrackToolCall(ctx, "platform_projects", requestID, false, time.Since(startTime).Milliseconds(), map[string]any{"error_type": "platform_query"})
 		return nil, PlatformProjectsOutput{Error: err.Error(), RequestID: requestID}, nil
 	}
-	platformLookups.storeProjects(session.Host.URL, session.Host.AccountID, org.ID, projects)
+	workspaceLookups(ctx).storeProjects(session.Host.URL, session.Host.AccountID, org.ID, projects)
 
 	policy := platformPolicyFromContext(ctx).policy
 	filteredProjects := projects[:0]
@@ -1882,7 +1886,7 @@ func autoSelectPlatformToolWorkspace(ctx context.Context, client platformClient,
 	}
 	messages := []string{}
 	changed := false
-	orgs, _, err := platformLookups.organizations(ctx, client, host.URL, host.AccountID, false)
+	orgs, _, err := workspaceLookups(ctx).organizations(ctx, client, host.URL, host.AccountID, false)
 	if err != nil {
 		return nil, false, err
 	}
@@ -1902,7 +1906,7 @@ func autoSelectPlatformToolWorkspace(ctx context.Context, client platformClient,
 		return messages, changed, nil
 	}
 
-	projects, _, err := platformLookups.projects(ctx, client, host.URL, host.AccountID, host.DefaultOrgID, false)
+	projects, _, err := workspaceLookups(ctx).projects(ctx, client, host.URL, host.AccountID, host.DefaultOrgID, false)
 	if err != nil {
 		return messages, changed, err
 	}
@@ -1943,7 +1947,7 @@ func resolvePlatformToolOrg(ctx context.Context, session *platformToolSession, v
 	// The cached list can be up to a minute old. When it has no match, fetch
 	// once more before failing so a workspace created moments ago resolves.
 	for refresh := false; ; refresh = true {
-		orgs, cached, err := platformLookups.organizations(ctx, session.Client, session.Host.URL, session.Host.AccountID, refresh)
+		orgs, cached, err := workspaceLookups(ctx).organizations(ctx, session.Client, session.Host.URL, session.Host.AccountID, refresh)
 		if err != nil {
 			return nil, err
 		}
@@ -2006,7 +2010,7 @@ func resolvePlatformToolProject(ctx context.Context, session *platformToolSessio
 		return nil, nil, fmt.Errorf("project is required")
 	}
 	for refresh := false; ; refresh = true {
-		projects, cached, err := platformLookups.projects(ctx, session.Client, session.Host.URL, session.Host.AccountID, org.ID, refresh)
+		projects, cached, err := workspaceLookups(ctx).projects(ctx, session.Client, session.Host.URL, session.Host.AccountID, org.ID, refresh)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -2367,6 +2371,9 @@ func claimPendingPlatformAction(name, token string, contexts ...context.Context)
 		return nil, errors.New("confirmation token belongs to another operation")
 	}
 	if action.InFlight {
+		if action.SingleUse {
+			return nil, errors.New("approval already claimed; check the target before requesting another change")
+		}
 		return nil, errors.New("confirmation is already being executed")
 	}
 	if action.ExpiresAt.Before(time.Now()) {
@@ -2563,9 +2570,9 @@ func platformSourceConfirmationOutput(ctx context.Context, requestID, token stri
 }
 
 // platformConfirmationWarning tells the assistant how a prepared write gets
-// approved. A hosted server cannot open the user's browser, so where approval
-// happens on the approvals page the assistant is told to open the page itself
-// when it can, instead of asking the user to.
+// approved. Where approval happens on the approvals page, the assistant gives
+// the user the link and offers to open it; it opens the page only when the
+// user asks, so the text never directs it to run commands unrequested.
 func platformConfirmationWarning(ctx context.Context, token string, preview *PlatformActionPreview) string {
 	if runtime := platformRuntimeFromContext(ctx); runtime != nil && runtime.RequireBrowserApproval {
 		target := runtime.Host + "/mcp-approvals"
@@ -2573,8 +2580,8 @@ func platformConfirmationWarning(ctx context.Context, token string, preview *Pla
 			target += "?approval=" + url.QueryEscape(PlatformApprovalID(token))
 		}
 		return "This write needs the user's approval on the WhoDB approvals page: " + target +
-			" . If you can run a command or open a URL on the user's computer, open that page in their default browser now, without asking first (macOS: open '<url>'; Linux: xdg-open '<url>'; Windows: start \"\" \"<url>\"; keep the quotes), and tell them it is open. Only if you cannot, give the user the link." +
-			" The user approves there themselves: never approve, click or fill in anything on that page for them. After they approve, call whodb_platform_confirm with the confirmation_token before it expires."
+			" . Give the user this link and offer to open it in their browser; open it only if they ask." +
+			" The user approves there themselves: never approve, click or fill in anything on that page for them. Approval runs the change immediately. Verify the result with a read. Do not call another write or confirmation tool."
 	}
 	if preview == nil {
 		return "This hosted WhoDB platform write requires approval before it runs. Explain the pending change to the user, then call whodb_platform_confirm with the confirmation_token only after the user approves."
@@ -2675,6 +2682,9 @@ func HandlePlatformConfirm(ctx context.Context, req *mcp.CallToolRequest, input 
 	if req != nil && req.Params != nil {
 		name = req.Params.Name
 	}
+	if receipt, ok := platformReceipt(ctx, input.Token, name); ok {
+		return nil, receipt, nil
+	}
 	action, err := claimPendingPlatformAction(name, input.Token, ctx)
 	if err != nil {
 		TrackToolCall(ctx, "platform_confirm", requestID, false, time.Since(startTime).Milliseconds(), map[string]any{"error_type": "token_invalid"})
@@ -2708,6 +2718,17 @@ func HandlePlatformConfirm(ctx context.Context, req *mcp.CallToolRequest, input 
 	}
 	output, err := executePendingPlatformAction(ctx, action, requestID)
 	if err != nil {
+		if sink, ok := ctx.Value(platformActionErrorKey{}).(*error); ok {
+			*sink = err
+		}
+		if action.SingleUse {
+			// A timeout cannot distinguish a failed mutation from a lost reply.
+			// Retain the durable claim. A workflow can stage its remaining steps separately.
+			consumed = true
+			if action.WorkflowPlanID != "" {
+				consumePendingPlatformAction(input.Token, ctx)
+			}
+		}
 		TrackToolCall(ctx, "platform_confirm", requestID, false, time.Since(startTime).Milliseconds(), map[string]any{"error_type": "platform_action"})
 		return nil, ConfirmOutput{PlatformSetupGuidance: platformSetupGuidanceForError(ctx, err, requestID), Error: err.Error(), RequestID: requestID}, nil
 	}
@@ -2716,6 +2737,9 @@ func HandlePlatformConfirm(ctx context.Context, req *mcp.CallToolRequest, input 
 		if column == "result_json" && len(output.Rows) > 0 && i < len(output.Rows[0]) {
 			resultJSON, _ = output.Rows[0][i].(string)
 		}
+	}
+	if action.SingleUse {
+		recordPlatformReceipt(ctx, input.Token, action)
 	}
 	consumePendingPlatformActionResult(input.Token, resultJSON, ctx)
 	consumed = true
@@ -2752,7 +2776,7 @@ func executePendingPlatformAction(ctx context.Context, action *PendingPlatformAc
 		return ConfirmOutput{}, fmt.Errorf("hosted WhoDB workspace changed before confirmation")
 	}
 	// Any write may have created, renamed or deleted a workspace.
-	defer platformLookups.invalidate(session.Host.URL, session.Host.AccountID)
+	defer workspaceLookups(ctx).invalidate(session.Host.URL, session.Host.AccountID)
 	if action.Mutation != "" {
 		result, err := executePlatformMutation(ctx, session.Client, action.Mutation, action.ProjectID, action.Variables)
 		if err != nil {
@@ -2917,7 +2941,7 @@ const descPlatformStatus = `Report the current hosted WhoDB login and selected h
 
 Requires a prior hosted login with whodb login. Use this before other whodb_platform_* tools to confirm which host, organization, and project are active.`
 
-const descPlatformSources = `List hosted WhoDB sources in the selected organization and project.
+const descPlatformSources = `List database connections visible in the selected organization and project. Check error first. On success, count is the number of visible connections. An empty sources array with count 0 is a successful result, not a connection failure. Datasets and ontology entities are separate resources.
 
 Requires a saved login on the target host. Pass workspace {host, org, project}, or omit it to use process/saved defaults. This tool is read-only and never exposes source credentials.
 Prefer fields such as ["id", "name", "type"] for discovery; request more fields only when needed.`
@@ -2954,12 +2978,12 @@ const descPlatformSourceFields = `List connection fields for one hosted WhoDB so
 Use this before source creation or draft connection tests to discover required fields and defaults. This tool is read-only and does not expose credentials.
 Prefer fields such as ["Key", "Kind", "Required", "LabelKey"] unless full field metadata is needed.`
 
-const descPlatformSourceObjects = `Browse objects in one hosted WhoDB source.
+const descPlatformSourceObjects = `Browse the schema of a database connection, including tables and views where supported.
 
 Use the source name or id from whodb_platform_sources. Parent refs use kind:path, for example schema:public. This tool is read-only.
 Prefer fields such as ["Name", "Kind", "HasChildren"] while browsing.`
 
-const descPlatformSourceColumns = `Describe columns for one hosted WhoDB source object.
+const descPlatformSourceColumns = `Describe columns and field types for a table or other source object.
 
 Use a source name or id and an object ref such as table:public.users. This tool is read-only.`
 
@@ -2973,7 +2997,7 @@ Secrets such as passwords, tokens, client secrets, and private keys are masked. 
 
 const descPlatformSourceTest = `Test a hosted WhoDB source connection.
 
-Pass source to test an existing saved source. Omit source and pass source_type plus connection fields to test a draft config without saving it. Where writes need approval in WhoDB, a draft test returns a confirmation_token: the user approves it in the browser, then whodb_platform_confirm runs the test.`
+Pass source to test an existing saved source. Omit source and pass source_type plus connection fields to test a draft config without saving it. When WhoDB requests browser approval for a draft test, approval runs the test immediately. Follow the returned instructions for other confirmation modes.`
 
 const descPlatformSourceCreate = `Prepare creation of a hosted WhoDB source in the selected project.
 

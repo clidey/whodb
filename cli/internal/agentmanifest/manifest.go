@@ -340,7 +340,7 @@ func buildMCPTools() []MCPTool {
 		{Name: "whodb_platform_change_impact", Description: "Analyze direct graph impact for a planned hosted resource change without mutating state.", ReadOnly: true},
 		{Name: "whodb_platform_write_plan", Description: "Validate and preview a hosted platform write without executing it or creating a confirmation token.", ReadOnly: true},
 		{Name: "whodb_platform_resolve_resource", Description: "Resolve a hosted resource name or id to an exact resource in the selected project.", ReadOnly: true},
-		{Name: "whodb_platform_sources", Description: "List hosted WhoDB sources in the selected project in default platform MCP mode; accepts fields for projection.", ReadOnly: true},
+		{Name: "whodb_platform_sources", Description: "List visible database connections in the selected project. Accepts fields for projection. On success, count 0 means no visible connections.", ReadOnly: true},
 		{Name: "whodb_platform_source_types", Description: "List hosted source types available for creation in default platform MCP mode; accepts fields for projection.", ReadOnly: true},
 		{Name: "whodb_platform_source_fields", Description: "List connection fields for one hosted source type in default platform MCP mode; accepts fields for projection.", ReadOnly: true},
 		{Name: "whodb_platform_source_objects", Description: "Browse hosted source objects in default platform MCP mode; accepts fields for projection.", ReadOnly: true},

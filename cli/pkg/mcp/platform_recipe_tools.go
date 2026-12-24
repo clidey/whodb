@@ -16,7 +16,7 @@ import (
 // PlatformWorkflowRecipeInput requests a goal-oriented platform workflow recipe.
 type PlatformWorkflowRecipeInput struct {
 	Goal   string   `json:"goal" jsonschema:"Desired end-to-end platform outcome, for example set up ETL or create an ontology"`
-	Fields []string `json:"fields,omitempty" jsonschema:"Optional top-level output fields to include"`
+	Fields []string `json:"fields,omitempty" jsonschema:"Output fields to include"`
 }
 
 // PlatformWorkflowRecipeOutput describes a safe, ordered workflow without executing writes.
@@ -71,8 +71,8 @@ func recipeForGoal(goal string) PlatformWorkflowRecipeOutput {
 		recipe.Steps = []PlatformRecipeStep{
 			{Order: 1, Name: "inspect", Objective: "Understand available sources, files, datasets, and runtime readiness.", ReadTools: []string{"whodb_platform_workspace_map", "whodb_platform_file_inspect", "whodb_platform_runtime_readiness"}},
 			{Order: 2, Name: "persist", Objective: "Create or promote the input dataset only after inspecting its schema.", WriteTools: []string{"whodb_platform_create_dataset", "whodb_platform_promote_file_to_dataset"}, VerifyTools: []string{"whodb_platform_dataset", "whodb_platform_dataset_rows"}},
-			{Order: 3, Name: "transform", Objective: "Create or update the transform and review its impact before writing.", ReadTools: []string{"whodb_platform_write_plan", "whodb_platform_change_impact"}, WriteTools: []string{"whodb_platform_create", "whodb_platform_update"}},
-			{Order: 4, Name: "run", Objective: "Run the transform and wait for the real transform run to reach a terminal state.", WriteTools: []string{"whodb_platform_action"}, VerifyTools: []string{"whodb_platform_transform_wait", "whodb_platform_transform_runs"}},
+			{Order: 3, Name: "transform", Objective: "Create or update the transform and review its impact before writing.", ReadTools: []string{"whodb_platform_write_plan", "whodb_platform_change_impact"}, WriteTools: []string{"whodb_platform_create_transform", "whodb_platform_update_transform"}},
+			{Order: 4, Name: "run", Objective: "Run the transform and wait for the real transform run to reach a terminal state.", WriteTools: []string{"whodb_platform_run_transform"}, VerifyTools: []string{"whodb_platform_transform_wait", "whodb_platform_transform_runs"}},
 		}
 		recipe.VerifyWith = []string{"whodb_platform_workspace_summary", "whodb_platform_resource_graph", "whodb_platform_dataset_rows"}
 	case strings.Contains(lower, "ontology") || strings.Contains(lower, "data model") || strings.Contains(lower, "object type"):
@@ -80,7 +80,7 @@ func recipeForGoal(goal string) PlatformWorkflowRecipeOutput {
 		recipe.Description = "Inspect source constraints, define ontology types and links, then verify the model against real rows."
 		recipe.Steps = []PlatformRecipeStep{
 			{Order: 1, Name: "inspect", Objective: "Find the source object and inspect columns, keys, and sample rows.", ReadTools: []string{"whodb_platform_workspace_summary", "whodb_platform_source_constraints", "whodb_platform_source_content"}},
-			{Order: 2, Name: "model", Objective: "Create or update ontology types and relationships through the confirmation flow.", ReadTools: []string{"whodb_platform_write_plan", "whodb_platform_change_impact"}, WriteTools: []string{"whodb_platform_create", "whodb_platform_update"}},
+			{Order: 2, Name: "model", Objective: "Create or update ontology types and relationships through the confirmation flow.", ReadTools: []string{"whodb_platform_write_plan", "whodb_platform_change_impact"}, WriteTools: []string{"whodb_platform_create_ontology", "whodb_platform_update_ontology"}},
 			{Order: 3, Name: "verify", Objective: "Read the ontology and inspect representative rows and links.", VerifyTools: []string{"whodb_platform_ontology", "whodb_platform_ontology_rows", "whodb_platform_resource_graph"}},
 		}
 		recipe.VerifyWith = []string{"whodb_platform_ontology", "whodb_platform_ontology_rows", "whodb_platform_resource_graph"}
@@ -90,9 +90,9 @@ func recipeForGoal(goal string) PlatformWorkflowRecipeOutput {
 		recipe.Steps = []PlatformRecipeStep{
 			{Order: 1, Name: "scope", Objective: "Identify users, jobs, ontologies, functions, and real sample data before planning pages and interactions.", ReadTools: []string{"whodb_platform_workspace_summary", "whodb_platform_ontology_describe", "whodb_platform_ontology_rows", "whodb_platform_functions", "whodb_platform_runtime_readiness"}},
 			{Order: 2, Name: "design", Objective: "Choose a brief-specific visual direction, type hierarchy, color tokens, layout, and primary-screen focal point; review the plan for generic defaults.", ReadTools: []string{"whodb_platform_apps", "whodb_platform_app_view", "whodb_platform_app_screenshot"}},
-			{Order: 3, Name: "build", Objective: "Plan page, state, and event flows; look up exact component and SDK capabilities, then create or update the app's editable draft files.", ReadTools: []string{"whodb_platform_apps", "whodb_platform_app", "whodb_platform_app_files", "whodb_platform_app_components", "whodb_platform_app_component", "whodb_platform_app_sdks", "whodb_platform_app_sdk", "whodb_platform_write_plan", "whodb_platform_change_impact"}, WriteTools: []string{"whodb_platform_create", "whodb_platform_update", "whodb_platform_action"}, Notes: []string{"With filesystem access, use whodb apps init --from, apps check, and apps publish --draft for the version-controlled path."}},
+			{Order: 3, Name: "build", Objective: "Plan page, state, and event flows; look up exact component and SDK capabilities, then create or update the app's editable draft files.", ReadTools: []string{"whodb_platform_apps", "whodb_platform_app", "whodb_platform_app_files", "whodb_platform_app_components", "whodb_platform_app_component", "whodb_platform_app_sdks", "whodb_platform_app_sdk", "whodb_platform_write_plan", "whodb_platform_change_impact"}, WriteTools: []string{"whodb_platform_create_app", "whodb_platform_update_app", "whodb_platform_upsert_file_app"}, Notes: []string{"With filesystem access, use whodb apps init --from, apps check, and apps publish --draft for the version-controlled path."}},
 			{Order: 4, Name: "verify", Objective: "Audit event wiring, exercise each promised interaction, critique desktop/mobile/tablet screenshots and diagnostics, make targeted revisions, then read back the draft files.", VerifyTools: []string{"whodb_platform_app_view", "whodb_platform_app_files", "whodb_platform_app_logic_graph", "whodb_platform_app_screenshot", "whodb_platform_resource_graph"}, Notes: []string{"With filesystem access, use whodb apps verify for local-file screenshots and a handler-to-bridge flow trace.", "On long desktop pages, scroll the main pane and confirm the sidebar stays visible; a full-height root without a main scroll container commonly makes the sidebar scroll away.", "For local CLI function tests, use a workspace where execution is permitted: --allow-writes=false blocks every ctx.whodb.call(), including reporting functions."}},
-			{Order: 5, Name: "promote", Objective: "Review the exact draft and promote only after the workflow passes verification.", ReadTools: []string{"whodb_platform_write_plan"}, WriteTools: []string{"whodb_platform_action"}, VerifyTools: []string{"whodb_platform_object_versions", "whodb_platform_active_version"}},
+			{Order: 5, Name: "promote", Objective: "Review the exact draft and promote only after the workflow passes verification.", ReadTools: []string{"whodb_platform_write_plan"}, WriteTools: []string{"whodb_platform_promote_object"}, VerifyTools: []string{"whodb_platform_object_versions", "whodb_platform_active_version"}},
 		}
 		recipe.VerifyWith = []string{"whodb_platform_app_view", "whodb_platform_app_screenshot", "whodb_platform_object_versions"}
 	default:

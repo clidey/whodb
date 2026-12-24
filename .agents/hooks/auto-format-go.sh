@@ -36,9 +36,11 @@ done
 # The config loads the gounslop module plugin, which only the custom binary that
 # core/lint.sh builds can run. Skip until it exists rather than stall the edit
 # on a build.
-lint_bin="${TMPDIR:-/tmp}/whodb-custom-gcl"
 core_dir="$(cd "$repo_root/core" 2>/dev/null && pwd -P)" || exit 0
+lint_bin="$("$core_dir/lint.sh" --binary-path 2>/dev/null)" || exit 0
 [[ -x "$lint_bin" ]] || exit 0
+# Only a binary this user owns and no one else can write (see core/lint.sh).
+[[ -O "$lint_bin" && -z "$(find "$lint_bin" -prune \( -perm -020 -o -perm -002 \))" ]] || exit 0
 
 packages=()
 for go_file in "${go_files[@]}"; do

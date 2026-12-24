@@ -506,7 +506,7 @@ func TestHandlePlatformNextActionsSuggestsWorkspaceFlow(t *testing.T) {
 	if !hasPlatformNextActionTool(next.Actions, "whodb_platform_source_objects") {
 		t.Fatalf("actions = %#v, want source inspection suggestion", next.Actions)
 	}
-	if !hasPlatformNextActionTool(next.Actions, "whodb_platform_action") {
+	if !hasPlatformNextActionTool(next.Actions, "whodb_platform_deploy_function") {
 		t.Fatalf("actions = %#v, want deploy/run-aware write suggestion", next.Actions)
 	}
 }

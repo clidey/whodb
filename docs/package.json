@@ -10,7 +10,7 @@
     "preview": "dory preview"
   },
   "devDependencies": {
-    "@clidey/dory": "1.20.0"
+    "@clidey/dory": "1.24.0"
   },
-  "packageManager": "pnpm@12.26.0"
+  "packageManager": "pnpm@12.30.1"
 }

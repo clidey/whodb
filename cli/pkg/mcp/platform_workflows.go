@@ -821,7 +821,7 @@ func handlePlatformWorkflowApply(ctx context.Context, req *mcp.CallToolRequest, 
 		return nil, output, err
 	}
 	token, expiresAt := storePendingPlatformAction(action, ctx)
-	return nil, PlatformWorkflowOutput{ConfirmationRequired: true, ConfirmationToken: token, ConfirmationExpiry: expiresAt.UTC().Format(time.RFC3339), Status: "confirmation_required", Plan: workflowOutputPlan(*plan), Message: "Workflow requires user approval. Call whodb_platform_confirm with confirmation_token after the user approves.", RequestID: requestID}, nil
+	return nil, PlatformWorkflowOutput{ConfirmationRequired: true, ConfirmationToken: token, ConfirmationExpiry: expiresAt.UTC().Format(time.RFC3339), Status: "confirmation_required", Plan: workflowOutputPlan(*plan), Message: platformConfirmationWarning(ctx, token, action.Preview()), RequestID: requestID}, nil
 }
 
 func executePlatformWorkflow(ctx context.Context, session *platformToolSession, planID, approvedHash, requestID string) (ConfirmOutput, error) {

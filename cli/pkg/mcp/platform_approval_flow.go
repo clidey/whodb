@@ -211,22 +211,6 @@ func platformLinkRequest(approvals *PlatformApprovals, action *PendingPlatformAc
 	}
 }
 
-// platformContinueRequest asks the user to come back once they have approved
-// in the browser. The answer approves nothing: the browser approval is checked.
-func platformContinueRequest(token string) *mcp.CallToolResult {
-	return &mcp.CallToolResult{
-		InputRequests: mcp.InputRequestMap{"continue": &mcp.ElicitParams{
-			Mode:    "form",
-			Message: "Approve the write on the WhoDB approvals page, then continue here. Continuing does not approve it.",
-			RequestedSchema: map[string]any{
-				"type":       "object",
-				"properties": map[string]any{"approved": map[string]any{"type": "boolean", "title": "I approved it in the browser", "default": false}},
-			},
-		}},
-		RequestState: approvalStatePrefix + token,
-	}
-}
-
 // maxDialogMessage keeps the dialog readable; the browser page shows everything.
 const maxDialogMessage = 4000
 
@@ -264,6 +248,9 @@ func platformApprovalAnswer(ctx context.Context, req *mcp.CallToolRequest) (hand
 	token := strings.TrimPrefix(req.Params.RequestState, approvalStatePrefix)
 	action := pendingOwnedAction(ctx, token)
 	if action == nil {
+		if receipt, ok := platformReceipt(ctx, token, req.Params.Name); ok {
+			return true, nil, receipt, nil
+		}
 		return true, nil, ConfirmOutput{Error: "this write is no longer pending: it expired, was rejected or withdrawn, or already ran"}, nil
 	}
 	if ((action.ApprovalTool != "" || platformPolicyFromContext(ctx).namedOnly) && req.Params.Name != action.ApprovalTool) || !matchesNamedWrite(req.Params.Name, action) {
@@ -291,6 +278,7 @@ func platformApprovalAnswer(ctx context.Context, req *mcp.CallToolRequest) (hand
 			if allowed {
 				action.BrowserApproved = true
 				action.ApprovedVia = PlatformApprovalDialog
+				action.SingleUse = state.Checkpoint != nil
 			}
 			state.mu.Unlock()
 			if !allowed {
@@ -304,22 +292,12 @@ func platformApprovalAnswer(ctx context.Context, req *mcp.CallToolRequest) (hand
 			return true, nil, ConfirmOutput{Message: "The user rejected this write. Nothing was changed."}, nil
 		}
 	}
-	// After the page opens, the user is asked once to continue. A second
-	// answer without a browser approval ends the call: the write stays pending
-	// and the assistant can confirm it later.
-	if answer, ok := req.Params.InputResponses["open"].(*mcp.ElicitResult); ok && answer.Action == "accept" {
-		return true, platformContinueRequest(token), nil, nil
-	}
+	// Opening the page is not consent. The browser owns execution.
 	return true, nil, platformPendingNotice(ctx, token, action), nil
 }
 
-// platformPendingNotice tells the assistant the write is still waiting, so it
-// can confirm after the user approves on the page.
 func platformPendingNotice(ctx context.Context, token string, action *PendingPlatformAction) ConfirmOutput {
-	if platformPolicyFromContext(ctx).namedOnly {
-		return ConfirmOutput{Message: fmt.Sprintf("After the user approves %q in WhoDB, call %s with confirmation_token %s.", action.Summary, action.ApprovalTool, token)}
-	}
-	return ConfirmOutput{Message: fmt.Sprintf("The write %q is still waiting for approval on the WhoDB approvals page. After the user approves it there, call whodb_platform_confirm with token %s.", action.Summary, token)}
+	return ConfirmOutput{Message: fmt.Sprintf("The write %q is still waiting for approval. %s", action.Summary, platformConfirmationWarning(ctx, token, action.Preview()))}
 }
 
 // platformApprovalOutput places an approval answer under the "approval" field

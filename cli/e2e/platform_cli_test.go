@@ -526,11 +526,12 @@ func TestPlatformCLI_ResourceLifecycleAndCapabilities(t *testing.T) {
 	}, baseArgs...)...)
 	var version2 platform.ObjectVersion
 	decodeEnvelopeData(t, promotedV2, &version2)
-	if version2.Version != 2 || version2.ObjectID != functionID {
-		t.Fatalf("promote v2 = %#v, want version 2 for %q", version2, functionID)
+	// Draft edits can create restore points between promotions.
+	if version2.Version <= version1.Version || version2.ObjectID != functionID {
+		t.Fatalf("promote v2 = %#v, want a newer promotion for %q", version2, functionID)
 	}
 	versions = runJSONCommand[[]platform.ObjectVersion](t, "functions", "versions", functionName, "--host", host, "--format", "json", "--quiet")
-	requireFunctionVersions(t, versions, 1, 2)
+	requireFunctionVersions(t, versions, version1.Version, version2.Version)
 	_ = runMutationID(t, append([]string{
 		"functions", "update", functionName,
 		"--description", "temporary draft",
@@ -545,7 +546,7 @@ func TestPlatformCLI_ResourceLifecycleAndCapabilities(t *testing.T) {
 	}
 	restoredDraft := runEnvelope(t, append([]string{
 		"functions", "restore-draft", functionName,
-		"--version", "2",
+		"--version", fmt.Sprint(version2.Version),
 	}, baseArgs...)...)
 	decodeEnvelopeData(t, restoredDraft, &fn)
 	if fn.Description != "updated" {

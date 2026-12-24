@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -28,10 +29,11 @@ func runtimeTestClient(t *testing.T, server *mcp.Server) *mcp.ClientSession {
 	return cs
 }
 
-func TestEmbeddedPlatformCatalogMatchesCLI(t *testing.T) {
+func TestHostedCatalogSharesUnchangedCLIContracts(t *testing.T) {
 	for _, readOnly := range []bool{false, true} {
 		cli := runtimeTestClient(t, NewServer(&ServerOptions{PlatformEnabled: true, ReadOnly: readOnly, ConfirmWrites: true, MaxRows: 100, DisabledTools: []string{"whodb_platform_app_screenshot", "whodb_platform_session_use", "whodb_platform_session_clear"}}))
 		embedded := runtimeTestClient(t, NewPlatformServer(readOnly, "runtime-test"))
+		embeddedSession := embedded
 		catalog := func(client *mcp.ClientSession) map[string]string {
 			out := map[string]string{}
 			for tool, err := range client.Tools(t.Context(), nil) {
@@ -41,8 +43,27 @@ func TestEmbeddedPlatformCatalogMatchesCLI(t *testing.T) {
 				if !strings.HasPrefix(tool.Name, "whodb_platform_") {
 					continue
 				}
+				// Hosted read-only guidance omits instructions for unavailable writes.
+				if readOnly && slices.Contains(strings.Fields("source_types transform_wait ontology_action_preview file_inspect ontology_embedding_jobs ontology_similar bundle_import_plan"), strings.TrimPrefix(tool.Name, "whodb_platform_")) {
+					tool.Description = ""
+				}
 				data, err := json.Marshal(tool)
 				if err != nil {
+					t.Fatal(err)
+				}
+				// Only the workspace selector differs: hosted servers serve
+				// their own host and explain the selector in their instructions.
+				var listed map[string]any
+				if err := json.Unmarshal(data, &listed); err != nil {
+					t.Fatal(err)
+				}
+				workspace := listed["inputSchema"].(map[string]any)["properties"].(map[string]any)["workspace"].(map[string]any)
+				_, hasHost := workspace["properties"].(map[string]any)["host"]
+				if hasHost == (client == embeddedSession) {
+					t.Errorf("%s: workspace host listed=%v on the wrong server", tool.Name, hasHost)
+				}
+				delete(listed["inputSchema"].(map[string]any)["properties"].(map[string]any), "workspace")
+				if data, err = json.Marshal(listed); err != nil {
 					t.Fatal(err)
 				}
 				out[tool.Name] = string(data)
@@ -50,10 +71,30 @@ func TestEmbeddedPlatformCatalogMatchesCLI(t *testing.T) {
 			return out
 		}
 		a, b := catalog(cli), catalog(embedded)
-		if !reflect.DeepEqual(a, b) {
-			t.Fatalf("catalog drift: CLI=%d embedded=%d readOnly=%v", len(a), len(b), readOnly)
+		for _, name := range strings.Fields("hosts workspace_resolve gap_analysis next_actions app_component app_sdk app_page_files app_version_view transform_run edge_run active_version ontology_fast_lookup_suggestions shared_by_me shared_with_me create update delete restore action") {
+			key := "whodb_platform_" + name
+			if _, ok := b[key]; ok {
+				t.Errorf("retired hosted tool %s", key)
+			}
+			delete(a, key)
 		}
-		t.Logf("readOnly=%v: %d identical platform tools", readOnly, len(a))
+		// Hosted selectors share handlers with the corresponding stdio tools.
+		for _, name := range strings.Fields("app_views status setup_status workspace_summary app_components app_sdks app_files app_view transform_runs edge_runs object_versions ontology_fast_lookups source_test") {
+			key := "whodb_platform_" + name
+			if a[key] == "" || b[key] == "" {
+				t.Errorf("missing shared operation %s", name)
+			}
+			delete(a, key)
+			delete(b, key)
+		}
+		if b["whodb_platform_resource_shares"] == "" {
+			t.Fatal("missing consolidated shares")
+		}
+		delete(b, "whodb_platform_resource_shares")
+		if !reflect.DeepEqual(a, b) {
+			t.Fatalf("unrelated catalog drift: CLI=%d embedded=%d readOnly=%v", len(a), len(b), readOnly)
+		}
+		t.Logf("readOnly=%v: %d identical contracts", readOnly, len(a))
 	}
 }
 

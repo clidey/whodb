@@ -36,14 +36,15 @@ func buildPlatformAppWorkflow() platformAppWorkflow {
 		},
 		HostedMCP: []string{
 			"Use whodb_platform_workspace_summary, whodb_platform_ontology_describe, whodb_platform_ontology_rows, whodb_platform_functions, and whodb_platform_runtime_readiness to discover real resources.",
-			"Call whodb_platform_app_components and whodb_platform_app_component before using unfamiliar components; call whodb_platform_app_sdks and whodb_platform_app_sdk before writing app data or function integrations.",
+			"Use whodb_platform_app_components and whodb_platform_app_sdks to list categories. Supply name to inspect a category.",
 			"Use whodb_platform_apps and whodb_platform_app_files to inspect an existing draft. Read whodb://platform/schema for exact app create, update, file action, and promotion payloads.",
 			"Use whodb_platform_app_logic_graph to inspect event-to-script and cross-page flows or find broken wiring before editing and after publishing a draft.",
 			"Batch related writes with whodb_platform_workflow_plan and whodb_platform_workflow_apply. Set target_from_step on file writes to the app creation step. To publish in the same review, use action:promote:object with objectType app and an objectId of {\"$step_id\":\"create-app\"}.",
-			"Use whodb_platform_app_view and whodb_platform_app_screenshot to inspect rendered hosted pages at desktop, mobile, and tablet viewports. Request trace=true when the hosted runtime supports tracing.",
+			"List pages with whodb_platform_app_views and inspect one with whodb_platform_app_view. Verify rendering separately in a browser.",
 			"Read back files and promoted versions after writes; do not claim a flow works from file content alone.",
 		},
 		LocalCLI: []string{
+			"With the local MCP server, whodb_platform_app_screenshot can capture a hosted page.",
 			"With local filesystem and CLI access, run whodb apps init ./my-app --from <app-id-or-name> to start from an existing app, or whodb apps init ./my-app --name <name> for a starter.",
 			"Edit the files in version control, then run whodb apps check ./my-app.",
 			"Run whodb apps publish ./my-app --draft to create or sync the hosted draft and its resource bindings before preview.",
@@ -62,7 +63,7 @@ func buildPlatformAppWorkflow() platformAppWorkflow {
 		Limits: []string{
 			"Hosted MCP can inspect and edit hosted app files, but it cannot read or write a local version-controlled folder without separate filesystem access.",
 			"MCP read-only mode and apps dev --allow-writes=false are separate controls. The latter blocks all preview function calls; a reporting function can still have side effects, so the CLI cannot infer that it is safe from its name.",
-			"The hosted screenshot tool captures hosted files and can request a trace from compatible runtimes; the local CLI verify command captures local file overrides and returns a trace.",
+			"Capture screenshots with a local browser or CLI.",
 			"MCP currently exposes file-level app editing, component/SDK references, and the in-app builder's logic audit, but not its surgical node-editing tools.",
 		},
 	}

@@ -356,6 +356,13 @@ func TestHandlePlatformDoctorIncludesSetupGuidanceOnSessionError(t *testing.T) {
 	}
 }
 
+func TestPlatformSourcesEmptyResult(t *testing.T) {
+	body, err := json.Marshal(PlatformSourcesOutput{})
+	if err != nil || !strings.Contains(string(body), `"sources":[]`) || !strings.Contains(string(body), `"count":0`) || strings.Contains(string(body), `"error"`) {
+		t.Fatalf("empty source listing: %s %v", body, err)
+	}
+}
+
 func TestHandlePlatformSourcesUsesSelectedWorkspace(t *testing.T) {
 	client := &fakePlatformClient{}
 	withPlatformSessionLoader(t, func(context.Context) (*platformToolSession, error) {

@@ -214,7 +214,7 @@ services:
 
   # todo: this version is old, need to look into upgrading to a newer
   e2e_elasticsearch:
-    image: elasticsearch:9.5.5
+    image: elasticsearch:9.5.7
     container_name: e2e_elasticsearch
     platform: linux/amd64
     environment:
@@ -789,7 +789,7 @@ services:
   # SSL-enabled Elasticsearch for SSL E2E tests
   e2e_elasticsearch_ssl:
     profiles: ["ssl"]
-    image: elasticsearch:9.5.5
+    image: elasticsearch:9.5.7
     container_name: e2e_elasticsearch_ssl
     platform: linux/amd64
     environment:
@@ -843,7 +843,7 @@ services:
   # Matches the manual setup in docs/read-only-execution.md.
   readguard_clickhouse:
     profiles: ["readguard"]
-    image: clickhouse/clickhouse-server:25.5
+    image: clickhouse/clickhouse-server:26.7
     ports:
       - "127.0.0.1:59009:9000"
     environment:

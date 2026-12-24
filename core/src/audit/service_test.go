@@ -2,6 +2,7 @@ package audit
 
 import (
 	"context"
+	"errors"
 	"testing"
 )
 
@@ -84,5 +85,47 @@ func TestRecordWithContextSkipsPreparationWithoutService(t *testing.T) {
 	}
 	if service.event.ID == "" {
 		t.Fatal("expected the recorded event to be prepared")
+	}
+}
+
+type fallibleService struct {
+	testAuditService
+	fail bool
+}
+
+func (s *fallibleService) RecordRequired(_ context.Context, event AuditEvent) error {
+	if s.fail {
+		return errors.New("private storage details")
+	}
+	s.event = event
+	return nil
+}
+
+func TestRequiredAuditFailureBoundary(t *testing.T) {
+	sink := &fallibleService{fail: true}
+	SetAuditService(sink)
+	t.Cleanup(func() { SetAuditService(nil) })
+	ctx, cancel := WithFailureBoundary(t.Context())
+	defer cancel()
+	event := AuditEvent{Action: "query.execute"}
+	if err := RecordRequired(t.Context(), event); !errors.Is(err, ErrUnavailable) {
+		t.Fatal(err)
+	}
+	RecordWithContext(ctx, event)
+	if !errors.Is(context.Cause(ctx), ErrUnavailable) || t.Context().Err() != nil {
+		t.Fatal("failed to isolate a nested write")
+	}
+	sink.fail = false
+	if err := RecordRequired(t.Context(), event); err != nil || sink.event.ID == "" || sink.event.Action != event.Action {
+		t.Fatal("lost preparation or service did not recover")
+	}
+	legacy := &testAuditService{}
+	SetAuditService(legacy)
+	if err := RecordRequired(t.Context(), event); err != nil || legacy.event.ID == "" {
+		t.Fatal("legacy service skipped")
+	}
+	SetAuditService(nil)
+	if err := RecordRequired(t.Context(), event); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -253,7 +253,7 @@ var PayloadShapes = map[string]PayloadShape{
 		Examples: []string{`{"description":"Customer import","schemaMode":"manual"}`},
 	},
 	"create:ontology": {
-		Key: "create:ontology", Resource: "ontology", Action: "create", Description: "Create an ontology. projectId is injected from the selected workspace. Property defaults match the platform: normal visibility, false searchable/sortable/edit-only flags; primary-key and link foreign-key properties are searchable and sortable. Operational ontologies store a property whose column is \"id\" as a UUID; give it another columnName (for example \"source_id\") to keep non-UUID keys.",
+		Key: "create:ontology", Resource: "ontology", Action: "create", Description: "Create an ontology entity definition with properties and labels. projectId is injected from the selected workspace. Property defaults match the platform: normal visibility, false searchable/sortable/edit-only flags; primary-key and link foreign-key properties are searchable and sortable. Operational ontologies store a property whose column is \"id\" as a UUID; give it another columnName (for example \"source_id\") to keep non-UUID keys.",
 		Fields: []PayloadField{
 			{Name: "apiName", Type: "string", Required: true, Description: "Stable ontology API name"},
 			{Name: "displayName", Type: "string", Required: true, Description: "Ontology display name"},
@@ -274,7 +274,7 @@ var PayloadShapes = map[string]PayloadShape{
 		Examples: []string{`{"apiName":"customer","displayName":"Customer","pluralDisplayName":"Customers","description":"","primaryKey":"id","tableName":"customers","storageMode":"operational","icon":"table","color":"#3366ff","properties":[{"apiName":"id","displayName":"ID","description":"","columnName":"id","dataType":"String","isRequired":true,"visibility":"normal","isSearchable":true,"isSortable":true,"isEditOnly":false}],"links":[]}`},
 	},
 	"update:ontology": {
-		Key: "update:ontology", Resource: "ontology", Action: "update", Description: "Replace an ontology definition. id and projectId are injected. Every field below except sourceId and schemaName is sent as a whole, so read the ontology first and send it back with your changes. apiName and storageMode cannot change.",
+		Key: "update:ontology", Resource: "ontology", Action: "update", Description: "Replace an ontology entity definition, including labels, properties and links. id and projectId are injected. Every field below except sourceId and schemaName is sent as a whole, so read the ontology first and send it back with your changes. apiName and storageMode cannot change.",
 		Fields: []PayloadField{
 			{Name: "displayName", Type: "string", Required: true, Description: "Ontology display name"},
 			{Name: "pluralDisplayName", Type: "string", Required: true, Description: "Plural display name"},
