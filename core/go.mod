@@ -24,9 +24,9 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/opensearch v1.92.1
 	github.com/aws/aws-sdk-go-v2/service/rds v1.139.0
 	github.com/aws/aws-sdk-go-v2/service/sts v1.57.1
-	github.com/aws/smithy-go v1.31.0
+	github.com/aws/smithy-go v1.31.1
 	github.com/boundaryml/baml v0.226.3
-	github.com/brianvoe/gofakeit/v7 v7.18.12
+	github.com/brianvoe/gofakeit/v7 v7.19.0
 	github.com/deckarep/golang-set/v3 v3.0.0
 	github.com/dromara/carbon/v2 v2.7.2
 	github.com/duckdb/duckdb-go/v2 v2.20001.0
@@ -39,7 +39,7 @@ require (
 	github.com/hashicorp/go-version v1.9.0
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/mattn/go-sqlite3 v1.14.55
-	github.com/posthog/posthog-go/v2 v2.19.0
+	github.com/posthog/posthog-go/v2 v2.21.3
 	github.com/redis/go-redis/v9 v9.24.1
 	github.com/shopspring/decimal v1.6.0
 	github.com/sirupsen/logrus v1.10.2
