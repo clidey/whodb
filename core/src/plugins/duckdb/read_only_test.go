@@ -192,6 +192,7 @@ func TestDuckDBProtectedSideEffects(t *testing.T) {
 		"SELECT 1; COMMIT; INSERT INTO guard VALUES (2)",
 		"SELECT 1; " + copyQuery, "SELECT nextval('sequence')",
 		"ATTACH ':memory:' AS other", "SET enable_external_access = true",
+		`SELECT * FROM "files\missing"`,
 		"SELECT * FROM read_csv('" + strings.ReplaceAll(output, "'", "''") + "')",
 		"WITH d AS (DELETE FROM guard RETURNING *) SELECT * FROM d",
 		"MERGE INTO guard USING (SELECT 1 AS id) s ON guard.id = s.id WHEN MATCHED THEN DELETE",
@@ -238,6 +239,7 @@ func TestProtectedDuckDBRelations(t *testing.T) {
 		"CREATE VIEW csv_view AS SELECT * FROM read_csv('" + strings.ReplaceAll(csv, "'", "''") + "')",
 		"CREATE VIEW parquet_view AS SELECT * FROM read_parquet('" + strings.ReplaceAll(parquet, "'", "''") + "')",
 		`CREATE TABLE "daily.report" AS SELECT * FROM guard`,
+		`CREATE TABLE "sales/current" AS SELECT * FROM guard`,
 		`CREATE SCHEMA other`,
 		`CREATE TABLE other."outside.csv" AS SELECT * FROM guard`,
 	} {
@@ -251,6 +253,7 @@ func TestProtectedDuckDBRelations(t *testing.T) {
 		"SELECT * FROM csv_view", "SELECT * FROM main.parquet_view",
 		"SELECT * FROM guard.main.guard", "SELECT * FROM guard.guard",
 		`SELECT * FROM "DAILY.report"`, `TABLE other."outside.csv"`,
+		`SELECT * FROM "sales/current"`,
 		"WITH c AS (SELECT id FROM main.guard) SELECT c.id FROM c JOIN main.csv_view AS b ON c.id = b.id",
 		"SELECT count(*) FROM information_schema.tables WHERE table_name='guard'",
 	} {
@@ -269,6 +272,7 @@ func TestProtectedDuckDBRelations(t *testing.T) {
 		`WITH c AS (SELECT * FROM "input.csv") SELECT * FROM c`,
 		`EXPLAIN SELECT * FROM (SELECT * FROM "input.csv") AS t`,
 		`SELECT * FROM "input.parquet"`,
+		`SELECT * FROM "files/missing"`, `DESCRIBE "http://localhost/data"`,
 	} {
 		if _, err := p.RawExecute(&protected, q); err == nil || !strings.Contains(err.Error(), "known table or view") {
 			t.Errorf("expected catalog rejection for %s: %v", q, err)

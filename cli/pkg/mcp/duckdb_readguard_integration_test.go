@@ -27,6 +27,15 @@ func TestDuckDBReadGuardTransport(t *testing.T) {
 			t.Setenv("WHODB_CLI", "true")
 			t.Setenv("WHODB_CLI_ANALYTICS_DISABLED", "true")
 			dir := t.TempDir()
+			// Use relative paths so dots in the system temp directory cannot
+			// accidentally satisfy the extension check.
+			t.Chdir(dir)
+			if err := os.Mkdir("files", 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile("files/present", []byte("fixture"), 0o600); err != nil {
+				t.Fatal(err)
+			}
 			path := filepath.Join(dir, "guard.duckdb")
 			seed, err := sql.Open("duckdb", path)
 			if err != nil {
@@ -98,9 +107,12 @@ func TestDuckDBReadGuardTransport(t *testing.T) {
 			assertValue(query("SELECT id FROM guard WHERE id = ?", 1), "1")
 			assertValue(query("WITH c AS (SELECT id FROM guard) SELECT count(*) FROM c"), "1")
 			assertValue(query("SELECT id FROM main.trusted"), "42")
-			for _, name := range []string{"fixture.csv", "fixture.json", "*.json"} {
-				path := filepath.Join(dir, name)
-				table, err := sqlident.New("", path)
+			var rejection string
+			for _, name := range []string{
+				csv, filepath.Join(dir, "fixture.json"), filepath.Join(dir, "*.json"),
+				"files/present", "files/absent", "http://localhost/data",
+			} {
+				table, err := sqlident.New("", name)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -112,6 +124,10 @@ func TestDuckDBReadGuardTransport(t *testing.T) {
 				if !strings.Contains(out.Error, "known table or view") || out.ConfirmationRequired || len(out.Rows) != 0 {
 					t.Fatalf("expected protected file rejection for %s: %#v", name, out)
 				}
+				if rejection != "" && out.Error != rejection {
+					t.Fatalf("file rejection varied by path: %q vs %q", rejection, out.Error)
+				}
+				rejection = out.Error
 			}
 			assertValue(query("SELECT id FROM trusted WHERE id = ?", 42), "42")
 			outputPath := filepath.Join(dir, "export.csv")

@@ -50,12 +50,14 @@ so the shared SQL classifier remains necessary to block exports and other
 unsupported statements before execution. DuckDB's existing multi-statement
 restriction remains in place.
 
-DuckDB can treat a missing table as a file when the name has a recognized
-extension. For protected reads, WhoDB checks dotted names (including qualified
-names) against the catalog in the same transaction before executing the query.
+DuckDB can probe files or try to load a URL handler when a table is missing,
+even without a file extension. For protected reads, WhoDB checks qualified
+names and names containing dots or slashes against the catalog in the same
+transaction before executing the query. The shared parser already rejects
+backslashes in quoted names.
 Existing tables and views, including views over CSV or Parquet files, remain
-available. Only expose trusted views. Use simple CTE names, since a dotted CTE
-reference also requires a matching catalog entry.
+available. Only expose trusted views. Use simple CTE names, since a CTE name
+containing a dot or slash also requires a matching catalog entry.
 
 Sources without an enforcement implementation reject protected execution. A
 source catalog capability is a requirement for execution, not permission to

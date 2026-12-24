@@ -7,14 +7,14 @@ import (
 	"strings"
 )
 
-// DuckDB may resolve a missing relation as a file by extension. Even a
-// schema separator can supply the dot. Check only those names, in one
-// catalog query on the same connection and snapshot as the protected read.
+// DuckDB can probe paths or load a URL handler even without a file extension.
+// Check path-like and qualified names in one catalog query on the same
+// connection and snapshot as the protected read.
 // A catalog view is a trusted database object, including a file-backed view.
 func requireCatalogTables(ctx context.Context, conn *sql.Conn, tables [][]string) error {
 	var refs [][]string
 	for _, parts := range tables {
-		if len(parts) == 1 && !strings.Contains(parts[0], ".") {
+		if len(parts) == 1 && !strings.ContainsAny(parts[0], `./\`) {
 			continue
 		}
 		refs = append(refs, parts)
@@ -50,7 +50,7 @@ func requireCatalogTables(ctx context.Context, conn *sql.Conn, tables [][]string
 		return err
 	}
 	if !known {
-		return errors.New("read-only query rejected: DuckDB requires a known table or view for dotted names")
+		return errors.New("read-only query rejected: DuckDB requires a known table or view for qualified or path-like names")
 	}
 	return nil
 }
