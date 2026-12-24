@@ -15,12 +15,13 @@ import (
 	"time"
 
 	_ "github.com/clidey/whodb/core/src/plugins/duckdb"
+	"github.com/clidey/whodb/core/src/sqlident"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 func TestDuckDBReadGuardTransport(t *testing.T) {
 	binary := os.Getenv("WHODB_READGUARD_BINARY")
-	for _, mode := range []string{"readonly", "confirm", "strict"} {
+	for _, mode := range []string{"readonly", "safe", "confirm", "strict"} {
 		t.Run(mode, func(t *testing.T) {
 			setupTestEnv(t)
 			t.Setenv("WHODB_CLI", "true")
@@ -35,6 +36,16 @@ func TestDuckDBReadGuardTransport(t *testing.T) {
 				_ = seed.Close()
 				t.Fatal(err)
 			}
+			csv := filepath.Join(dir, "fixture.csv")
+			if err := os.WriteFile(csv, []byte("id\n42\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "fixture.json"), []byte(`[{"id":43}]`), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := seed.Exec("CREATE VIEW trusted AS SELECT * FROM read_csv('" + strings.ReplaceAll(csv, "'", "''") + "')"); err != nil {
+				t.Fatal(err)
+			}
 			// DuckDB file writers cannot span processes. Close the fixture before
 			// launching a compiled CLI; all subsequent reads use its MCP endpoint.
 			if err := seed.Close(); err != nil {
@@ -47,8 +58,9 @@ func TestDuckDBReadGuardTransport(t *testing.T) {
 			t.Setenv("WHODB_DUCKDB", string(profile))
 			ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 			defer cancel()
-			opts := &ServerOptions{ReadOnly: mode == "readonly", ConfirmWrites: mode != "readonly", SecurityLevel: SecurityLevelStandard, AllowMultiStatement: true}
-			if mode == "strict" {
+			readOnly := mode == "readonly" || mode == "safe"
+			opts := &ServerOptions{ReadOnly: readOnly, ConfirmWrites: !readOnly, SecurityLevel: SecurityLevelStandard, AllowMultiStatement: true}
+			if mode == "strict" || mode == "safe" {
 				opts.SecurityLevel = SecurityLevelStrict
 			}
 			endpoint := readGuardEndpoint(t, ctx, binary, opts)
@@ -85,6 +97,23 @@ func TestDuckDBReadGuardTransport(t *testing.T) {
 			}
 			assertValue(query("SELECT id FROM guard WHERE id = ?", 1), "1")
 			assertValue(query("WITH c AS (SELECT id FROM guard) SELECT count(*) FROM c"), "1")
+			assertValue(query("SELECT id FROM main.trusted"), "42")
+			for _, name := range []string{"fixture.csv", "fixture.json", "*.json"} {
+				path := filepath.Join(dir, name)
+				table, err := sqlident.New("", path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				quoted, err := table.SQL(sqlident.DoubleQuote)
+				if err != nil {
+					t.Fatal(err)
+				}
+				out := query("SELECT * FROM " + quoted)
+				if !strings.Contains(out.Error, "known table or view") || out.ConfirmationRequired || len(out.Rows) != 0 {
+					t.Fatalf("expected protected file rejection for %s: %#v", name, out)
+				}
+			}
+			assertValue(query("SELECT id FROM trusted WHERE id = ?", 42), "42")
 			outputPath := filepath.Join(dir, "export.csv")
 			for _, attack := range []struct {
 				sql    string
@@ -105,7 +134,7 @@ func TestDuckDBReadGuardTransport(t *testing.T) {
 				} else {
 					assertValue(query("SELECT count(*) FROM information_schema.tables WHERE table_name = 'created'"), "0")
 				}
-				if mode == "readonly" || mode == "strict" && attack.file {
+				if readOnly || mode == "strict" && attack.file {
 					if pending.Error == "" || pending.ConfirmationRequired {
 						t.Fatalf("expected rejection: %#v", pending)
 					}

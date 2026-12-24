@@ -133,14 +133,26 @@ func asciiWord(c byte) bool { return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z
 type readParser struct {
 	tokens     []readToken
 	pos, depth int
+	tables     *[][]string
 }
 
-func understoodRead(query string) bool {
+// ReadTables returns relation names (including CTE references) from the same
+// grammar used by Classify. Quoted components retain embedded dots and quotes.
+// Discard partial results if any statement is outside that grammar.
+func ReadTables(query string) ([][]string, bool) {
+	var tables [][]string
+	if !parseRead(query, &tables) {
+		return nil, false
+	}
+	return tables, true
+}
+
+func parseRead(query string, tables *[][]string) bool {
 	tokens, ok := lexRead(query)
 	if !ok || len(tokens) == 0 {
 		return false
 	}
-	p := readParser{tokens: tokens}
+	p := readParser{tokens: tokens, tables: tables}
 	for p.pos < len(tokens) {
 		if !p.statement() {
 			return false
@@ -194,7 +206,8 @@ func reservedReadWord(s string) bool {
 		return false
 	}
 }
-func (p *readParser) name() bool {
+func (p *readParser) tableName() bool {
+	start := p.pos
 	if !p.identifier() {
 		return false
 	}
@@ -202,6 +215,19 @@ func (p *readParser) name() bool {
 		if !p.identifier() {
 			return false
 		}
+	}
+	if p.tables != nil {
+		parts := make([]string, 0, (p.pos-start+1)/2)
+		for i := start; i < p.pos; i += 2 {
+			token := p.tokens[i]
+			name := token.text
+			if token.kind == 'i' {
+				quote := name[:1]
+				name = strings.ReplaceAll(name[1:len(name)-1], quote+quote, quote)
+			}
+			parts = append(parts, name)
+		}
+		*p.tables = append(*p.tables, parts)
 	}
 	return true
 }
@@ -222,7 +248,7 @@ func (p *readParser) statement() bool {
 		return p.take("TABLES") || p.take("DATABASES") || p.take("SCHEMAS")
 	}
 	if p.take("DESCRIBE") || p.take("DESC") {
-		return p.name()
+		return p.tableName()
 	}
 	if p.take("PRAGMA") {
 		// These SQLite introspection forms accept a name, never configuration.
@@ -320,7 +346,7 @@ func (p *readParser) query() bool {
 }
 func (p *readParser) selectBody() bool {
 	if p.take("TABLE") {
-		return p.name()
+		return p.tableName()
 	}
 	if p.take("VALUES") {
 		for {
@@ -411,7 +437,7 @@ func (p *readParser) relation() bool {
 		if !p.query() || !p.take(")") {
 			return false
 		}
-	} else if !p.name() {
+	} else if !p.tableName() {
 		return false
 	}
 	if p.take("AS") {
