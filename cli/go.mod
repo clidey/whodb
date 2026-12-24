@@ -76,7 +76,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/sso v1.41.1 // indirect
 	github.com/aws/aws-sdk-go-v2/service/ssooidc v1.46.1 // indirect
 	github.com/aws/aws-sdk-go-v2/service/sts v1.57.1 // indirect
-	github.com/aws/smithy-go v1.31.1 // indirect
+	github.com/aws/smithy-go v1.31.2 // indirect
 	github.com/bits-and-blooms/bitset v1.24.6 // indirect
 	github.com/boundaryml/baml v0.226.3 // indirect
 	github.com/brianvoe/gofakeit/v7 v7.19.0 // indirect
