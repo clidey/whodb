@@ -24,7 +24,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/opensearch v1.92.1
 	github.com/aws/aws-sdk-go-v2/service/rds v1.139.0
 	github.com/aws/aws-sdk-go-v2/service/sts v1.57.1
-	github.com/aws/smithy-go v1.31.1
+	github.com/aws/smithy-go v1.31.2
 	github.com/boundaryml/baml v0.226.3
 	github.com/brianvoe/gofakeit/v7 v7.19.0
 	github.com/deckarep/golang-set/v3 v3.0.0
