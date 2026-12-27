@@ -147,6 +147,7 @@ type PlatformReadOutput struct {
 	Data           any                     `json:"data,omitempty"`
 	Items          []map[string]any        `json:"items,omitempty"`
 	Count          int                     `json:"count"`
+	TotalCount     *int                    `json:"totalCount,omitempty" jsonschema:"Visible matches across all pages after filters; count is for this page only"`
 	Scope          *PlatformOutputScope    `json:"scope,omitempty"`
 	Fields         []string                `json:"fields,omitempty"`
 	Warnings       []string                `json:"warnings,omitempty"`
@@ -722,7 +723,8 @@ func platformProjectListRead(ctx context.Context, toolName string, input Platfor
 	if strings.TrimSpace(search) == "" {
 		search = input.Name
 	}
-	return platformProjectRead(ctx, toolName, input.Fields, func(ctx context.Context, session *platformToolSession) (any, int, bool, error) {
+	var total *int
+	result, output, err := platformProjectRead(ctx, toolName, input.Fields, func(ctx context.Context, session *platformToolSession) (any, int, bool, error) {
 		if client, ok := session.Client.(interface {
 			SupportsResourcePages() bool
 			ResourcePage(context.Context, string, platformapi.ResourcePageInput) (*platformapi.ResourcePage, error)
@@ -748,6 +750,7 @@ func platformProjectListRead(ctx context.Context, toolName string, input Platfor
 				if page == nil {
 					return nil, 0, false, errors.New("platform returned no resource page")
 				}
+				total = page.TotalCount
 				for _, item := range page.Items {
 					switch resource {
 					case platformResourceOntology:
@@ -768,9 +771,16 @@ func platformProjectListRead(ctx context.Context, toolName string, input Platfor
 		if err != nil {
 			return data, 0, truncated, err
 		}
-		paged, count, pageTruncated := paginatePlatformList(data, search, input.Type, input.Status, input.SchemaMode, input.Deployed, input.Offset, input.Limit)
+		paged, count, matches, pageTruncated := paginatePlatformList(data, search, input.Type, input.Status, input.SchemaMode, input.Deployed, input.Offset, input.Limit)
+		if !truncated {
+			total = matches
+		}
 		return paged, count, truncated || pageTruncated, nil
 	})
+	if err == nil && output.Error == "" {
+		output.TotalCount = total
+	}
+	return result, output, err
 }
 
 func platformIDRead(ctx context.Context, toolName, id string, fields []string, read func(context.Context, *platformToolSession, string) (any, int, bool, error)) (*mcp.CallToolResult, PlatformReadOutput, error) {
@@ -921,17 +931,17 @@ func platformReadMatchesSubstring(value, filter string) bool {
 	return strings.Contains(strings.ToLower(value), strings.ToLower(needle))
 }
 
-func paginatePlatformList(data any, search, typeFilter, status, schemaMode, deployed string, offset, limit int) (any, int, bool) {
+func paginatePlatformList(data any, search, typeFilter, status, schemaMode, deployed string, offset, limit int) (any, int, *int, bool) {
 	if offset < 0 {
 		offset = 0
 	}
 	raw, err := json.Marshal(data)
 	if err != nil {
-		return data, 0, false
+		return data, 0, nil, false
 	}
 	var items []map[string]any
 	if err := json.Unmarshal(raw, &items); err != nil {
-		return data, 0, false
+		return data, 0, nil, false
 	}
 	filtered := make([]map[string]any, 0, len(items))
 	for _, item := range items {
@@ -940,8 +950,9 @@ func paginatePlatformList(data any, search, typeFilter, status, schemaMode, depl
 		}
 		filtered = append(filtered, item)
 	}
-	if offset >= len(filtered) {
-		return []map[string]any{}, 0, offset < len(filtered)
+	matches := len(filtered)
+	if offset >= matches {
+		return []map[string]any{}, 0, &matches, false
 	}
 	filtered = filtered[offset:]
 	truncated := false
@@ -949,7 +960,7 @@ func paginatePlatformList(data any, search, typeFilter, status, schemaMode, depl
 		filtered = filtered[:limit]
 		truncated = true
 	}
-	return filtered, len(filtered), truncated
+	return filtered, len(filtered), &matches, truncated
 }
 
 func platformMapListMatch(item map[string]any, search, typeFilter, status, schemaMode, deployed string) bool {
@@ -1085,7 +1096,7 @@ const descPlatformOntologyFollowLink = `Follow one ontology link from a row prim
 
 Results are capped by the requested limit and the MCP --max-rows setting when provided.`
 
-const descPlatformDatasets = `List datasets in the selected hosted project. Use name and schema_mode filters when known.`
+const descPlatformDatasets = `List datasets in the selected hosted project. For a count use totalCount, the number of visible datasets matching the filters. count is the page size only. If totalCount is absent, page until truncated is false. Omit filters to count all visible datasets.`
 
 const descPlatformDataset = `Inspect a dataset by ID to check its schema before reading rows.`
 

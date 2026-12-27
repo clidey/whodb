@@ -837,3 +837,38 @@ func TestHandlePlatformFunctionWaitReturnsRunningStatus(t *testing.T) {
 		t.Fatalf("missing run id error = %q", output.Error)
 	}
 }
+
+type datasetPageClient struct {
+	*fakePlatformClient
+	page *platformapi.ResourcePage
+}
+
+func (*datasetPageClient) SupportsResourcePages() bool { return true }
+func (c *datasetPageClient) ResourcePage(_ context.Context, _ string, input platformapi.ResourcePageInput) (*platformapi.ResourcePage, error) {
+	return c.page, nil
+}
+
+func TestDatasetPageCountAndVisibleTotal(t *testing.T) {
+	c := &datasetPageClient{fakePlatformClient: &fakePlatformClient{}}
+	withPlatformSessionLoader(t, func(context.Context) (*platformToolSession, error) { return testPlatformSession(c), nil })
+	for _, tc := range []struct {
+		total, offset int
+		more          bool
+	}{{2, 0, true}, {2, 1, false}, {2, 2, false}, {0, 0, false}, {-1, 0, true}} {
+		c.page = &platformapi.ResourcePage{HasMore: tc.more}
+		if tc.total >= 0 {
+			c.page.TotalCount = &tc.total
+		}
+		if tc.more || tc.offset < tc.total {
+			c.page.Items = []map[string]any{{"name": "Customers", "id": "d"}}
+		}
+		_, out, err := HandlePlatformDatasets(t.Context(), nil, PlatformEmptyInput{Limit: 1, Offset: tc.offset, Fields: []string{"name"}})
+		if err != nil || out.Error != "" || out.Count != len(c.page.Items) || out.Truncated != tc.more || !reflect.DeepEqual(out.TotalCount, c.page.TotalCount) {
+			t.Fatalf("%+v got %+v %v", tc, out, err)
+		}
+		raw, _ := json.Marshal(out)
+		if strings.Contains(string(raw), `"totalCount"`) != (tc.total >= 0) {
+			t.Fatal(string(raw))
+		}
+	}
+}

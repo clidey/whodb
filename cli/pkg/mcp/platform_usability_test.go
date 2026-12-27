@@ -166,13 +166,13 @@ func TestPlatformWritePreflightDoesNotClaimAuthorization(t *testing.T) {
 }
 
 func TestPaginatePlatformListFiltersAndLimits(t *testing.T) {
-	data, count, truncated := paginatePlatformList([]map[string]any{
+	data, count, total, truncated := paginatePlatformList([]map[string]any{
 		{"name": "Customers", "status": "ready", "type": "table"},
 		{"name": "Orders", "status": "draft", "type": "table"},
 		{"name": "Customer transform", "status": "ready", "type": "scheduled"},
 	}, "customer", "", "ready", "", "", 0, 1)
 	items, ok := data.([]map[string]any)
-	if !ok || len(items) != 1 || count != 1 || !truncated {
+	if !ok || len(items) != 1 || count != 1 || total == nil || *total != 2 || !truncated {
 		t.Fatalf("paginatePlatformList() = %#v, count=%d, truncated=%v", data, count, truncated)
 	}
 	if items[0]["name"] != "Customers" {
