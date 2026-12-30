@@ -2981,6 +2981,7 @@ extend type Mutation {
   UninstallPackage(input: UninstallPackageInput!): StatusResponse!
   ImportPackage(input: ImportPackageInput!): PackageOperationResult!
   ImportSharedPackage(input: SharedPackageOperationInput!): PackageOperationResult!
+  SetPackageAccess(input: SetPackageAccessInput!): StatusResponse!
   CreatePackageShare(input: CreatePackageShareInput!): PackageShare!
   RevokePackageShare(shareId: ID!): StatusResponse!
   ReviewPackage(input: ReviewPackageInput!): PackageReview!
@@ -3360,6 +3361,17 @@ input SharedPackageOperationInput {
   sourceScopeProjectId: ID
 }
 
+input SetPackageAccessInput {
+  packageId: ID!
+  recipientOrganizationId: ID!
+  enabled: Boolean!
+}
+
+type PackageAccessEntry {
+  organizationId: ID!
+  organizationName: String!
+}
+
 input CreatePackageShareInput {
   packageId: ID!
   sourceProjectId: ID!
@@ -3405,6 +3417,7 @@ extend type Query {
   OrganizationPackageInstallations(organizationId: ID!, packageId: ID): [PackageInstallation!]!
   PackageInstallationUpdate(projectId: ID!, installationId: ID!): PackageUpdateInfo!
   PackageInstallationCustomizations(projectId: ID!, installationId: ID!): [PackageInstallationCustomization!]!
+  PackageAccess(packageId: ID!): [PackageAccessEntry!]!
   SharedPackage(shareToken: String!): SharedPackage!
   PackageLibrary(search: String): [PackageLibraryEntry!]!
   PreviewCreatePackage(input: CreatePackageInput!): PackagePreview!

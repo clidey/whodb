@@ -609,6 +609,9 @@ const maxAppFilesResponseBytes = 64 << 20
 // maxProjectTransformsResponseBytes bounds a project listing with full transform definitions.
 const maxProjectTransformsResponseBytes = 100 << 20
 
+// maxFunctionExecutionResponseBytes bounds a synchronous hosted function result.
+const maxFunctionExecutionResponseBytes = 50 << 20
+
 // graphQLResponseLimit returns the response cap for one operation.
 func graphQLResponseLimit(operation string) int {
 	switch operation {
@@ -616,6 +619,8 @@ func graphQLResponseLimit(operation string) int {
 		return maxAppFilesResponseBytes
 	case "CLIPlatformProjectTransforms":
 		return maxProjectTransformsResponseBytes
+	case "CLIPlatformExecuteFunction":
+		return maxFunctionExecutionResponseBytes
 	default:
 		return maxGraphQLResponseBytes
 	}

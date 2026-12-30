@@ -2657,6 +2657,19 @@
       "returns": "SharedPackage!"
     },
     {
+      "name": "PackageAccess",
+      "kind": "Query",
+      "args": [
+        {
+          "name": "packageId",
+          "type": "ID",
+          "required": true,
+          "list": false
+        }
+      ],
+      "returns": "[PackageAccessEntry!]!"
+    },
+    {
       "name": "PackageLibrary",
       "kind": "Query",
       "args": [
@@ -5926,6 +5939,19 @@
         }
       ],
       "returns": "PackageOperationResult!"
+    },
+    {
+      "name": "SetPackageAccess",
+      "kind": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "SetPackageAccessInput",
+          "required": true,
+          "list": false
+        }
+      ],
+      "returns": "StatusResponse!"
     },
     {
       "name": "CreatePackageShare",
@@ -13232,6 +13258,23 @@
       ]
     },
     {
+      "name": "PackageAccessEntry",
+      "fields": [
+        {
+          "name": "organizationId",
+          "type": "ID",
+          "required": true,
+          "list": false
+        },
+        {
+          "name": "organizationName",
+          "type": "String",
+          "required": true,
+          "list": false
+        }
+      ]
+    },
+    {
       "name": "PackageLibraryEntry",
       "fields": [
         {
@@ -15577,6 +15620,29 @@
         {
           "name": "package",
           "type": "Package",
+          "required": true,
+          "list": false
+        }
+      ]
+    },
+    {
+      "name": "SetPackageAccessInput",
+      "fields": [
+        {
+          "name": "packageId",
+          "type": "ID",
+          "required": true,
+          "list": false
+        },
+        {
+          "name": "recipientOrganizationId",
+          "type": "ID",
+          "required": true,
+          "list": false
+        },
+        {
+          "name": "enabled",
+          "type": "Boolean",
           "required": true,
           "list": false
         }

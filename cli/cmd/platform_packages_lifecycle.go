@@ -24,7 +24,7 @@ var (
 var packagesGetCmd = &cobra.Command{Use: "get <package>", Short: "Inspect an organization package release", Args: cobra.ExactArgs(1), RunE: runPlatformPackageGet}
 var packagesCreateCmd = &cobra.Command{Use: "create", Short: "Create an immutable package release from a manifest", RunE: runPlatformPackageCreate}
 var packagesInstallCmd = &cobra.Command{Use: "install <package>", Short: "Install a package into the selected project", Args: cobra.ExactArgs(1), RunE: runPlatformPackageInstall}
-var packagesImportCmd = &cobra.Command{Use: "import <package>", Short: "Import a package as customer-owned objects", Args: cobra.ExactArgs(1), RunE: runPlatformPackageImport}
+var packagesImportCmd = &cobra.Command{Use: "import <package>", Short: "Import a package as objects owned by your organization", Args: cobra.ExactArgs(1), RunE: runPlatformPackageImport}
 var packagesInstallSharedCmd = &cobra.Command{Use: "install-shared <share-token>", Short: "Install a cross-organization shared package", Args: cobra.ExactArgs(1), RunE: runPlatformSharedPackageInstall}
 var packagesImportSharedCmd = &cobra.Command{Use: "import-shared <share-token>", Short: "Import a cross-organization shared package", Args: cobra.ExactArgs(1), RunE: runPlatformSharedPackageImport}
 var packagesDeployCmd = &cobra.Command{Use: "deploy", Short: "Install one multi-project package deployment manifest", RunE: runPlatformPackageDeploy}
@@ -50,9 +50,69 @@ func registerPlatformPackageLifecycleCommands() {
 		command.Flags().BoolVarP(&platformWriteYes, "yes", "y", false, "execute the mutation")
 	}
 	packagesShareCmd.Flags().StringVar(&packageSourceProjectID, "source-project", "", "source project represented by this share (defaults to selected project)")
-	packagesUninstallCmd.Flags().BoolVar(&packageDeleteObjects, "delete-objects", false, "delete package-owned objects; customer data remains protected by the server")
+	packagesUninstallCmd.Flags().BoolVar(&packageDeleteObjects, "delete-objects", false, "delete package-owned objects while protecting your organization's data")
 	packagesUpdateCmd.Flags().StringVar(&packageRollbackID, "package-id", "", "specific package release id to apply, including an older rollback release")
 	packagesCmd.AddCommand(packagesGetCmd, packagesCreateCmd, packagesInstallCmd, packagesImportCmd, packagesInstallSharedCmd, packagesImportSharedCmd, packagesDeployCmd, packagesDeployReleaseCmd, packagesShareCmd, packagesUninstallCmd, packagesDeleteCmd, packagesRevokeShareCmd)
+	packagesCmd.AddCommand(packageAccessCommand())
+}
+
+func packageAccessCommand() *cobra.Command {
+	cmd := &cobra.Command{Use: "access", Short: "Manage which organizations can install a private package"}
+	cmd.AddCommand(&cobra.Command{
+		Use: "list <package-id>", Short: "List recipient organizations with package access", Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			session, err := packagePublisherSession(cmd.Context())
+			if err != nil {
+				return err
+			}
+			data, err := session.Client.PlatformQuery(cmd.Context(), "PackageAccess", map[string]any{"packageId": args[0]})
+			if err != nil {
+				return err
+			}
+			return writePackageResult(cmd, "packages.access.list", data)
+		},
+	})
+	cmd.AddCommand(packageAccessWrite("grant", "Grant access to a private package and future versions", true))
+	cmd.AddCommand(packageAccessWrite("revoke", "Revoke a recipient organization's access to a private package", false))
+	return cmd
+}
+
+func packageAccessWrite(action, description string, enabled bool) *cobra.Command {
+	var yes bool
+	cmd := &cobra.Command{
+		Use: action + " <package-id> <recipient-org-id>", Short: description, Args: cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if !yes {
+				return errors.New("refusing to change package access without --yes")
+			}
+			session, err := packagePublisherSession(cmd.Context())
+			if err != nil {
+				return err
+			}
+			result, err := session.Client.PlatformMutation(cmd.Context(), "SetPackageAccess", map[string]any{
+				"input": map[string]any{"packageId": args[0], "recipientOrganizationId": args[1], "enabled": enabled},
+			})
+			if err != nil {
+				return err
+			}
+			return writePackageResult(cmd, "packages.access."+action, result.Data)
+		},
+	}
+	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "apply the access change")
+	return cmd
+}
+
+func packagePublisherSession(ctx context.Context) (*platformSession, error) {
+	session, err := loadPlatformSession(ctx, platformHost)
+	if err != nil {
+		return nil, err
+	}
+	org, err := resolveDefaultOrganization(ctx, session, platformResourceOrg)
+	if err != nil {
+		return nil, err
+	}
+	session.Client.SetWorkspaceContext(org.ID, "")
+	return session, nil
 }
 
 func packageLifecycleSession(ctx context.Context) (*platformSession, string, string, error) {

@@ -69,6 +69,9 @@ var platformQuerySpecs = map[string]string{
 	"PackageInstallationCustomizations": `query CLIPlatformPackageInstallationCustomizations($projectId: ID!, $installationId: ID!) {
   PackageInstallationCustomizations(projectId: $projectId, installationId: $installationId) { id installationId sourceObjectId sourceObjectType targetObjectId path mode content updatedBy createdAt updatedAt }
 }`,
+	"PackageAccess": `query CLIPlatformPackageAccess($packageId: ID!) {
+  PackageAccess(packageId: $packageId) { organizationId organizationName }
+}`,
 	"PackageLibrary": `query CLIPlatformPackageLibrary($search: String) {
   PackageLibrary(search: $search) { sourceOrgName share { id packageId sourceOrgId sourceProjectId url createdBy createdAt revokedAt } package { id sourceProjectId name version channel description thumbnailUrl useCases installable importable visibility createdBy createdAt } }
 }`,

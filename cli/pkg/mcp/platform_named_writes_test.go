@@ -137,3 +137,26 @@ func TestSourceProbeWriteScope(t *testing.T) {
 		}
 	}
 }
+
+func TestPackageAccessIsExcludedFromMCP(t *testing.T) {
+	for _, server := range []*mcp.Server{
+		NewServer(&ServerOptions{PlatformEnabled: true, ConfirmWrites: true}),
+		NewNamedPlatformServer("test"),
+	} {
+		session := runtimeTestClient(t, server)
+		for tool, err := range session.Tools(t.Context(), nil) {
+			if err != nil {
+				t.Fatal(err)
+			}
+			switch tool.Name {
+			case "whodb_platform_package_access", "whodb_platform_set_access_package":
+				t.Errorf("organization-wide package access tool is exposed: %s", tool.Name)
+			}
+		}
+	}
+	for key, spec := range platformapi.GenericWriteSpecs {
+		if spec.Mutation == "SetPackageAccess" {
+			t.Errorf("organization-wide package access is registered as generic write %s", key)
+		}
+	}
+}

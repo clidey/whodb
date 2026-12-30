@@ -966,6 +966,34 @@ func TestGraphQLRequestReportsOversizedResponses(t *testing.T) {
 	}
 }
 
+func TestExecuteFunctionAcceptsResponseAboveGeneralLimit(t *testing.T) {
+	if limit := graphQLResponseLimit("CLIPlatformExecuteFunction"); limit != 50<<20 {
+		t.Fatalf("function execution response limit = %d, want 50 MiB", limit)
+	}
+	output := strings.Repeat("x", maxGraphQLResponseBytes+1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"data": map[string]FunctionExecutionResult{
+				"ExecuteFunction": {Output: &output, Success: true},
+			},
+		})
+	}))
+	defer server.Close()
+
+	client, err := NewClient(server.URL, "token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := client.ExecuteFunction(context.Background(), "project-1", "function-1", "{}", nil)
+	if err != nil {
+		t.Fatalf("ExecuteFunction() error = %v", err)
+	}
+	if !result.Success || result.Output == nil || *result.Output != output {
+		t.Fatal("ExecuteFunction() did not return the complete output")
+	}
+}
+
 func TestTransformsAcceptsResponseAboveGeneralLimit(t *testing.T) {
 	graph := `{"nodes":[],"edges":[],"description":"` + strings.Repeat("x", 2<<20) + `"}`
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
