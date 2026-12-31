@@ -57,6 +57,10 @@ const evidence: RowsResult = {
 // Rows become JSON objects keyed by column, and repeated names keep every value.
 assertEqual(decisionInput(['id', 'subject'], ['7', 'Charged "twice"']), '{"id":"7","subject":"Charged \\"twice\\""}', 'row input');
 assertEqual(decisionInput(['id', 'id', 'id', 'note'], ['1', '2', '3', '']), '{"id":"1","id_2":"2","id_3":"3","note":""}', 'repeated columns');
+assertEqual(decisionInput(['id', 'id', 'id_2'], ['1', '2', '3']), '{"id":"1","id_2":"2","id_2_2":"3"}', 'suffixed column after repeated columns');
+assertEqual(decisionInput(['id_2', 'id', 'id'], ['1', '2', '3']), '{"id_2":"1","id":"2","id_3":"3"}', 'repeated columns after suffixed column');
+assertEqual(decisionInput(['id', 'id_2', 'id'], ['1', '2', '3']), '{"id":"1","id_2":"2","id_3":"3"}', 'repeated column colliding with existing suffixed column');
+assertEqual(decisionInput(['__proto__', 'id'], ['proto', '1']), '{"__proto__":"proto","id":"1"}', 'proto column name');
 
 // Only the fields RunAIDecision takes are kept, and null descriptions are dropped.
 assertEqual(decisionQuestionInputs([{...questions[0], __typename: 'AIDecisionQuestion'}, questions[1]]), [
