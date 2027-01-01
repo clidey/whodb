@@ -1,12 +1,47 @@
 package importer
 
 import (
+	"bytes"
 	"reflect"
 	"testing"
 
 	"github.com/clidey/whodb/core/internal/testutil"
 	"github.com/clidey/whodb/core/src/engine"
+	"github.com/xuri/excelize/v2"
 )
+
+func TestParseExcelSkipsBlankRows(t *testing.T) {
+	file := excelize.NewFile()
+	sheet := file.GetSheetName(0)
+	for cell, value := range map[string]string{"A2": "id", "B2": "name", "A3": "1", "B3": "alice", "A5": "2", "B5": "bob"} {
+		if err := file.SetCellValue(sheet, cell, value); err != nil {
+			t.Fatal(err)
+		}
+	}
+	style, err := file.NewStyle(&excelize.Style{NumFmt: 49})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := file.SetCellStyle(sheet, "A6", "B6", style); err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	if err := file.Write(&buf); err != nil {
+		t.Fatal(err)
+	}
+
+	parsed, err := ParseFile(buf.Bytes(), &FileOptions{Format: FileFormatExcel, HasHeader: true}, 0, false)
+	if err != nil {
+		t.Fatalf("ParseFile returned error: %v", err)
+	}
+	if !reflect.DeepEqual(parsed.Columns, []string{"id", "name"}) {
+		t.Fatalf("columns = %#v", parsed.Columns)
+	}
+	want := [][]string{{"1", "alice"}, {"2", "bob"}}
+	if !reflect.DeepEqual(parsed.Rows, want) {
+		t.Fatalf("rows = %#v, want %#v", parsed.Rows, want)
+	}
+}
 
 func TestParseFileWithoutHeader(t *testing.T) {
 	parsed, err := ParseFile([]byte("1,alice\n2,bob\n"), &FileOptions{

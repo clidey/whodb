@@ -722,6 +722,11 @@ func parseExcel(data []byte, options *FileOptions, maxRows int, enforceRowCap bo
 		if err != nil {
 			return nil, newImportError(importValidationParseFailed, err)
 		}
+		// excelize also returns a gap between rows and a cell that is only
+		// formatted. Neither has a value, so it is not a row to import.
+		if blankExcelRow(row) {
+			continue
+		}
 
 		if firstRow {
 			firstRow = false
@@ -772,6 +777,15 @@ func parseExcel(data []byte, options *FileOptions, maxRows int, enforceRowCap bo
 	}
 
 	return result, nil
+}
+
+func blankExcelRow(row []string) bool {
+	for _, cell := range row {
+		if strings.TrimSpace(cell) != "" {
+			return false
+		}
+	}
+	return true
 }
 
 func normalizeRow(row []string, columnCount int) ([]string, error) {
