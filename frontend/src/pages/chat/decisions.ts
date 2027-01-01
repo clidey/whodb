@@ -48,12 +48,21 @@ export type DecisionTableLabels = {
 
 /** Serializes one row as the JSON object sent as Decisions input. Repeated column names get a numeric suffix so no value is dropped. */
 export function decisionInput(columns: string[], row: string[]): string {
-    const record: Record<string, string> = {};
-    const seen = new Map<string, number>();
+    const record: Record<string, string> = Object.create(null);
+    const used = new Set<string>();
+    const nextSuffix = new Map<string, number>();
     columns.forEach((column, index) => {
-        const count = (seen.get(column) ?? 0) + 1;
-        seen.set(column, count);
-        record[count === 1 ? column : `${column}_${count}`] = row[index] ?? '';
+        let key = column;
+        if (used.has(key)) {
+            let suffix = nextSuffix.get(column) ?? 2;
+            while (used.has(`${column}_${suffix}`)) {
+                suffix += 1;
+            }
+            nextSuffix.set(column, suffix + 1);
+            key = `${column}_${suffix}`;
+        }
+        used.add(key);
+        record[key] = row[index] ?? '';
     });
     return JSON.stringify(record);
 }
