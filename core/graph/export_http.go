@@ -17,7 +17,6 @@
 package graph
 
 import (
-	"context"
 	"encoding/csv"
 	"encoding/json"
 	"errors"
@@ -194,7 +193,7 @@ func HandleExport(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "NDJSON export not supported for this source", http.StatusBadRequest)
 			return
 		}
-		handleNDJSONExport(r.Context(), w, ndjsonExporter, *resolvedRef, fileBaseName, req.SelectedRows)
+		handleNDJSONExport(r, w, ndjsonExporter, *resolvedRef, fileBaseName, req.SelectedRows)
 	default:
 		handleCSVExport(w, r, fileBaseName, delimiter, rows)
 	}
@@ -374,7 +373,7 @@ func handleExcelExport(w http.ResponseWriter, fileBaseName string, rows exportRo
 	}
 }
 
-func handleNDJSONExport(ctx context.Context, w http.ResponseWriter, exporter source.NDJSONExporter, ref source.ObjectRef, fileBaseName string, selectedRows []map[string]any) {
+func handleNDJSONExport(r *http.Request, w http.ResponseWriter, exporter source.NDJSONExporter, ref source.ObjectRef, fileBaseName string, selectedRows []map[string]any) {
 	filename := fileBaseName + ".ndjson"
 
 	w.Header().Set("Content-Type", "application/x-ndjson; charset=utf-8")
@@ -397,9 +396,21 @@ func handleNDJSONExport(ctx context.Context, w http.ResponseWriter, exporter sou
 		return nil
 	}
 
-	if err := exporter.ExportRowsNDJSON(ctx, ref, writerFunc, selectedRows); err != nil && rowsWritten == 0 {
+	err := exporter.ExportRowsNDJSON(r.Context(), ref, writerFunc, selectedRows)
+	if err == nil {
+		return
+	}
+	if rowsWritten == 0 {
 		http.Error(w, "Export failed. Please try again.", http.StatusInternalServerError)
 		return
+	}
+	// Part of the file is already on the wire with a 200 status, as with a
+	// CSV export that breaks partway. Dropping the connection is the only way
+	// left to tell the client the file is incomplete. The desktop webview
+	// handler has no connection to drop and does not recover panics, so there
+	// the response just ends.
+	if r.Context().Value(http.ServerContextKey) != nil {
+		panic(http.ErrAbortHandler)
 	}
 }
 
