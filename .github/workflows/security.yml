@@ -13,7 +13,6 @@ concurrency:
 
 permissions:
   contents: read
-  pull-requests: write
 
 jobs:
   security-scan:
@@ -50,19 +49,26 @@ jobs:
       - name: Install Go security tools
         uses: ./.github/actions/install-go-tools
         with:
-          cache-key: go-security-tools-gosec-v2.29.1-0.20261012130337-71577268350e-govulncheck-v1.8.0
+          cache-key: go-security-tools-gosec-v2.29.1-0.20261012130337-71577268350e-govulncheck-v1.8.0-gitleaks-v8.30.1
           # gosec v2.29.0 (x/tools v0.49) cannot read Go 1.27 export data and reports
           # "package has type errors" for every package. Pinned to the master commit
           # that bumps x/tools to v0.52.0 until a tagged release ships.
           tools: |
             gosec|github.com/securego/gosec/v2/cmd/gosec|v2.29.1-0.20261012130337-71577268350e
             govulncheck|golang.org/x/vuln/cmd/govulncheck|v1.8.0
+            gitleaks|github.com/zricethezav/gitleaks/v8|v8.30.1
 
       - name: Gitleaks
-        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GITLEAKS_LICENSE: ${{ secrets.GITLEAKS_LICENSE }}
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            gitleaks git --redact -v --exit-code=2 --report-format=sarif --report-path=gitleaks-results.sarif --log-opts="--no-merges --first-parent ${BASE_SHA}..${HEAD_SHA}"
+          else
+            gitleaks git --redact -v --exit-code=2 --report-format=sarif --report-path=gitleaks-results.sarif
+          fi
 
       - name: Run gosec
         working-directory: core
@@ -70,7 +76,7 @@ jobs:
 
       - name: Run govulncheck
         working-directory: core
-        run: govulncheck -format json ./... > ../govulncheck.json 2>&1 || true
+        run: govulncheck -format json ./... | jq -c . > ../govulncheck.json || true
 
       - name: Audit frontend dependencies
         working-directory: frontend
@@ -117,16 +123,17 @@ jobs:
                   if not content:
                       return "✅ No vulnerabilities found", 0
 
+                  decoder = json.JSONDecoder()
+                  pos = 0
                   vulns = []
-                  for line in content.split("\n"):
-                      if not line.strip():
-                          continue
-                      try:
-                          entry = json.loads(line)
-                          if "finding" in entry:
-                              vulns.append(entry["finding"])
-                      except json.JSONDecodeError:
-                          continue
+                  while pos < len(content):
+                      while pos < len(content) and content[pos].isspace():
+                          pos += 1
+                      if pos >= len(content):
+                          break
+                      entry, pos = decoder.raw_decode(content, pos)
+                      if isinstance(entry, dict) and "finding" in entry:
+                          vulns.append(entry["finding"])
 
                   if not vulns:
                       return "✅ No vulnerabilities found", 0
@@ -224,6 +231,7 @@ jobs:
             gosec.json
             govulncheck.json
             audit.json
+            gitleaks-results.sarif
           retention-days: 7
 
   trivy-image:
