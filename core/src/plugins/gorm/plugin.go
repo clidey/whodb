@@ -583,16 +583,41 @@ func (p *GormPlugin) applyOrConditions(query *gorm.DB, or *queryast.OperationWhe
 	if or == nil {
 		return query, nil
 	}
-	orQueries := query
+	// Each child is built on its own fresh session so that it neither sees
+	// conditions already on query nor mutates query's shared Statement.
+	var orGroup *gorm.DB
 	for _, child := range or.Children {
-		childQuery, err := p.ApplyWhereConditions(query, child, columnTypes)
+		if child == nil {
+			continue
+		}
+		childQuery, err := p.ApplyWhereConditions(query.Session(&gorm.Session{NewDB: true}), child, columnTypes)
 		if err != nil {
 			log.WithError(err).Error("Failed to apply OR where condition")
 			return nil, err
 		}
-		orQueries = orQueries.Or(childQuery)
+		if !hasWhereClause(childQuery) {
+			continue
+		}
+		if orGroup == nil {
+			orGroup = childQuery
+		} else {
+			orGroup = orGroup.Or(childQuery)
+		}
 	}
-	return orQueries, nil
+	if orGroup == nil {
+		return query, nil
+	}
+	return query.Where(orGroup), nil
+}
+
+// hasWhereClause reports whether a query has any WHERE expressions.
+func hasWhereClause(q *gorm.DB) bool {
+	c, ok := q.Statement.Clauses["WHERE"]
+	if !ok {
+		return false
+	}
+	w, ok := c.Expression.(clause.Where)
+	return ok && len(w.Exprs) > 0
 }
 
 // GetDatabaseType returns the database type
